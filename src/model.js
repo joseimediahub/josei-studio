@@ -2,6 +2,7 @@
 // (the same ones the Apps Script ran: job created on Confirmed, quote follow-up after 3 days,
 // feedback and balance follow-ups on delivery, done dates filled in, and so on).
 import { LISTS, MESSAGES, SYSTEM } from './defaults.js';
+import { GCOLORS, GFONTS } from './gthemes.js';
 import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate } from './logic.js';
 
 export const KINDS = {
@@ -200,12 +201,14 @@ export const FORMS = {
     ['date', 'Event date', 'date'], ['expire', 'Link stops working after (optional)', 'date'], ['tags', 'Category tags (e.g. Wedding, Graduation)'], ['home', 'Show on your portfolio page?', 'yesno', { def: 'No' }],
     ['s1', 'Design', 'sect'],
     ['cstyle', 'Cover style', 'select', { options: [['center', 'Centre'], ['left', 'Left'], ['split', 'Novel (photo right)'], ['divider', 'Divider'], ['journal', 'Journal'], ['frame', 'Frame'], ['stripe', 'Stripe'], ['minimal', 'Minimal (no photo)']], def: 'center' }],
-    ['font', 'Typography', 'select', { options: [['sans', 'Sans (Poppins)'], ['serif', 'Serif (Cormorant)'], ['modern', 'Modern (Montserrat)'], ['classic', 'Classic (Playfair)']], def: 'sans' }],
-    ['theme', 'Colour', 'select', { options: [['light', 'Light'], ['dark', 'Dark'], ['cream', 'Sand'], ['rose', 'Rose'], ['olive', 'Olive'], ['sea', 'Sea']], def: 'light' }],
+    ['font', 'Typography', 'select', { options: GFONTS, def: 'sans' }],
+    ['theme', 'Colour', 'select', { options: GCOLORS, def: 'light' }],
     ['grid', 'Grid', 'select', { options: [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['square', 'Squares']], def: 'justified' }],
     ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
     ['s2', 'Who can view', 'sect'],
     ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
+    ['otp', 'Check their phone with an SMS code?', 'yesno', { def: 'No', hint: 'Only real numbers get in. Needs SMS codes set up in Settings (Arkesel).' }],
+    ['faces', 'Let guests find their photos with a selfie?', 'yesno', { def: 'No', hint: 'Press “Scan faces” on the gallery after uploading.' }],
     ['regq', 'Extra question (optional)', 'text', { ph: 'e.g. How are you related to the couple?' }],
     ['pin', 'Gallery password (optional)', 'text'],
     ['lock', 'Lock until the balance is paid?', 'yesno', { def: 'No', hint: 'Client sees the cover and a "balance due" note until it is paid' }],

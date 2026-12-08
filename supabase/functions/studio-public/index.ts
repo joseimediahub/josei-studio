@@ -12,6 +12,17 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const today = () => new Date(Date.now() + 0).toISOString().slice(0, 10); // Ghana is UTC
 const clean = (v: unknown, n = 300) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const phoneKey = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+const intl = (p: string) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); if (d.length === 9) d = '233' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
+const sha = async (t: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+// SMS through Arkesel (Ghana). The API key is saved by the admin in Settings and kept in studio_private.
+async function sendSMS(to: string, message: string) {
+  const { data } = await db.from('studio_private').select('value').eq('key', 'sms').maybeSingle();
+  const c = (data?.value || {}) as Record<string, string>;
+  if (!c.key || !c.sender) throw new Error('SMS codes are not set up yet. Please WhatsApp us.');
+  const r = await fetch('https://sms.arkesel.com/api/v2/sms/send', { method: 'POST', headers: { 'api-key': c.key, 'content-type': 'application/json' }, body: JSON.stringify({ sender: c.sender, message, recipients: [to] }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.status !== 'success') throw new Error('We could not send the SMS' + (j.message ? ` (${j.message})` : '') + '. Please check the number or WhatsApp us.');
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = { id: string; kind: string; data: Record<string, any>; deleted: boolean; updated_at: string };
@@ -109,14 +120,14 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'grate', 'gdl', 'greg', 'gorder', 'gview'].includes(b.a)) {
+    if (['gallery', 'fav', 'grate', 'gdl', 'greg', 'gorder', 'gview', 'gotp', 'gface'].includes(b.a)) {
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
       const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', slug).limit(1).maybeSingle();
       if (!gr) return reply(404, { error: GONE });
       const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
-      const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
+      const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea', 'gold', 'plum', 'kente', 'blush', 'sage', 'night', 'mono', 'film'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic', 'script', 'elegant', 'bold'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
       const head = { title: clean(g.title, 120), date: clean(g.date, 10), ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
@@ -157,8 +168,37 @@ Deno.serve(async req => {
       const products = (s.store?.products || []).filter((p: any) => p && p.name && +p.price > 0).map((p: any) => ({ id: clean(p.id, 20), name: clean(p.name, 80), price: +p.price, desc: clean(p.desc, 160) }));
       const shop = g.shop === 'Yes' && products.length > 0;
 
+      const otpOn = !!reg && g.otp === 'Yes';
+      if (b.a === 'gotp') {
+        // Text a 6-digit code to the visitor's phone (Kwikpic-style verified numbers).
+        if (!otpOn || !vid) return reply(400, { error: 'Phone codes are not needed for this gallery.' });
+        const to = intl(clean(b.phone, 30));
+        if (!to) return reply(400, { error: 'Please type a full phone number, e.g. 024 123 4567.' });
+        const id = `${gr.id}:${vid}`, now = Date.now();
+        const { data: old } = await db.from('studio_otp').select('sent').eq('id', id).maybeSingle();
+        const recent = ((old?.sent || []) as string[]).filter(t => now - Date.parse(t) < 3600_000);
+        if (recent.length >= 3) return reply(429, { error: 'Too many codes for this phone. Please try again in an hour.' });
+        const { count } = await db.from('studio_otp').select('id', { count: 'exact', head: true }).gte('expires', new Date(now).toISOString());
+        if ((count ?? 0) >= 300) return reply(429, { error: 'Too many people are checking in right now. Please try again shortly.' });
+        const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        await sendSMS(to, `${code} is your code to open "${clean(g.title, 60)}" from ${biz.name || 'jOsei Media Hub'}. It works for 10 minutes.`);
+        await db.from('studio_otp').upsert({ id, phone: to, hash: await sha(code + ':' + id), tries: 0, sent: [...recent, new Date(now).toISOString()], expires: new Date(now + 600_000).toISOString() });
+        return reply(200, { ok: true });
+      }
       if (b.a === 'greg') {
         if (!reg || !vid) return reply(400, { error: 'Registration is not needed for this gallery.' });
+        if (otpOn) {
+          const id = `${gr.id}:${vid}`;
+          const { data: o } = await db.from('studio_otp').select('*').eq('id', id).maybeSingle();
+          if (!o || Date.parse(o.expires) < Date.now()) return reply(400, { error: 'Please ask for a code first (or ask again: codes last 10 minutes).', otp: true });
+          if (o.phone !== intl(clean(b.phone, 30))) return reply(400, { error: 'That code was sent to a different number. Please ask for a new code.', otp: true });
+          if (o.tries >= 5) return reply(429, { error: 'Too many wrong codes. Please ask for a new one.', otp: true });
+          if (o.hash !== await sha(String(b.code || '').replace(/\D/g, '') + ':' + id)) {
+            await db.from('studio_otp').update({ tries: o.tries + 1 }).eq('id', id);
+            return reply(400, { error: 'That code is not right. Please check the SMS.', otp: true });
+          }
+          await db.from('studio_otp').delete().eq('id', id);
+        }
         const name = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120).toLowerCase();
         if (name.length < 2) return reply(400, { error: 'Please add your name.' });
         if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
@@ -166,12 +206,12 @@ Deno.serve(async req => {
         const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'visitor').eq('data->>gallery', gr.id);
         if ((count ?? 0) >= 5000) return reply(429, { error: 'This gallery is very busy. Please WhatsApp us.' });
         const now = new Date().toISOString();
-        const data = { ...(visitor || { first: now, visits: 1, dls: 0, favs: 0 }), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid, name, phone, email, answer: clean(b.answer, 300), consent: b.consent ? 'Yes' : 'No', last: now };
+        const data = { ...(visitor || { first: now, visits: 1, dls: 0, favs: 0 }), ...(otpOn ? { verified: 'Yes' } : {}), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid, name, phone, email, answer: clean(b.answer, 300), consent: b.consent ? 'Yes' : 'No', last: now };
         const { error } = await db.from('studio_rows').upsert({ id: viId, kind: 'visitor', data, deleted: false });
         if (error) throw error;
         return reply(200, { ok: true });
       }
-      if (reg && !visitor) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'reg', reg, question: clean(g.regq, 160) });
+      if (reg && !visitor) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'reg', reg, otp: otpOn, question: clean(g.regq, 160) });
 
       if (b.a === 'gallery') {
         if (b.count) {
@@ -193,7 +233,7 @@ Deno.serve(async req => {
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
-          dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
+          faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
           wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '',
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: Math.max(0, +g.flimit || 0), slideshow: g.slide !== 'No', social: g.social !== 'No',
           sizes: dl ? (g.sizes === 'web' ? ['2048'] : g.sizes === 'both' ? ['orig', '2048'] : g.sizes === 'all' ? ['orig', '3600', '2048', '1024'] : ['orig']) : [],
@@ -237,6 +277,24 @@ Deno.serve(async req => {
           await saveVisitor({ imp: (+visitor?.imp || 0) + ids.length });
         }
         return reply(200, { ok: true });
+      }
+      if (b.a === 'gface') {
+        // "Find my photos": the guest's phone sends only the selfie's face fingerprint (128 numbers).
+        if (g.faces !== 'Yes' || !vid) return reply(400, { error: 'Face search is off for this gallery.' });
+        const d = Array.isArray(b.d) ? b.d.map(Number) : [];
+        if (d.length !== 128 || d.some(x => !Number.isFinite(x) || Math.abs(x) > 2)) return reply(400, { error: 'We could not read a face in that photo. Please try again.' });
+        st.seen = st.seen || {};
+        const p = st.seen[vid] || { first: new Date().toISOString(), n: 0, log: [] };
+        const hour = new Date(Date.now() - 3600_000).toISOString();
+        p.fq = [...(p.fq || []).filter((t: string) => t > hour), new Date().toISOString()];
+        if (p.fq.length > 15) return reply(429, { error: 'Please wait a little before searching again.' });
+        const { data: hits, error } = await db.rpc('studio_face_match', { g: gr.id, q: JSON.stringify(d), maxd: 0.5 });
+        if (error) throw error;
+        const ids = ((hits || []) as { photo: string }[]).map(h => h.photo).filter(id => byId.has(id));
+        p.face = ids.length; st.seen[vid] = p;
+        await saveSt();
+        await saveVisitor({ faces: ids.length });
+        return reply(200, { ids });
       }
       if (b.a === 'gorder') {
         if (!shop) return reply(400, { error: 'Prints are not available for this gallery.' });

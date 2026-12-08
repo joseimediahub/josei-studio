@@ -3,12 +3,13 @@
 import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, canRead, canWrite, seesMoney } from './model.js';
-import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
+import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart } from './logic.js';
 import { docData, docHTML, docText, printDoc } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
+import { GTHEMES, FONT_CSS } from './gthemes.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -47,11 +48,11 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['settings', 'Settings', 'set'],
 ];
-const navOK = n => n[3] !== 'money' || money();
+const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
 function fromHash() {
   const h = location.hash.replace(/^#/, '');
@@ -153,7 +154,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
   const keepY = window.scrollY;
   $('main').innerHTML = V();
   wire($('main'));
@@ -675,7 +676,7 @@ const ups = {}; // galleryId → { done, total, pct, fails, running }
 function galView() {
   const g = M.get(arg); if (!g || kindOf(arg) !== 'gallery') return `<p class="empty">Gallery not found. <button class="more" data-go="gallery">Back</button></p>`;
   const sets = g.sets && g.sets.length ? g.sets : [{ name: 'Highlights', files: [] }], st = gstat(g), all = galleryFiles(g), ed = can('gallery');
-  const picks = tabs.gpick === 'y', ptab = tabs.gpick === 'pt', atab = tabs.gpick === 'act';
+  const picks = tabs.gpick === 'y', ptab = tabs.gpick === 'pt', atab = tabs.gpick === 'act', ftab = tabs.gpick === 'face';
   if (galSet >= sets.length) galSet = 0;
   const c = M.client(g.client), b = g.job ? M.booking((M.job(g.job) || {}).booking) : null, bal = b && money() ? M.money(b).balance : 0;
   const wa = galShare(g), up = ups[g.id];
@@ -683,7 +684,7 @@ function galView() {
   const byId = new Map(all.map(f => [f.id, f]));
   const flags = [g.reg && (g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone'), g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' && 'Watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', g.lock === 'Yes' && (bal > 0 ? 'Locked: balance due' : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
   return `<div class="ph"><div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small></h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div>
-    <div class="row"><a class="btn" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}View</a><button class="btn" data-copy="${esc(galLink(g))}">${ic('link')}Copy link</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}View</a><button class="btn" data-copy="${esc(galLink(g))}">${ic('link')}Copy link</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${ed ? `<button class="btn" id="gthm">🎨 Theme</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
     <div class="stats mb">
       <div class="stat"><div class="t"><span class="ico i-purple">${ic('gallery')}</span><div><div class="l">Photos</div><div class="v">${all.length}</div></div></div><div class="f">${sets.length} set${sets.length === 1 ? '' : 's'}${g.folder ? `<a href="${folderUrl(g.folder)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div></div>
       <div class="stat"><div class="t"><span class="ico i-blue">${ic('eye')}</span><div><div class="l">Views</div><div class="v">${num(st.views)}</div></div></div><div class="f">${st.last ? 'Last opened ' + ago(st.last) : 'Not opened yet'}</div></div>
@@ -691,8 +692,11 @@ function galView() {
     </div>
     <div class="row mb">${flags.map(f => chip(/Locked/.test(f) ? 'c-red' : 'c-grey', f)).join('')}${A() === 'admin' ? `<button class="more" id="gdef" title="Save this gallery's design and settings as the starting point for new galleries">Use these settings for new galleries</button>` : ''}</div>
     ${!driveOn() && ed ? `<div class="card mb note-card"><b>Google Drive is not connected yet,</b> so photos can't be uploaded. ${A() === 'admin' ? `<button class="btn sm pri" data-go="settings">Set up Drive</button>` : 'Ask George to connect it under Settings.'}</div>` : ''}
-    <div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-gset="${i}" aria-pressed="${!tabs.gpick && i === galSet}">${esc(s.name)} <small>${(s.files || []).length}</small></button>`).join('')}<button data-gpick aria-pressed="${picks}">♥ Client picks <small>${favCount(st)}</small></button><button data-gpt aria-pressed="${tabs.gpick === 'pt'}">👥 Participants <small>${participants(g).length}</small></button><button data-gact aria-pressed="${tabs.gpick === 'act'}">📈 Activity</button>${ed ? `<button data-gaddset title="Add a set">+ Set</button>` : ''}</div>
-    ${ptab ? `<section class="card"><h2>Who opened this gallery <small>registered and guests, newest first</small><button class="more" id="gpcsv">Export to Excel (CSV)</button></h2>${filt('pt', 'Search…')}${partTable(participants(g))}</section>`
+    <div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-gset="${i}" aria-pressed="${!tabs.gpick && i === galSet}">${esc(s.name)} <small>${(s.files || []).length}</small></button>`).join('')}<button data-gpick aria-pressed="${picks}">♥ Client picks <small>${favCount(st)}</small></button><button data-gpt aria-pressed="${tabs.gpick === 'pt'}">👥 Participants <small>${participants(g).length}</small></button><button data-gact aria-pressed="${tabs.gpick === 'act'}">📈 Activity</button>${g.faces === 'Yes' || ftab ? `<button data-gface aria-pressed="${ftab}">🤳 Faces</button>` : ''}${ed ? `<button data-gaddset title="Add a set">+ Set</button>` : ''}</div>
+    ${ftab ? `<section class="card"><h2>Face search <small>guests take a selfie and see only their photos</small></h2>
+        <p class="sub mb">The app looks at each photo on this device and saves only face fingerprints (numbers, not pictures). Guests' selfies stay on their phones. ${g.faces === 'Yes' ? 'Face search is <b>on</b> for this gallery.' : 'Turn on “Let guests find their photos with a selfie” in Settings to show the button to guests.'}</p>
+        <div id="gfcb"><p class="empty">Checking…</p></div></section>`
+    : ptab ? `<section class="card"><h2>Who opened this gallery <small>registered and guests, newest first</small><button class="more" id="gpcsv">Export to Excel (CSV)</button></h2>${filt('pt', 'Search…')}${partTable(participants(g))}</section>`
     : atab ? (() => { const pv = Object.entries(st.pv || {}).filter(([id]) => byId.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 12); const visits = participants(g).flatMap(p => (p.log || []).map(t => ({ t, who: p.name || 'Guest' }))).sort((a, b) => b.t.localeCompare(a.t)).slice(0, 40);
         return `<div class="grid g2"><section class="card"><h2>Most viewed photos</h2>${pv.length ? `<div class="pgrid">${pv.map(([id, n]) => `<figure>${tImg(id)}<figcaption>👁 ${n} · ${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>` : '<p class="empty">No photo views yet.</p>'}</section>
         <section class="card"><h2>Recent visits</h2>${visits.length ? `<div class="list">${visits.map(v => `<div class="li"><div class="av">${initials(v.who)}</div><div class="m"><b>${esc(v.who)}</b><small>${esc(when(v.t))}</small></div></div>`).join('')}</div>` : '<p class="empty">No visits yet.</p>'}
@@ -716,7 +720,10 @@ galView.after = () => {
   const gp = document.querySelector('[data-gpick]'); if (gp) gp.onclick = () => { tabs.gpick = 'y'; render(); };
   const gpt = document.querySelector('[data-gpt]'); if (gpt) gpt.onclick = () => { tabs.gpick = 'pt'; render(); };
   const gac = document.querySelector('[data-gact]'); if (gac) gac.onclick = () => { tabs.gpick = 'act'; render(); };
+  const gfc = document.querySelector('[data-gface]'); if (gfc) gfc.onclick = () => { tabs.gpick = 'face'; render(); };
+  if ($('gfcb')) faceBox(g);
   $('gqr').onclick = () => qrSheet(g);
+  if ($('gthm')) $('gthm').onclick = () => themeSheet(g);
   const pc = $('gpcsv'); if (pc) pc.onclick = () => partCSV(g, participants(g));
   document.querySelectorAll('[data-lr]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lr).then(() => toast('Copied. In Lightroom: Library → Filter → Text → File name contains, then paste', 'ok')));
   document.querySelectorAll('[data-pcsv]').forEach(b => b.onclick = () => { const st = gstat(g), p = (st.fav || {})[b.dataset.pcsv] || {}; const by = new Map(galleryFiles(g).map(f => [f.id, f])); downloadCSV(`${g.title} favourites - ${p.name || 'client'}.csv`, [['File name', 'Set', 'Note'], ...(p.ids || []).filter(id => by.has(id)).map(id => [by.get(id).n, ((g.sets || []).find(s2 => (s2.files || []).some(f => f.id === id)) || {}).name || '', (p.notes || {})[id] || ''])]); });
@@ -735,6 +742,54 @@ galView.after = () => {
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('drag'); galUpload(g.id, e.dataTransfer.files); };
   }
 };
+/* ---------- face scanning (gallery photos → fingerprints in studio_faces) ---------- */
+const fscan = {};
+async function scannedPhotos(gid) {
+  const done = new Map();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await store.sb.from('studio_faces').select('photo,n').eq('gallery', gid).range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) done.set(r.photo, (done.get(r.photo) || 0) + (r.n >= 0 ? 1 : 0));
+    if (data.length < 1000) return done;
+  }
+}
+async function faceBox(g) {
+  const el = $('gfcb'); if (!el) return;
+  const run = fscan[g.id];
+  let done;
+  try { done = run && run.running ? run.known : await scannedPhotos(g.id); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  if (!$('gfcb')) return;
+  const all = galleryFiles(g), left = all.filter(f => !done.has(f.id)), faces = [...done.values()].reduce((a, b) => a + b, 0), withF = [...done.values()].filter(Boolean).length;
+  el.innerHTML = `<div class="stats mb"><div class="stat"><div class="t"><div><div class="l">Photos scanned</div><div class="v">${all.length - left.length} / ${all.length}</div></div></div></div>
+      <div class="stat"><div class="t"><div><div class="l">Faces found</div><div class="v">${faces}</div></div></div><div class="f">in ${withF} photos</div></div></div>
+    ${run && run.running ? `<p><b>Scanning ${run.done} of ${run.total}…</b> keep this page open. The first time takes a minute to get ready.</p><div class="upbar"><i style="width:${Math.round(run.done / run.total * 100)}%"></i></div>`
+      : left.length ? `<button class="btn pri" id="fscan">🤳 Scan ${left.length} new photo${left.length === 1 ? '' : 's'}</button> <span class="hint">Do this after each upload. A computer is fastest.</span>`
+      : all.length ? `<p>${chip('c-green', 'All photos scanned')}</p>` : '<p class="empty">Upload photos first.</p>'}
+    ${run && run.err ? `<p class="hint" style="color:var(--red)">${esc(run.err)}</p>` : ''}`;
+  const b = $('fscan'); if (b) b.onclick = () => faceScan(g, left, done);
+}
+async function faceScan(g, files, known) {
+  const run = fscan[g.id] = { running: true, done: 0, total: files.length, known, err: '' };
+  const stop = e => { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', stop);
+  faceBox(g);
+  try {
+    const { photoFaces } = await import('./faces.js');
+    for (const f of files) {
+      let ds = null;
+      for (let t = 0; t < 4 && !ds; t++) { try { ds = await photoFaces(thumb(f.id, 1280)); } catch (e) { if (t === 3) { run.err = `Could not read ${f.n}: ${e.message}`; ds = []; } else await new Promise(r => setTimeout(r, 1500 * (t + 1))); } }
+      const rows = ds.length ? ds.map((d, n) => ({ gallery: g.id, photo: f.id, n, d: JSON.stringify(d) })) : [{ gallery: g.id, photo: f.id, n: -1 }];
+      const { error } = await store.sb.from('studio_faces').upsert(rows, { onConflict: 'gallery,photo,n' });
+      if (error) throw error;
+      known.set(f.id, ds.length); run.done++;
+      if ($('gfcb') && (run.done % 3 === 0 || run.done === run.total)) faceBox(g);
+    }
+    toast(`Face scan finished: ${run.total} photos`, 'ok');
+  } catch (e) { run.err = e.message; toast('Face scan stopped: ' + e.message, 'error'); }
+  run.running = false; window.removeEventListener('beforeunload', stop);
+  if ($('gfcb')) faceBox(g);
+}
+
 async function galUpload(gid, fileList) {
   const files = [...fileList];
   if (!files.length) return;
@@ -809,15 +864,15 @@ function participants(g) {
   const reg = M.L('visitor').filter(x => x.gallery === g.id);
   const regV = new Set(reg.map(x => x.vid));
   const favOf = vid => ((st.fav || {})[vid] || {}).ids || [];
-  const out = reg.map(x => ({ reg: true, name: x.name, phone: x.phone, email: x.email, answer: x.answer, consent: x.consent, first: x.first, last: x.last || (seen[x.vid] || {}).last, visits: num(x.visits) || num((seen[x.vid] || {}).n), imp: num(x.imp) || num((seen[x.vid] || {}).imp), dls: num(x.dls), favs: favOf(x.vid).length || num(x.favs), orders: num(x.orders), dev: (seen[x.vid] || {}).dev || '', log: x.log || (seen[x.vid] || {}).log || [], vid: x.vid, id: x.id }));
-  Object.entries(seen).filter(([vid]) => !regV.has(vid)).forEach(([vid, p]) => out.push({ reg: false, name: p.name || ((st.fav || {})[vid] || {}).name || '', phone: ((st.fav || {})[vid] || {}).phone || '', email: '', first: p.first, last: p.last, visits: num(p.n), imp: num(p.imp), dls: num(p.dls), favs: favOf(vid).length, orders: 0, dev: p.dev || '', log: p.log || [], vid }));
+  const out = reg.map(x => ({ reg: true, name: x.name, phone: x.phone, email: x.email, answer: x.answer, consent: x.consent, first: x.first, last: x.last || (seen[x.vid] || {}).last, visits: num(x.visits) || num((seen[x.vid] || {}).n), imp: num(x.imp) || num((seen[x.vid] || {}).imp), dls: num(x.dls), favs: favOf(x.vid).length || num(x.favs), orders: num(x.orders), verified: x.verified === 'Yes', faces: (seen[x.vid] || {}).face, dev: (seen[x.vid] || {}).dev || '', log: x.log || (seen[x.vid] || {}).log || [], vid: x.vid, id: x.id }));
+  Object.entries(seen).filter(([vid]) => !regV.has(vid)).forEach(([vid, p]) => out.push({ reg: false, name: p.name || ((st.fav || {})[vid] || {}).name || '', phone: ((st.fav || {})[vid] || {}).phone || '', email: '', first: p.first, last: p.last, visits: num(p.n), imp: num(p.imp), dls: num(p.dls), favs: favOf(vid).length, orders: 0, faces: p.face, dev: p.dev || '', log: p.log || [], vid }));
   return out.sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')));
 }
-const partCSV = (g, list) => downloadCSV(`${(g.title || 'gallery').replace(/[^\w ]+/g, '')} participants.csv`, [['Name', 'Phone', 'Email', 'Registered', 'Marketing OK', 'Answer', 'First viewed', 'Last viewed', 'Visits', 'Photo views', 'Downloads', 'Favourites', 'Orders', 'Device'],
-  ...list.map(p => [p.name || 'Guest', p.phone, p.email, p.reg ? 'Yes' : 'No', p.consent || '', p.answer || '', when(p.first), when(p.last), p.visits, p.imp, p.dls, p.favs, p.orders, p.dev])]);
+const partCSV = (g, list) => downloadCSV(`${(g.title || 'gallery').replace(/[^\w ]+/g, '')} participants.csv`, [['Name', 'Phone', 'Email', 'Registered', 'Marketing OK', 'Answer', 'First viewed', 'Last viewed', 'Visits', 'Photo views', 'Downloads', 'Favourites', 'Orders', 'Device', 'Phone checked', 'Selfie matches'],
+  ...list.map(p => [p.name || 'Guest', p.phone, p.email, p.reg ? 'Yes' : 'No', p.consent || '', p.answer || '', when(p.first), when(p.last), p.visits, p.imp, p.dls, p.favs, p.orders, p.dev, p.verified ? 'Yes' : '', p.faces ?? ''])]);
 function partTable(list) {
   return list.length ? `<div class="tw"><table><thead><tr><th>Who</th><th>Contact</th><th>First viewed</th><th>Last viewed</th><th class="n">Visits</th><th class="n">Photo views</th><th class="n">Downloads</th><th class="n">♥</th></tr></thead><tbody>${list.map(p => `<tr data-row="pt">
-    <td><b>${esc(p.name || 'Guest')}</b>${p.reg ? ' ' + chip('c-green', 'Registered') : ''}${p.consent === 'Yes' ? ' ' + chip('c-purple', 'Offers OK') : ''}${p.answer ? `<small class="hint" style="display:block">${esc(p.answer)}</small>` : ''}</td>
+    <td><b>${esc(p.name || 'Guest')}</b>${p.reg ? ' ' + chip('c-green', 'Registered') : ''}${p.verified ? ' ' + chip('c-blue', '✔ Phone checked') : ''}${p.faces != null ? ' ' + chip('c-amber', `🤳 in ${p.faces} photos`) : ''}${p.consent === 'Yes' ? ' ' + chip('c-purple', 'Offers OK') : ''}${p.answer ? `<small class="hint" style="display:block">${esc(p.answer)}</small>` : ''}</td>
     <td>${p.phone ? `<a href="${esc(M.wa({ phone: p.phone, wa: p.phone }, ''))}" target="_blank" rel="noopener">${esc(p.phone)}</a>` : ''}${p.email ? `<small style="display:block">${esc(p.email)}</small>` : ''}${p.dev ? `<small class="hint" style="display:block">${esc(p.dev)}</small>` : ''}</td>
     <td>${esc(when(p.first))}</td><td title="${esc((p.log || []).map(when).join('\n'))}">${esc(when(p.last))}</td><td class="n">${p.visits}</td><td class="n">${p.imp}</td><td class="n">${p.dls}</td><td class="n">${p.favs}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="empty">Nobody has opened this gallery yet. Everyone who does shows here, with when they viewed.</p>';
@@ -840,6 +895,57 @@ function visitorsView() {
 visitorsView.after = () => {
   $('vgal').onchange = e => { tabs.vgal = e.target.value; render(); };
   $('vcsv').onclick = () => { const gals = M.L('gallery').filter(g => !tabs.vgal || g.id === tabs.vgal); downloadCSV('jOsei gallery participants.csv', [['Gallery', 'Name', 'Phone', 'Email', 'Registered', 'Marketing OK', 'Answer', 'First viewed', 'Last viewed', 'Visits', 'Photo views', 'Downloads', 'Favourites', 'Orders'], ...gals.flatMap(g => participants(g).map(p => [g.title, p.name || 'Guest', p.phone, p.email, p.reg ? 'Yes' : 'No', p.consent || '', p.answer || '', when(p.first), when(p.last), p.visits, p.imp, p.dls, p.favs, p.orders]))]); };
+};
+
+/* ---------- phone book (imported Google contacts, searched on demand) ---------- */
+const CT_GROUPS = [['', 'All'], ['Clients', 'Clients'], ['Family and Friends', 'Family & friends'], ['Others', 'Others']];
+let ctRes = { q: null, rows: [], n: {} };
+function contactsView() {
+  if (A() !== 'admin') return '<p class="empty">Only the admin can open the phone book.</p>';
+  const g = tabs.ctg || '';
+  return `<div class="ph"><div><h1>Phone book</h1><p class="sub">Your saved phone contacts${ctRes.n[''] ? ` · ${ctRes.n['']} people` : ''}. Only you (admin) can see these.</p></div></div>
+    ${tabBar('ctg', CT_GROUPS.map(([v, l]) => [v, l + (ctRes.n[v] != null && v ? ` (${ctRes.n[v]})` : '')]), '')}
+    <section class="card"><div class="filters"><input type="search" id="ctq" placeholder="Search name, phone, company, notes…" aria-label="Search contacts" value="${esc(tabs.ctq || '')}"></div>
+    <div id="ctl"><p class="empty">Loading…</p></div></section>`;
+}
+function ctRow(c) {
+  const cl = c.client && M.get(c.client);
+  return `<div class="li" data-ct="${esc(c.id)}"><div class="av">${initials(c.name)}</div>
+    <div class="m"><b>${esc(c.name)}</b><small>${esc([c.phones.join(', '), c.org, c.title, c.email].filter(Boolean).join(' · '))}</small>${c.notes ? `<small style="opacity:.8">${esc(c.notes.slice(0, 140))}</small>` : ''}</div>
+    <div class="r row">${(c.labels || []).map(l => chip(l === 'Clients' ? 'c-green' : l === 'Family and Friends' ? 'c-purple' : 'c-grey', l)).join('')}
+      ${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}" aria-label="Call">${ic('phone')}</a><a class="btn sm wa" href="${M.wa({ phone: c.phone }, '')}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a>` : ''}
+      ${cl ? `<button class="btn sm" data-open="${cl.id}">${esc(cl.code)}</button>` : c.phone ? `<button class="btn sm" data-mkcl="${esc(c.id)}">${ic('plus')}Client</button>` : ''}</div></div>`;
+}
+async function ctLoad() {
+  const box = $('ctl'); if (!box) return;
+  const q = (tabs.ctq || '').trim().toLowerCase(), g = tabs.ctg || '', key = q + '|' + g;
+  if (ctRes.q !== key) {
+    let r = store.sb.from('studio_contacts').select('*').order('name').limit(q ? 100 : 60);
+    if (q) r = r.ilike('search', `%${q.replace(/[%_]/g, '')}%`);
+    if (g) r = r.contains('labels', [g]);
+    const { data, error } = await r;
+    if (error) { box.innerHTML = `<p class="empty">Could not load the phone book (${esc(error.message)}).</p>`; return; }
+    ctRes.q = key; ctRes.rows = data || [];
+  }
+  if (!ctRes.n['']) {
+    await Promise.all(CT_GROUPS.map(async ([v]) => { let r = store.sb.from('studio_contacts').select('id', { count: 'exact', head: true }); if (v) r = r.contains('labels', [v]); const { count } = await r; ctRes.n[v] = count || 0; }));
+    if (view === 'contacts') { render(); return; }
+  }
+  if (!$('ctl')) return;
+  $('ctl').innerHTML = ctRes.rows.length ? `<div class="list">${ctRes.rows.map(ctRow).join('')}</div>${ctRes.rows.length >= 60 && !q ? '<p class="sub" style="text-align:center;margin:10px">Showing the first 60. Search to find anyone else.</p>' : ''}` : '<p class="empty">Nobody matches that.</p>';
+  wire($('ctl'));
+  $('ctl').querySelectorAll('[data-mkcl]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const c = ctRes.rows.find(x => x.id === b.dataset.mkcl); if (!c) return;
+    const id = M.add('client', { name: c.name, phone: c.phone, wa: c.phones[1] || '', email: c.email, org: c.org, notes: c.notes, ctype: 'Individual', source: 'Phone contacts', active: 'Active' });
+    c.client = id; await store.sb.from('studio_contacts').update({ client: id }).eq('id', c.id);
+    toast(`${c.name} added to Clients`, 'ok'); ctLoad();
+  });
+}
+contactsView.after = () => {
+  let t; const i = $('ctq'); if (!i) return;
+  i.oninput = () => { clearTimeout(t); t = setTimeout(() => { tabs.ctq = i.value; ctLoad(); }, 250); };
+  ctLoad();
 };
 
 /* ---------- print & frame orders ---------- */
@@ -884,6 +990,27 @@ function orderSheet(id) {
 }
 
 /* ---------- QR code for a gallery (print it for events) ---------- */
+function themeSheet(g) {
+  if (!document.getElementById('gthfonts')) { const l = document.createElement('link'); l.id = 'gthfonts'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + Object.values(FONT_CSS).filter(Boolean).join('&family=') + '&display=swap'; document.head.appendChild(l); }
+  const FF = { sans: 'Poppins,sans-serif', serif: "'Cormorant Garamond',serif", modern: 'Montserrat,sans-serif', classic: "'Playfair Display',serif", script: "'Great Vibes',cursive", elegant: 'Cinzel,serif', bold: "'Bebas Neue',sans-serif" };
+  const cov = g.cover || ((galleryFiles(g)[0] || {}).id) || '';
+  const cur = GTHEMES.find(t => t[2] === g.cstyle && t[3] === g.font && t[4] === g.theme && t[5] === g.grid);
+  open(`<div class="sh"><h2>Gallery theme</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">Pick a ready-made look for “${esc(g.title)}”. It sets the cover, lettering, colours and photo grid. You can still change each one under Settings → Design.</p>
+    <div class="gthm">${GTHEMES.map(([id, name, cs, f, , , bg, fg]) => `<button data-th="${id}" aria-pressed="${!!cur && cur[0] === id}">
+      <div class="pv" style="background-color:${bg};${cov && !['minimal'].includes(cs) ? `background-image:url('${thumb(cov, 400)}')` : ''}"><i style="background:${cov && cs !== 'minimal' ? bg + 'b3' : 'transparent'}"></i><b style="font-family:${FF[f]};color:${fg};${f === 'bold' || f === 'elegant' ? 'letter-spacing:.08em;text-transform:uppercase' : ''}">${esc(g.title || 'Your gallery')}</b><s>${'<u></u>'.repeat(4)}</s></div>
+      <span>${esc(name)}</span></button>`).join('')}</div>
+    <div class="fa"><a class="btn l" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}See the gallery</a><button class="btn pri" data-close>Done</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {
+      const t = GTHEMES.find(x => x[0] === b.dataset.th);
+      M.save('gallery', g.id, { cstyle: t[2], font: t[3], theme: t[4], grid: t[5] });
+      sh.querySelectorAll('[data-th]').forEach(x => x.setAttribute('aria-pressed', x === b));
+      toast(`Theme: ${t[1]}. Open the gallery to see it.`, 'ok');
+    });
+  });
+}
+
 async function qrSheet(g) {
   const url = galLink(g);
   const svgQR = await QRCode.toString(url, { type: 'svg', margin: 1, color: { dark: '#1b2a4a', light: '#ffffff' } });
@@ -927,13 +1054,39 @@ function reviews() {
     ${ask.length ? `<div class="mb">${card('Ask for a review', `<div class="list">${ask.map(j => { const b = M.booking(j.booking), c = M.clientOf(b); const wa = c ? M.wa(c, M.reviewAsk(j)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m"><b>${esc(c ? c.name : j.code)}</b><small>${esc([j.code, b && b.service, j.status].filter(Boolean).join(' · '))}</small></div><div class="r"><span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Ask on WhatsApp</a>` : ''}<button class="btn sm" data-copy="${esc(publicLink('review', j.id))}">Copy link</button></span></div></div>`; }).join('')}</div>`, '<small>delivered jobs with no review yet</small>')}</div>` : ''}
     <div class="row mb"><span class="hint">Portfolio look:</span><div class="seg" role="group" aria-label="Review style">${RV_THEMES.map(([k, l]) => `<button data-rvt="${k}" aria-pressed="${rvTheme() === k}"${A() === 'admin' ? '' : ' disabled'}>${l}</button>`).join('')}</div></div>
     ${rs.length ? `<div class="${['pixo', 'dark'].includes(rvTheme()) ? 'rvs rvs-' + rvTheme() + ' rvdark' : 'grid g2'}">${rs.map((r, i) => `<div class="rwrap">${reviewCard({ ...r, photo: r.photo || galCoverFor(r), projects: r.client ? projects(r.client) : num(r.projects), since: r.client ? since(r.client) : r.since || '' }, i, rvTheme())}
-      <div class="row" style="padding:0 16px 14px">${chip(r.show === 'No' ? 'c-grey' : 'c-green', r.show === 'No' ? 'Hidden' : 'Shown')}${can('review') ? `<button class="btn sm" data-set="${r.id}|show|${r.show === 'No' ? 'Yes' : 'No'}">${r.show === 'No' ? 'Show' : 'Hide'}</button><button class="btn sm" data-edit="${r.id}">Edit</button>` : ''}</div></div>`).join('')}</div>`
+      <div class="row" style="padding:0 16px 14px">${chip(r.show === 'No' ? 'c-grey' : 'c-green', r.show === 'No' ? 'Hidden' : 'Shown')}${can('review') ? `<button class="btn sm" data-set="${r.id}|show|${r.show === 'No' ? 'Yes' : 'No'}">${r.show === 'No' ? 'Show' : 'Hide'}</button><button class="btn sm" data-edit="${r.id}">Edit</button>` : ''}<button class="btn sm" data-rvd="${r.id}">🎨 Share designs</button></div></div>`).join('')}</div>`
       : `<div class="card"><p class="empty">No reviews yet. Send the review link when a job is delivered.</p></div>`}`;
 }
 const rvTheme = () => (M.biz.rvTheme || 'pixo');
+/* "Share your review": the review on the client's gallery photo, in 12 designs (1080×1080) */
+async function rvDesigns(id) {
+  const r = M.get(id); if (!r) return;
+  const photo = r.photo || galCoverFor(r);
+  open(`<div class="sh"><h2>Share this review</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">${esc(r.name || 'Client')} · ${'★'.repeat(Math.round(num(r.rating) || 5))}. Ready-made pictures for Instagram, Facebook and WhatsApp Status${photo ? ', using their gallery photo' : '. Tip: add a photo to the review (or link its gallery) to show it here'}.</p>
+    <div class="rvtg" id="rvtg"><p class="empty">Making the designs…</p></div>
+    <div class="fa"><button class="btn pri" data-close>Done</button></div>`, sh => { sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close); });
+  try {
+    const { RV_TEMPLATES, drawReview, loadPhoto } = await import('./rvtemplates.js');
+    const img = await loadPhoto(photo);
+    const data = { name: r.name, rating: r.rating, text: r.text, biz: M.biz.name || 'jOsei Media Hub' };
+    const box = $('rvtg'); if (!box) return; box.innerHTML = '';
+    for (const [tid, label] of RV_TEMPLATES) {
+      const c = await drawReview(tid, img, data);
+      if (!$('rvtg')) return;
+      const fig = document.createElement('figure'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', label + ' review design');
+      fig.appendChild(c);
+      fig.insertAdjacentHTML('beforeend', `<figcaption><span>${esc(label)}</span><button class="btn sm" data-a="dl" aria-label="Download ${esc(label)}">${ic('out')}</button>${navigator.canShare ? `<button class="btn sm" data-a="sh" aria-label="Share ${esc(label)}">${ic('link')}</button>` : ''}</figcaption>`);
+      const file = () => new Promise(res => c.toBlob(b => res(new File([b], `review-${(r.name || 'client').replace(/[^\w]+/g, '-')}-${tid}.png`, { type: 'image/png' })), 'image/png'));
+      fig.querySelector('[data-a=dl]').onclick = async () => { const f = await file(); const u = URL.createObjectURL(f); const a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 20000); };
+      const shb = fig.querySelector('[data-a=sh]'); if (shb) shb.onclick = async () => { const f = await file(); if (navigator.canShare({ files: [f] })) navigator.share({ files: [f], text: `${r.name}: ${r.text || ''}`.slice(0, 280) }).catch(() => {}); else toast('Sharing pictures is not supported here. Use download.', 'error'); };
+      box.appendChild(fig);
+    }
+  } catch (e) { const box = $('rvtg'); if (box) box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+}
 const galCoverFor = r => { const g = M.L('gallery').find(x => (r.gallery && x.id === r.gallery) || (r.job && x.job === r.job)); return g ? g.cover || '' : ''; };
 reviews.after2 = () => document.querySelectorAll('[data-rvt]').forEach(b => b.onclick = async () => { try { await store.saveSettings({ ...store.settings, business: { ...M.biz, rvTheme: b.dataset.rvt } }); toast('Portfolio review style saved', 'ok'); render(); } catch (e) { toast(e.message, 'error'); } });
-reviews.after = () => { reviews.after2(); document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Review link copied', 'ok'))); };
+reviews.after = () => { reviews.after2(); document.querySelectorAll('[data-rvd]').forEach(b => b.onclick = () => rvDesigns(b.dataset.rvd)); document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Review link copied', 'ok'))); };
 
 /* ==========================================================
    Reports
@@ -1037,10 +1190,12 @@ function settings() {
     <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints & frames prices</button>` : ''}${admin ? `<button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
-    <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>` : ''}`;
+    <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
+    <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>` : ''}`;
 }
 settings.after = () => {
   if ($('drv')) driveCard();
+  if ($('smsc')) smsCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
   const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
@@ -1072,6 +1227,25 @@ settings.after = () => {
     });
   };
 };
+async function smsCard() {
+  const el = $('smsb'); if (!el) return;
+  let st; try { st = (await driveStatus(store)).sms || {}; } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  el.innerHTML = `${st.on ? `<p>${chip('c-green', 'On')} Codes are sent from <b>${esc(st.sender)}</b>. Turn on “Check their phone with an SMS code” in a gallery's settings.</p>` : `<ol class="steps">
+      <li>Open an account at <a href="https://sms.arkesel.com" target="_blank" rel="noopener">Arkesel</a> (Ghana SMS) and buy a small SMS bundle.</li>
+      <li>Under <b>Sender IDs</b> register a sender name such as <b>JOseiMedia</b> (up to 11 letters) and wait for approval.</li>
+      <li>Under <b>SMS API</b> create an API key. Paste it below (here in the app, never in a chat), add the sender name, and send a test to your phone.</li></ol>`}
+    <form class="form" id="smsf"><label class="fld"><span>Sender name</span><input name="snd" maxlength="11" value="${esc(st.sender || '')}" placeholder="JOseiMedia"></label>
+      <label class="fld"><span>Arkesel API key ${st.on ? '<small class="hint">(saved; type again only to change it)</small>' : ''}</span><input name="key" type="password" autocomplete="off"></label>
+      <label class="fld"><span>Send a test SMS to (optional)</span><input name="tst" type="tel" placeholder="024 123 4567"></label></form>
+    <div class="fa">${st.on ? '<button class="btn del" id="smsoff">Turn off</button>' : ''}<button class="btn pri" id="smssv">Save</button></div>`;
+  $('smssv').onclick = async () => {
+    const f = $('smsf'), b = $('smssv'); b.disabled = true;
+    try { await smsSave(store, f.key.value.trim(), f.snd.value.trim(), f.tst.value.trim()); toast(f.tst.value.trim() ? 'Saved, and the test SMS was sent.' : 'Saved.', 'ok'); smsCard(); }
+    catch (e) { toast(e.message, 'error'); b.disabled = false; }
+  };
+  const off = $('smsoff'); if (off) off.onclick = async () => { if (!confirm('Turn off SMS codes? Galleries that need them will stop sending codes.')) return; await smsOff(store); smsCard(); };
+}
+
 async function driveCard() {
   const el = $('drvb'); if (!el) return;
   let st;

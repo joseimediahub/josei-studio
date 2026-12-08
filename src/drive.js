@@ -31,6 +31,8 @@ async function fn(store, body) {
 export const driveStatus = store => fn(store, { action: 'status' });
 export const driveConfig = (store, clientId, secret) => fn(store, { action: 'config', clientId, secret });
 export const driveDisconnect = store => fn(store, { action: 'disconnect' });
+export const smsSave = (store, key, sender, test) => fn(store, { action: 'sms', key, sender, test });
+export const smsOff = store => fn(store, { action: 'off-sms' });
 
 /** Admin: open Google's consent pop-up and hand the code to the server, which keeps long-term access. */
 export async function driveConnect(store, clientId) {

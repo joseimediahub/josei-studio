@@ -7,6 +7,7 @@
 //   connect { code }              admin only: finish "Connect Google Drive" (popup code flow)
 //   token                       → { token, expires, root }  for uploads
 //   disconnect                    admin only
+//   sms { key, sender, test }     admin only: save the Arkesel SMS key for gallery phone codes (key stays on the server)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -68,8 +69,8 @@ Deno.serve(async req => {
 
   try {
     if (b.action === 'status') {
-      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings();
-      return reply(200, { configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '' });
+      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms');
+      return reply(200, { sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '' });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -106,6 +107,20 @@ Deno.serve(async req => {
       await saveDriveSettings({ connected: true, email });
       return reply(200, { ok: true, email, root });
     }
+    if (b.action === 'sms') {
+      const old = await getPrivate('sms'), key = String(b.key || '').trim() || old?.key || '', sender = String(b.sender || '').trim();
+      if (!/^[A-Za-z0-9 ]{3,11}$/.test(sender)) return reply(400, { error: 'The sender name must be 3 to 11 letters or numbers, e.g. JOseiMedia.' });
+      if (!key) return reply(400, { error: 'Paste your Arkesel API key.' });
+      if (b.test) {
+        let d = String(b.test).replace(/\D/g, ''); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1);
+        const r = await fetch('https://sms.arkesel.com/api/v2/sms/send', { method: 'POST', headers: { 'api-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ sender, message: 'jOsei Studio: SMS codes for galleries are working.', recipients: [d] }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || j.status !== 'success') return reply(400, { error: 'Arkesel said: ' + (j.message || r.status) });
+      }
+      await setPrivate('sms', { provider: 'arkesel', key, sender });
+      return reply(200, { ok: true });
+    }
+    if (b.action === 'off-sms') { await setPrivate('sms', {}); return reply(200, { ok: true }); }
     if (b.action === 'disconnect') {
       const conn = await getPrivate('drive');
       if (conn?.refresh) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(conn.refresh), { method: 'POST' }).catch(() => {});

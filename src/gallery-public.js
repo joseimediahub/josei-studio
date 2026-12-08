@@ -10,6 +10,7 @@ import { Zip, ZipPassThrough } from 'fflate';
 import { getConfig } from './store.js';
 import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
+import { FONT_CSS } from './gthemes.js';
 
 async function api(body) {
   const c = getConfig();
@@ -38,7 +39,7 @@ const ICO = {
 const svg = (k, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('jsg-v', v); } return v; };
 const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-const FONTS = { sans: '', serif: 'Cormorant+Garamond:wght@400;600', modern: 'Montserrat:wght@300;500', classic: 'Playfair+Display:wght@400;600' };
+const FONTS = FONT_CSS;
 
 function modal(html, wire, cls = '') {
   const m = document.createElement('div');
@@ -60,7 +61,7 @@ export async function galleryPage(el, slug) {
   catch (e) { el.innerHTML = `<div class="cgmsg"><img class="lhd" src="./letterhead.png" alt="jOsei Media"><p>${esc(e.message)}</p></div>`; return; }
   sessionStorage.setItem(key + '-seen', '1');
   document.title = `${d.title || 'Gallery'} · ${d.biz.name}`;
-  const font = FONTS[d.font] ? d.font : 'sans';
+  const font = d.font in FONTS ? d.font : 'sans';
   if (FONTS[font] && !document.getElementById('cgfont')) { const l = document.createElement('link'); l.id = 'cgfont'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${FONTS[font]}&display=swap`; document.head.appendChild(l); }
   el.className = `cg t-${d.theme || 'light'} f-${font} c-${d.cstyle || 'center'} g-${d.grid || 'justified'}`;
   const wa = d.biz.whatsapp ? `https://wa.me/${String(d.biz.whatsapp).replace(/\D/g, '')}` : '';
@@ -81,15 +82,26 @@ export async function galleryPage(el, slug) {
   if (d.need === 'reg') {
     el.innerHTML = hero(`${titleBlock()}<form id="rgf" class="cgreg"><p>Welcome! Please tell us who you are to view the photos.</p>
       <input name="name" placeholder="Full name" autocomplete="name" required>
-      <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required>
+      ${d.otp ? `<div class="cgotp"><input name="phone" type="tel" inputmode="tel" placeholder="Phone number" autocomplete="tel" required><button type="button" class="cgb" id="otps">Send code</button></div>
+      <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code from the SMS" hidden>` : '<input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required>'}
       ${d.reg === 'email' ? '<input name="email" type="email" placeholder="Email" autocomplete="email" required>' : '<input name="email" type="email" placeholder="Email (optional)" autocomplete="email">'}
       ${d.question ? `<input name="answer" placeholder="${esc(d.question)}">` : ''}
       <label class="cgchk"><input type="checkbox" name="consent" checked> Keep me updated about offers from ${esc(d.biz.name)}</label>
       <button class="cgb">View gallery</button><p class="cgerr" id="rge"></p></form>`, d.cover);
+    const os = document.getElementById('otps');
+    if (os) os.onclick = async () => {
+      const f = document.getElementById('rgf'), er = document.getElementById('rge');
+      if (f.phone.value.replace(/\D/g, '').length < 9) { er.textContent = 'Please type your phone number first.'; return; }
+      os.disabled = true; er.textContent = '';
+      try { await api({ a: 'gotp', s: slug, v, pin, phone: f.phone.value.trim() }); f.code.hidden = false; f.code.required = true; f.code.focus(); os.textContent = 'Send again'; er.textContent = 'We sent a code by SMS. Type it above.'; setTimeout(() => { os.disabled = false; }, 30000); }
+      catch (x) { er.textContent = x.message; os.disabled = false; }
+    };
     document.getElementById('rgf').onsubmit = async e => {
-      e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
+      e.preventDefault(); const f = e.target, b = f.querySelector('button:not([type=button])');
+      if (d.otp && f.code.hidden) { document.getElementById('rge').textContent = 'Tap “Send code” to get an SMS code first.'; return; }
+      b.disabled = true;
       try {
-        await api({ a: 'greg', s: slug, v, pin, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), answer: f.answer ? f.answer.value.trim() : '', consent: f.consent.checked });
+        await api({ a: 'greg', s: slug, v, pin, name: f.name.value.trim(), phone: f.phone.value.trim(), code: d.otp ? f.code.value.trim() : '', email: f.email.value.trim(), answer: f.answer ? f.answer.value.trim() : '', consent: f.consent.checked });
         localStorage.setItem('jsg-name', f.name.value.trim());
         galleryPage(el, slug);
       } catch (er) { b.disabled = false; document.getElementById('rge').textContent = er.message; }
@@ -103,7 +115,8 @@ export async function galleryPage(el, slug) {
   const favs = new Set(d.mine || []), notes = { ...(d.notes || {}) };
   const cart = JSON.parse(localStorage.getItem(key + '-cart') || '[]').filter(c => byId.has(c.id));
   const st = { set: 0, only: false, name: (d.me && d.me.name) || d.name || localStorage.getItem('jsg-name') || '', dpin: sessionStorage.getItem(key + '-dpin') || '' };
-  const shown = () => (st.only ? all.filter(x => favs.has(x.id)) : (sets[st.set] || { files: [] }).files);
+  let faceIds = null; // photos matched by the guest's selfie
+  const shown = () => (st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const limit = +d.flimit || 0;
   const wmark = d.wm ? `<span class="cgwm">${esc(d.wm)}</span>` : '';
 
@@ -116,7 +129,8 @@ export async function galleryPage(el, slug) {
         ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
       ${limit && d.favs ? `<p class="cglimit" id="lim"></p>` : ''}
-      ${sets.length > 1 ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}</nav>` : ''}
+      ${d.faces && all.length ? `<button class="cgfind" id="fm">🤳 Find my photos with a selfie</button>` : ''}
+      ${sets.length > 1 || d.faces ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}<button data-s="-1" id="fmset" hidden>🤳 My photos</button></nav>` : ''}
       <main class="cgg" id="grid"></main>
       ${d.dl && all.length ? `<button class="cgall" id="da2">${svg('down')}${isPhone() ? 'Save all to phone' : 'Download all'}</button>` : ''}
       <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
@@ -129,7 +143,7 @@ export async function galleryPage(el, slug) {
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
     grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"><i></i>${img(x.id, 800, x.n)}${wmark}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${d.dl ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : ''}</span>${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
-      : `<p class="cgempty">${st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
+      : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
     grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; lightbox(+fg.dataset.i); });
     grid.querySelectorAll('[data-h]').forEach(b => b.onclick = () => toggleFav(b.dataset.h));
     grid.querySelectorAll('[data-d]').forEach(b => b.onclick = () => downloadOne(b.dataset.d));
@@ -411,6 +425,30 @@ export async function galleryPage(el, slug) {
   const $ = id => document.getElementById(id);
   $('vg').onclick = () => $('bar').scrollIntoView({ behavior: 'smooth' });
   document.querySelectorAll('#sets [data-s]').forEach(b => b.onclick = () => { st.set = +b.dataset.s; st.only = false; drawGrid(); });
+  if ($('fm')) $('fm').onclick = () => modal(`<h2>Find my photos</h2><p>Take a selfie and we show the photos you are in.</p>
+      <p class="cgsmall">Your selfie stays on this phone. Only a face shape (numbers, not a picture) is compared with the gallery, and it is not kept.</p>
+      <label class="cgb">📷 Take a selfie<input type="file" accept="image/*" capture="user" hidden id="fsf"></label>
+      <label class="cgb cgb2">Choose a photo of me<input type="file" accept="image/*" hidden id="fsf2"></label><p class="cgerr" id="fse"></p>`, (m, done) => {
+    const go = async file => {
+      if (!file) return;
+      const er = m.querySelector('#fse'); m.querySelectorAll('label').forEach(l => l.classList.add('dis'));
+      er.textContent = 'Getting ready… the first time takes a few seconds.';
+      try {
+        const { selfieFace } = await import('./faces.js');
+        er.textContent = 'Looking for your face…';
+        const fp = await selfieFace(file);
+        if (!fp) throw new Error('We could not see a face. Please try again in good light, facing the camera.');
+        const r = await api({ a: 'gface', s: slug, v, pin, d: fp });
+        faceIds = new Set(r.ids || []); st.set = -1; st.only = false;
+        const t = $('fmset'); if (t) { t.hidden = false; t.textContent = `🤳 My photos (${faceIds.size})`; }
+        done(); drawGrid(); grid.scrollIntoView({ behavior: 'smooth' });
+        toast(faceIds.size ? `We found you in ${faceIds.size} photo${faceIds.size === 1 ? '' : 's'}` : 'No photos found. Try another selfie.');
+        if (faceIds.size && d.dl) { const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `${isPhone() ? 'Save' : 'Download'} my ${faceIds.size} photos`; b.onclick = () => downloadMany(all.filter(x => faceIds.has(x.id)), 'My photos'); grid.prepend(b); }
+      } catch (x) { er.textContent = x.message; m.querySelectorAll('label').forEach(l => l.classList.remove('dis')); }
+    };
+    m.querySelector('#fsf').onchange = e => go(e.target.files[0]);
+    m.querySelector('#fsf2').onchange = e => go(e.target.files[0]);
+  });
   if ($('fo')) $('fo').onclick = () => { st.only = !st.only; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;
   if ($('ss')) $('ss').onclick = () => lightbox(0, true);
