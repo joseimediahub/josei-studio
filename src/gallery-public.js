@@ -11,6 +11,7 @@ import { getConfig } from './store.js';
 import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
 import { FONT_CSS } from './gthemes.js';
+import { payButton, wirePay, startPay } from './pay.js';
 
 async function api(body) {
   const c = getConfig();
@@ -76,7 +77,8 @@ export async function galleryPage(el, slug) {
     return;
   }
   if (d.locked) {
-    el.innerHTML = hero(`<h1>${esc(d.title)}</h1><p class="cgsub">Your photos are ready! 🎉</p><div class="cglock"><p>They open as soon as the balance of <b>${fmt(d.balance)}</b> is paid.</p>${d.biz.momo ? `<p>MoMo <b>${esc(d.biz.momo)}</b>${d.biz.momoName ? ` · ${esc(d.biz.momoName)}` : ''}</p>` : ''}${wa ? `<a class="cgb" href="${wa}?text=${encodeURIComponent(`Hello, I have paid the balance for "${d.title}". Please open my gallery.`)}" target="_blank" rel="noopener">I have paid · WhatsApp us</a>` : ''}</div>`, d.cover);
+    el.innerHTML = hero(`<h1>${esc(d.title)}</h1><p class="cgsub">Your photos are ready! 🎉</p><div class="cglock"><p>They open as soon as the balance of <b>${fmt(d.balance)}</b> is paid.</p>${d.payid ? payButton('', d.balance) + '<p class="cgnote">Or pay by MoMo:</p>' : ''}${d.biz.momo ? `<p>MoMo <b>${esc(d.biz.momo)}</b>${d.biz.momoName ? ` · ${esc(d.biz.momoName)}` : ''}</p>` : ''}${wa ? `<a class="cgb" href="${wa}?text=${encodeURIComponent(`Hello, I have paid the balance for "${d.title}". Please open my gallery.`)}" target="_blank" rel="noopener">I have paid · WhatsApp us</a>` : ''}</div>`, d.cover);
+    if (d.payid) wirePay(el, api, { for: 'booking', id: d.payid, part: 'balance' });
     return;
   }
   if (d.need === 'reg') {
@@ -116,7 +118,11 @@ export async function galleryPage(el, slug) {
   const cart = JSON.parse(localStorage.getItem(key + '-cart') || '[]').filter(c => byId.has(c.id));
   const st = { set: 0, only: false, name: (d.me && d.me.name) || d.name || localStorage.getItem('jsg-name') || '', dpin: sessionStorage.getItem(key + '-dpin') || '' };
   let faceIds = null; // photos matched by the guest's selfie
-  const shown = () => (st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
+  const bought = new Set(d.bought || []), sale = d.dprice > 0 && d.payOn;
+  const canDl = id => d.dl || bought.has(id);
+  const pins = { ...(d.pins || {}) }; // spots the client pointed at: { photoId: [{ x, y, t }] }
+  const setFiles = () => (st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
+  const shown = () => (st.not ? setFiles().filter(x => !favs.has(x.id)) : st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const limit = +d.flimit || 0;
   const wmark = d.wm ? `<span class="cgwm">${esc(d.wm)}</span>` : '';
 
@@ -128,7 +134,9 @@ export async function galleryPage(el, slug) {
         <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
         ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
-      ${limit && d.favs ? `<p class="cglimit" id="lim"></p>` : ''}
+      ${(limit && d.favs) || d.sel ? `<div class="cglimit${d.sel ? ' cgsel' : ''}" id="lim"></div>` : ''}
+      ${d.favs ? '<nav class="cgfilt" id="cgfilt" aria-label="Show"></nav>' : ''}
+      ${sale ? `<p class="cgsale">Full-quality downloads: <b>${fmt(d.dprice)}</b> a photo${d.dall ? ` · all photos <b>${fmt(d.dall)}</b>` : ''} · <button class="cglk" id="buyall">Buy photos</button></p>` : ''}
       ${d.faces && all.length ? `<button class="cgfind" id="fm">🤳 Find my photos with a selfie</button>` : ''}
       ${sets.length > 1 || d.faces ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}<button data-s="-1" id="fmset" hidden>🤳 My photos</button></nav>` : ''}
       <main class="cgg" id="grid"></main>
@@ -136,19 +144,61 @@ export async function galleryPage(el, slug) {
       <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
 
   const grid = document.getElementById('grid');
-  const paintLimit = () => { const l = document.getElementById('lim'); if (l) l.innerHTML = `Choose up to <b>${limit}</b> favourites · <b>${favs.size}</b> chosen${favs.size >= limit ? ' · that is the limit' : ''}`; };
+  const sel = d.sel; let selSent = sel ? sel.sent : '';
+  const dueText = sel && sel.due ? new Date(sel.due + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '';
+  const paintLimit = () => {
+    const l = document.getElementById('lim'); if (!l) return;
+    if (!sel) { l.innerHTML = `Choose up to <b>${limit}</b> favourites · <b>${favs.size}</b> chosen${favs.size >= limit ? ' · that is the limit' : ''}`; return; }
+    if (selSent) { l.innerHTML = `<span class="cgselok">✓ Your selection of <b>${favs.size}</b> photos was sent on ${new Date(selSent).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. ${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a> if you need to change it.` : ''}</span>`; return; }
+    const over = sel.max && favs.size > sel.max ? favs.size - sel.max : 0;
+    l.innerHTML = `<span><b>Choose your photos for ${esc(sel.for || 'your album')}</b>${sel.max ? ` · ${sel.max} included` : ''}${sel.min ? ` · at least ${sel.min}` : ''}${dueText ? ` · by ${dueText}` : ''}</span>
+      <span><b>${favs.size}</b>${sel.max ? ` of ${sel.max}` : ''} chosen${over ? ` · ${over} extra × ${fmt(sel.extra)} = <b>${fmt(over * sel.extra)}</b>` : ''}</span>
+      <button class="cgb" id="selgo"${favs.size ? '' : ' disabled'}>Send my selection</button>`;
+    document.getElementById('selgo').onclick = () => askName(() => modal(`<h2>Send your selection?</h2><p>You chose <b>${favs.size}</b> photo${favs.size === 1 ? '' : 's'}${over ? `, ${over} more than the ${sel.max} included (extra ${fmt(over * sel.extra)})` : ''}. After sending, the list is locked so we can start work.</p><button class="cgb" id="selok">Yes, send it</button> <button class="cgskip" id="selno">Not yet</button>`, (m, done) => {
+      m.querySelector('#selno').onclick = done;
+      m.querySelector('#selok').onclick = async e => {
+        e.target.disabled = true; clearTimeout(favTimer);
+        try { await api({ a: 'fav', s: slug, v, pin, ids: [...favs], notes, pins, name: st.name }); const r = await api({ a: 'gsel', s: slug, v, pin, name: st.name }); selSent = r.sent; done(); paintLimit(); drawGrid(); toast('Selection sent. Thank you!'); }
+        catch (er) { e.target.disabled = false; toast(er.message); }
+      };
+    }));
+  };
   const drawGrid = () => {
     const f = shown();
     document.querySelectorAll('#sets [data-s]').forEach(b => b.setAttribute('aria-pressed', !st.only && +b.dataset.s === st.set));
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
     grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"><i></i>${img(x.id, 800, x.n)}${wmark}
-      <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${d.dl ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : ''}</span>${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
+      <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
       : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
     grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; lightbox(+fg.dataset.i); });
     grid.querySelectorAll('[data-h]').forEach(b => b.onclick = () => toggleFav(b.dataset.h));
     grid.querySelectorAll('[data-d]').forEach(b => b.onclick = () => downloadOne(b.dataset.d));
     grid.querySelectorAll('[data-o]').forEach(b => b.onclick = () => orderSheet(b.dataset.o));
-    paintLimit();
+    grid.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buySheet(b.dataset.buy));
+    paintLimit(); paintFilter();
+  };
+  /* Pixieset-style filter while choosing: all · chosen · not chosen yet */
+  const paintFilter = () => {
+    const f = document.getElementById('cgfilt'); if (!f) return;
+    const cur = st.not ? 'not' : st.only ? 'fav' : 'all';
+    f.innerHTML = [['all', 'All photos'], ['fav', `${d.sel ? 'Chosen' : 'Favourites'} (${favs.size})`], ['not', `Not ${d.sel ? 'chosen' : 'hearted'} yet`]].map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === cur}">${l}</button>`).join('');
+    f.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { st.only = b.dataset.f === 'fav'; st.not = b.dataset.f === 'not'; drawGrid(); });
+  };
+  /* ---------- buying digital photos (Paystack) ---------- */
+  const price = n => d.dall > 0 ? Math.min(d.dall, n * d.dprice) : n * d.dprice;
+  const buySheet = id => {
+    const favLeft = [...favs].filter(x => !bought.has(x)), allLeft = all.map(x => x.id).filter(x => !bought.has(x));
+    const opts = [[id ? [id] : [], 'This photo'], [favLeft, `My ${d.sel ? 'chosen' : 'favourite'} photos`], [allLeft, 'Every photo in the gallery']].filter(([l], i) => l.length && (i === 0 || l.length > 1));
+    modal(`<h2>Download in full quality</h2><p>Pay once by MoMo or card, then download straight away.</p>
+      <div class="cgopts">${opts.map(([l, t], i) => `<label class="cgopt"><input type="radio" name="bo" value="${i}"${i === 0 ? ' checked' : ''}> ${t} · ${l.length} photo${l.length === 1 ? '' : 's'} · <b>${fmt(price(l.length))}</b></label>`).join('')}</div>
+      <input id="bem" type="email" placeholder="Email for your receipt (optional)" autocomplete="email"><button class="cgb" id="bgo">Pay now</button><p class="cgerr" id="ber"></p>`, (m) => {
+      m.querySelector('#bgo').onclick = async () => {
+        const pick = opts[+m.querySelector('input[name=bo]:checked').value][0], b2 = m.querySelector('#bgo');
+        b2.disabled = true; b2.textContent = 'Opening Paystack…';
+        try { await startPay(api, { for: 'photos', s: slug, v, ids: pick }, m.querySelector('#bem').value.trim()); }
+        catch (er) { b2.disabled = false; b2.textContent = 'Pay now'; m.querySelector('#ber').textContent = er.message; }
+      };
+    });
   };
   if (d.wm) document.addEventListener('contextmenu', e => { if (e.target.closest('.cgg,.cglb')) e.preventDefault(); });
 
@@ -162,8 +212,9 @@ export async function galleryPage(el, slug) {
 
   /* ---------- favourites and notes ---------- */
   let favTimer = null;
-  const pushFavs = () => { clearTimeout(favTimer); favTimer = setTimeout(() => api({ a: 'fav', s: slug, v, pin, ids: [...favs], notes, name: st.name }).catch(() => toast('Could not save. Check the internet.')), 700); };
+  const pushFavs = () => { clearTimeout(favTimer); favTimer = setTimeout(() => api({ a: 'fav', s: slug, v, pin, ids: [...favs], notes, pins, name: st.name }).catch(() => toast('Could not save. Check the internet.')), 700); };
   const toggleFav = id => askName(() => {
+    if (selSent) return toast('Your selection is already sent. WhatsApp us to change it.');
     if (!favs.has(id) && limit && favs.size >= limit) return toast(`You can choose up to ${limit}. Remove one first.`);
     favs.has(id) ? favs.delete(id) : favs.add(id);
     const fc = document.getElementById('fc'); if (fc) fc.textContent = favs.size || '';
@@ -198,7 +249,7 @@ export async function galleryPage(el, slug) {
   const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
   const logDl = n => api({ a: 'gdl', s: slug, v, pin, dpin: st.dpin, n }).catch(() => {});
   const okPin = then => {
-    if (!d.dpin || st.dpin) return then();
+    if (!d.dl || !d.dpin || st.dpin) return then();
     modal(`<h2>Download PIN</h2><p>Enter the PIN we gave you to download.</p><form id="dpf"><input name="p" inputmode="numeric" placeholder="PIN" autocomplete="off"><button class="cgb">Continue</button><p class="cgerr" id="dpe"></p></form>`, (m, done) => {
       m.querySelector('#dpf').onsubmit = async e => {
         e.preventDefault(); const p = e.target.p.value.trim();
@@ -208,6 +259,7 @@ export async function galleryPage(el, slug) {
     });
   };
   const pickSize = then => {
+    if (!d.dl) return then('orig'); // bought photos: the original
     if (sizes.length < 2) return then(sizes[0]);
     modal(`<h2>Choose a size</h2><div class="cgopts">${sizes.map(s => `<button class="cgb" data-z="${s}">${sizeName(s)}</button>`).join('')}</div>`, (m, done) => {
       m.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { size = b.dataset.z; done(); then(size); });
@@ -349,9 +401,11 @@ export async function galleryPage(el, slug) {
           const r = await api({ a: 'gorder', s: slug, v, pin, items: cart, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), delivery: f.del.value, address: f.address.value.trim(), notes: f.notes.value.trim(), coupon: cp ? cp.code : '' });
           cart.length = 0; saveCart();
           m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 🎉</h2><p>Your order <b>${esc(r.code)}</b> is in. Total <b>${fmt(r.total)}</b>. We will WhatsApp you to confirm the price and when it will be ready.</p>
-            ${r.momo ? `<p class="cgnote">To pay now: MoMo <b>${esc(r.momo)}</b>${r.momoName ? ` (${esc(r.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
+            ${r.payOn && r.id ? payButton('', r.total) : ''}
+            ${r.momo ? `<p class="cgnote">${r.payOn ? 'Or pay' : 'To pay now:'} MoMo <b>${esc(r.momo)}</b>${r.momoName ? ` (${esc(r.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
             ${r.whatsapp ? `<a class="cgb" target="_blank" rel="noopener" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello, I just sent print order ${r.code} from the gallery "${d.title}".`)}">WhatsApp us</a>` : ''}<button class="cgskip" id="okx">Close</button>`;
           m.querySelector('#okx').onclick = done;
+          if (r.payOn && r.id) wirePay(m, api, { for: 'order', id: r.id, v });
         } catch (er) { b.disabled = false; m.querySelector('#cke').textContent = er.message; }
       };
     }, 'wide');
@@ -392,7 +446,7 @@ export async function galleryPage(el, slug) {
   /* ---------- lightbox and slideshow ---------- */
   let lb = null;
   function lightbox(i, play = false) {
-    const list = shown(); let at = i, timer = null;
+    const list = shown(); let at = i, timer = null, cmp = null, pinMode = false;
     const box = document.createElement('div'); box.className = 'cglb'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     document.body.appendChild(box); document.body.style.overflow = 'hidden';
     const stop = () => { clearInterval(timer); timer = null; };
@@ -401,14 +455,20 @@ export async function galleryPage(el, slug) {
     const paint = () => {
       const x = list[at];
       if (seenQ[seenQ.length - 1] !== x.id) seenQ.push(x.id);
-      box.innerHTML = `<div class="cglbt"><span>${at + 1} / ${list.length}</span><small>${esc(x.n)}</small><span class="cgic">
+      const one = (y, tag = '') => `<div class="cglbw" data-id="${y.id}">${tag}<img alt="${esc(y.n)}" draggable="false" src="${LH(y.id, cmp ? 1600 : 2400)}" onerror="this.onerror=null;this.src='${TH(y.id, 1600)}'">${wmark}${(pins[y.id] || []).map((p, k) => `<i class="cgpin" style="left:${p.x}%;top:${p.y}%" title="${esc(p.t)}">${k + 1}</i>`).join('')}</div>`;
+      const cy = cmp && byId.get(cmp) && cmp !== x.id ? byId.get(cmp) : null;
+      box.innerHTML = `<div class="cglbt"><span>${at + 1} / ${list.length}${d.favs ? ` · ♥ ${favs.size}${d.sel && d.sel.max ? ` of ${d.sel.max}` : ''}` : ''}</span><small>${esc(x.n)}</small><span class="cgic">
           ${d.favs ? `<button data-h class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}
           ${d.favs && d.comments ? `<button data-nt class="${notes[x.id] ? 'on' : ''}" aria-label="Add a note">${svg('note')}</button>` : ''}
           ${d.shop ? `<button data-o aria-label="Order a print">${svg('cart')}</button>` : ''}
-          ${d.dl ? `<button data-d aria-label="Download">${svg('down')}</button>` : ''}
+          ${canDl(x.id) ? `<button data-d aria-label="Download">${svg('down')}</button>` : sale ? '<button data-buy class="cgbuyb" aria-label="Buy this photo">GH₵</button>' : ''}
+          ${d.favs && d.comments && !selSent ? `<button data-pin class="${pinMode ? 'on' : ''}" aria-label="Point to a spot" title="Point to a spot on the photo">📍</button>` : ''}
+          ${list.length > 1 ? `<button data-cmp class="${cmp ? 'on' : ''}" aria-label="Compare two photos" title="Compare side by side">⧉</button>` : ''}
           <button data-pl aria-label="${timer ? 'Pause' : 'Slideshow'}">${svg(timer ? 'pause' : 'play')}</button><button data-x aria-label="Close">${svg('x')}</button></span></div>
-        <div class="cglbi"><img alt="${esc(x.n)}" draggable="false" src="${LH(x.id, 2400)}" onerror="this.onerror=null;this.src='${TH(x.id, 2000)}'">${wmark}</div>
+        <div class="cglbi${cy ? ' cmp' : ''}${pinMode ? ' pinning' : ''}">${cy ? one(cy, `<b class="cgcmpt">${esc(cy.n)}${favs.has(cy.id) ? ' ♥' : ''}${selSent || !d.favs ? '' : ` <button data-h2="${cy.id}">${favs.has(cy.id) ? 'Unchoose' : 'Choose this one'}</button>`}</b>`) + one(x, `<b class="cgcmpt">${esc(x.n)}${favs.has(x.id) ? ' ♥' : ''}</b>`) : one(x)}</div>
+        ${pinMode ? '<p class="cglbn">Tap the spot on the photo you want to tell us about.</p>' : cmp && !cy ? '<p class="cglbn">Now go to the other photo with the arrows to see them side by side.</p>' : ''}
         ${notes[x.id] ? `<p class="cglbn">📝 ${esc(notes[x.id])}</p>` : ''}
+        ${(pins[x.id] || []).length ? `<p class="cglbn">${pins[x.id].map((p, k) => `<b>${k + 1}</b> ${esc(p.t)}`).join(' · ')} <button class="cglk" data-unpin>Clear spots</button></p>` : ''}
         <button class="cgnav l" data-p aria-label="Previous">${svg('l')}</button><button class="cgnav r" data-n aria-label="Next">${svg('r')}</button>`;
       box.querySelector('[data-x]').onclick = close;
       const q = s => box.querySelector(s);
@@ -416,6 +476,18 @@ export async function galleryPage(el, slug) {
       if (q('[data-nt]')) q('[data-nt]').onclick = () => noteSheet(x.id);
       if (q('[data-o]')) q('[data-o]').onclick = () => orderSheet(x.id);
       if (q('[data-d]')) q('[data-d]').onclick = () => downloadOne(x.id);
+      if (q('[data-buy]')) q('[data-buy]').onclick = () => buySheet(x.id);
+      if (q('[data-cmp]')) q('[data-cmp]').onclick = () => { cmp = cmp ? null : x.id; paint(); };
+      if (q('[data-h2]')) q('[data-h2]').onclick = e => { e.stopPropagation(); toggleFav(q('[data-h2]').dataset.h2); };
+      if (q('[data-pin]')) q('[data-pin]').onclick = () => { pinMode = !pinMode; paint(); };
+      if (q('[data-unpin]')) q('[data-unpin]').onclick = () => { delete pins[x.id]; pushFavs(); paint(); drawGrid(); };
+      if (pinMode) box.querySelectorAll('.cglbw img').forEach(im => im.onclick = e => {
+        const r = im.getBoundingClientRect(), id = im.parentElement.dataset.id;
+        const px = Math.round((e.clientX - r.left) / r.width * 1000) / 10, py = Math.round((e.clientY - r.top) / r.height * 1000) / 10;
+        askName(() => modal(`<h2>What should we change here?</h2><form id="pnf"><input name="t" placeholder="e.g. remove this sign, fix the hair" maxlength="200" required><button class="cgb">Save</button></form>`, (m, done) => {
+          m.querySelector('#pnf').onsubmit = ev => { ev.preventDefault(); const t = ev.target.t.value.trim(); if (!t) return; pins[id] = [...(pins[id] || []), { x: px, y: py, t }].slice(0, 20); if (d.favs && !favs.has(id) && !selSent && !(limit && favs.size >= limit)) favs.add(id); pushFavs(); pinMode = false; done(); paint(); drawGrid(); toast('Spot saved'); };
+        }));
+      });
       q('[data-pl]').onclick = () => { if (timer) stop(); else start(); paint(); };
       q('[data-p]').onclick = () => go(at - 1);
       q('[data-n]').onclick = () => go(at + 1);
@@ -423,7 +495,8 @@ export async function galleryPage(el, slug) {
       if (d.dl && canShareFiles() && sizes.length === 1) fetchFile(x.id, sizes[0]).catch(() => {}); // ready for "Save to Photos"
     };
     const start = () => { stop(); timer = setInterval(() => go(at + 1), 4000); if (box.requestFullscreen && !document.fullscreenElement) box.requestFullscreen().catch(() => {}); };
-    const onKey = e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft') go(at - 1); if (e.key === 'ArrowRight') go(at + 1); if (e.key === ' ') { e.preventDefault(); timer ? stop() : start(); paint(); } };
+    // Desktop shortcuts: arrows move, P / F / Enter choose the photo, space plays the slideshow.
+    const onKey = e => { if (document.querySelector('.cgm')) return; if (d.favs && ['p', 'P', 'f', 'F', 'Enter'].includes(e.key)) { e.preventDefault(); toggleFav(list[at].id); return; } if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft') go(at - 1); if (e.key === 'ArrowRight') go(at + 1); if (e.key === ' ') { e.preventDefault(); timer ? stop() : start(); paint(); } };
     document.addEventListener('keydown', onKey);
     let sx = null;
     box.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
@@ -461,7 +534,8 @@ export async function galleryPage(el, slug) {
     m.querySelector('#fsf').onchange = e => go(e.target.files[0]);
     m.querySelector('#fsf2').onchange = e => go(e.target.files[0]);
   });
-  if ($('fo')) $('fo').onclick = () => { st.only = !st.only; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
+  if ($('buyall')) $('buyall').onclick = () => buySheet(null);
+  if ($('fo')) $('fo').onclick = () => { st.only = !st.only; st.not = false; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;
   if ($('ss')) $('ss').onclick = () => lightbox(0, true);
   [$('rv'), $('rv2')].forEach(b => b && (b.onclick = e => { e.preventDefault(); reviewSheet(+localStorage.getItem(key + '-rated') || 0); }));

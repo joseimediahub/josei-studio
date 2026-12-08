@@ -69,8 +69,8 @@ Deno.serve(async req => {
 
   try {
     if (b.action === 'status') {
-      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms');
-      return reply(200, { sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '' });
+      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack');
+      return reply(200, { pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '' });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -121,6 +121,19 @@ Deno.serve(async req => {
       return reply(200, { ok: true });
     }
     if (b.action === 'off-sms') { await setPrivate('sms', {}); return reply(200, { ok: true }); }
+    // Paystack (online MoMo / card payments): admin pastes the secret key; it is checked with Paystack and kept here.
+    if (b.action === 'paystack' || b.action === 'off-paystack') {
+      if (!admin) return reply(403, { error: 'Only the admin can change payments.' });
+      if (b.action === 'off-paystack') { await setPrivate('paystack', {}); await db.from('studio_settings').upsert({ id: 1, data: { ...(await settings()), pay: { on: false } } }); return reply(200, { ok: true }); }
+      const secret = String(b.secret || '').trim();
+      if (!/^sk_(live|test)_[A-Za-z0-9]{20,}$/.test(secret)) return reply(400, { error: 'That does not look like a Paystack secret key (it starts with sk_live_ or sk_test_).' });
+      const r = await fetch('https://api.paystack.co/balance', { headers: { authorization: 'Bearer ' + secret } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.status) return reply(400, { error: 'Paystack did not accept that key: ' + (j.message || r.status) });
+      await setPrivate('paystack', { secret, live: secret.startsWith('sk_live_') });
+      await db.from('studio_settings').upsert({ id: 1, data: { ...(await settings()), pay: { on: true, live: secret.startsWith('sk_live_') } } });
+      return reply(200, { ok: true, live: secret.startsWith('sk_live_') });
+    }
     if (b.action === 'disconnect') {
       const conn = await getPrivate('drive');
       if (conn?.refresh) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(conn.refresh), { method: 'POST' }).catch(() => {});

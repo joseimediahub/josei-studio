@@ -49,13 +49,150 @@ async function settings() {
 }
 const monYear = (d: string) => (/^\d{4}-\d\d/.test(d || '') ? new Date(d.slice(0, 7) + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
 
+/* ---------- online payments through Paystack (MoMo and card, GH₵) ----------
+   George saves his Paystack secret key under Settings (it stays in studio_private).
+   Money is worked out here, never trusted from the page. Each Paystack reference is recorded
+   once (row 'pl:<ref>'), whether it arrives by the page coming back or by Paystack's webhook. */
+async function psKey() { const { data } = await db.from('studio_private').select('value').eq('key', 'paystack').maybeSingle(); return String((data?.value as any)?.secret || ''); }
+async function ps(path: string, init: RequestInit = {}) {
+  const key = await psKey();
+  if (!key) throw new Error('Online payment is not set up yet. Please pay by MoMo or WhatsApp us.');
+  const r = await fetch('https://api.paystack.co' + path, { ...init, headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.status) throw new Error('Paystack said: ' + (j.message || r.status));
+  return j.data;
+}
+const BACK_OK = /^(https:\/\/joseimediahub\.github\.io\/josei-studio\/|http:\/\/localhost:\d+\/)/;
+async function bookingMoneyOf(id: string) {
+  const { data: bk } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'booking').eq('deleted', false).maybeSingle();
+  if (!bk) return null;
+  const s = await settings();
+  const pays = (await rows('payment')).filter(p => p.data.booking === bk.id).map(p => p.data);
+  const rates = (await rows('rate')).map(r => r.data);
+  return { bk, m: bookingMoney({ ...bk.data, id: bk.id }, { rates, payments: pays, S: s.system || {} }) };
+}
+/** What can be paid, and how much: booking deposit/balance, a print order, or digital photos. */
+async function payable(b: Record<string, any>) {
+  const what = clean(b.for, 10);
+  if (what === 'booking') {
+    const x = UUID.test(clean(b.id, 40)) ? await bookingMoneyOf(clean(b.id, 40)) : null;
+    if (!x || ['Cancelled', 'Lost'].includes(x.bk.data.status)) throw new Error('This payment link is not valid. Please WhatsApp us.');
+    const dep = Math.max(0, x.m.depReq - x.m.paid);
+    const amount = b.part === 'deposit' && dep > 0 ? dep : x.m.balance;
+    if (!(amount > 0)) throw new Error('Nothing is owed on this booking. Thank you!');
+    const { data: cl } = await db.from('studio_rows').select('data').eq('id', x.bk.data.client || '00000000-0000-0000-0000-000000000000').maybeSingle();
+    return { amount, label: `${b.part === 'deposit' && dep > 0 ? 'Deposit' : 'Balance'} for ${x.bk.data.code} (${x.bk.data.service || 'booking'})`, meta: { for: 'booking', id: x.bk.id }, email: cl?.data?.email || '' };
+  }
+  if (what === 'order') {
+    const { data: o } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'order').eq('deleted', false).maybeSingle();
+    if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
+    const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
+    if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
+    return { amount, label: `Print order ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
+  }
+  if (what === 'photos') {
+    const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', clean(b.s, 24)).limit(1).maybeSingle();
+    const price = +(gr?.data?.dprice || 0), vid = clean(b.v, 40);
+    if (!gr || !(price > 0) || !/^[a-z0-9-]{8,40}$/i.test(vid)) throw new Error('These photos are not for sale.');
+    const have = new Set((gr.data.sets || []).flatMap((x: any) => (x.files || []).map((f: any) => f.id)));
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => have.has(x)))].slice(0, 500);
+    if (!ids.length) throw new Error('Please choose the photos first.');
+    const all = +(gr.data.dall || 0), amount = all > 0 && ids.length * price >= all ? all : ids.length * price;
+    return { amount, label: `${ids.length} digital photo${ids.length === 1 ? '' : 's'} from ${gr.data.title || 'your gallery'}`, meta: { for: 'photos', id: gr.id, vid, ids }, email: '' };
+  }
+  throw new Error('Unknown payment.');
+}
+async function recordPay(tx: any) {
+  if (!tx || tx.status !== 'success' || tx.currency !== 'GHS') return { ok: false };
+  const ref = clean(tx.reference, 80), amount = Math.round(+tx.amount) / 100, meta = tx.metadata || {};
+  const { error: dupe } = await db.from('studio_rows').insert({ id: 'pl:' + ref, kind: 'paylog', data: { ref, amount, meta, at: new Date().toISOString(), channel: clean(tx.channel, 30) }, deleted: false });
+  if (dupe) return { ok: true, amount, again: true }; // already recorded
+  const how = tx.channel === 'mobile_money' ? 'MoMo (Paystack)' : tx.channel === 'card' ? 'Card (Paystack)' : 'Paystack';
+  if (meta.for === 'booking') {
+    const pays = await rows('payment');
+    await insert('payment', { code: nextCode(pays, 'RC-'), booking: meta.id, date: today(), amount, method: how, ref, recv: 'Online', notes: 'Paid online through Paystack' });
+    // Pixsilos-style automation: once the deposit is in, the booking is Confirmed and gets its job.
+    const x = await bookingMoneyOf(meta.id);
+    if (x && ['New Enquiry', 'Quote Sent', 'Awaiting Deposit'].includes(x.bk.data.status) && x.m.paid >= x.m.depReq) {
+      await db.from('studio_rows').update({ data: { ...x.bk.data, status: 'Confirmed' } }).eq('id', x.bk.id);
+      const jobs = await rows('job');
+      if (!jobs.some(j => j.data.booking === x.bk.id)) await insert('job', { code: nextCode(jobs, 'JB-'), booking: x.bk.id, status: 'Confirmed', prio: 'Normal', photog: x.bk.data.staff || '' });
+    }
+  } else if (meta.for === 'order') {
+    const { data: o } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
+    if (o) { const paid = Math.round(((+o.data.paid || 0) + amount) * 100) / 100; await db.from('studio_rows').update({ data: { ...o.data, paid, method: how, ref, status: paid >= +o.data.total && ['New', 'Confirmed'].includes(o.data.status) ? 'Paid' : o.data.status } }).eq('id', o.id); }
+  } else if (meta.for === 'photos') {
+    const sid = 'gs-' + meta.id;
+    const { data: sr } = await db.from('studio_rows').select('data').eq('id', sid).maybeSingle();
+    const st = (sr?.data || { views: 0, fav: {} }) as Record<string, any>;
+    st.bought = st.bought || {};
+    st.bought[meta.vid] = [...new Set([...(st.bought[meta.vid] || []), ...(meta.ids || [])])];
+    st.sales = [...(st.sales || []), { vid: meta.vid, n: (meta.ids || []).length, amount, ref, at: new Date().toISOString(), email: clean(tx.customer?.email, 120) }].slice(-500);
+    await db.from('studio_rows').upsert({ id: sid, kind: 'gstat', data: st, deleted: false });
+  }
+  return { ok: true, amount };
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
+  const raw = await req.text();
+  // Paystack's webhook: signed with the secret key (HMAC SHA-512 of the body).
+  const sig = req.headers.get('x-paystack-signature');
+  if (sig) {
+    const key = await psKey();
+    if (!key) return reply(400, { error: 'not set up' });
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+    const mac = [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(raw)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (mac !== sig) return reply(401, { error: 'bad signature' });
+    try {
+      const ev = JSON.parse(raw);
+      if (ev.event === 'charge.success') await recordPay(await ps('/transaction/verify/' + encodeURIComponent(ev.data.reference)));
+    } catch (e) { return reply(500, { error: (e as Error).message }); }
+    return reply(200, { ok: true });
+  }
   let b: Record<string, any>;
-  try { b = await req.json(); } catch { return reply(400, { error: 'Bad request' }); }
+  try { b = JSON.parse(raw); } catch { return reply(400, { error: 'Bad request' }); }
 
   try {
+    /* ----- online payment: start (returns Paystack's page) and confirm when the client comes back ----- */
+    if (b.a === 'pay') {
+      const p = await payable(b);
+      const back = String(b.back || '');
+      if (!BACK_OK.test(back)) return reply(400, { error: 'Bad return address.' });
+      const s = await settings();
+      const email = [clean(b.email, 120), p.email, s.business?.email].find(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e || '')) || '';
+      if (!email) return reply(400, { error: 'Please add your email for the receipt.' });
+      const ref = 'JMH' + Date.now().toString(36).toUpperCase() + crypto.randomUUID().slice(0, 6).toUpperCase();
+      const d = await ps('/transaction/initialize', { method: 'POST', body: JSON.stringify({ email, amount: Math.round(p.amount * 100), currency: 'GHS', reference: ref, callback_url: back, channels: ['mobile_money', 'card'], metadata: { ...p.meta, label: p.label, custom_fields: [{ display_name: 'For', variable_name: 'for', value: p.label }] } }) });
+      return reply(200, { url: d.authorization_url, amount: p.amount, label: p.label });
+    }
+    if (b.a === 'payinfo') {
+      const p = await payable(b);
+      return reply(200, { amount: p.amount, label: p.label, on: !!(await psKey()) });
+    }
+    if (b.a === 'payok') {
+      const ref = clean(b.ref, 80);
+      if (!/^[A-Za-z0-9_-]{6,80}$/.test(ref)) return reply(400, { error: 'Bad reference' });
+      const tx = await ps('/transaction/verify/' + encodeURIComponent(ref));
+      if (tx.status !== 'success') return reply(200, { ok: false, status: tx.status, msg: tx.gateway_response || '' });
+      const r = await recordPay(tx);
+      return reply(200, { ok: true, amount: r.amount, label: tx.metadata?.label || '' });
+    }
+
+    /* ----- booking pay page: #pay/<booking id> ----- */
+    if (b.a === 'paypage') {
+      const x = UUID.test(clean(b.id, 40)) ? await bookingMoneyOf(clean(b.id, 40)) : null;
+      if (!x || ['Cancelled', 'Lost'].includes(x.bk.data.status)) return reply(404, { error: 'This payment link is not valid. Please WhatsApp us.' });
+      const s = await settings(), biz = s.business || {};
+      const { data: cl } = await db.from('studio_rows').select('data').eq('id', x.bk.data.client || '00000000-0000-0000-0000-000000000000').maybeSingle();
+      return reply(200, {
+        code: x.bk.data.code, service: clean(x.bk.data.service, 80), pkg: clean(x.bk.data.package, 80), date: clean(x.bk.data.sdate, 10), first: clean(String(cl?.data?.nick || cl?.data?.name || '').split(' ')[0], 40), email: !!cl?.data?.email,
+        total: x.m.total, paid: x.m.paid, balance: x.m.balance, dep: Math.max(0, x.m.depReq - x.m.paid), on: !!(await psKey()),
+        studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' },
+      });
+    }
+
     /* ----- portfolio ----- */
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
@@ -128,7 +265,7 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'grate', 'gdl', 'greg', 'gorder', 'gview', 'gotp', 'gface'].includes(b.a)) {
+    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gview', 'gotp', 'gface'].includes(b.a)) {
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
@@ -136,6 +273,8 @@ Deno.serve(async req => {
       if (!gr) return reply(404, { error: GONE });
       const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
       const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea', 'gold', 'plum', 'kente', 'blush', 'sage', 'night', 'mono', 'film'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic', 'script', 'elegant', 'bold'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
+      // A sent selection stays locked unless the studio pressed "Reopen" after it was sent.
+      const selSent = (p: any) => p && p.sent && !(g.reopen && g.reopen[vid] && g.reopen[vid] > p.sent) ? p.sent : '';
       const head = { title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
@@ -147,7 +286,7 @@ Deno.serve(async req => {
           const pays = (await rows('payment')).filter(p => p.data.booking === bk.id).map(p => p.data);
           const rates = (await rows('rate')).map(r => r.data);
           const m = bookingMoney({ ...bk.data, id: bk.id }, { rates, payments: pays, S: s.system || {} });
-          if (m.balance > 0) return reply(200, { ...head, cover: clean(g.cover, 80), locked: true, balance: m.balance });
+          if (m.balance > 0) return reply(200, { ...head, cover: clean(g.cover, 80), locked: true, balance: m.balance, payid: (await psKey()) ? bk.id : '' });
         }
       }
       const files = (g.sets || []).flatMap((x: any) => x.files || []);
@@ -238,24 +377,52 @@ Deno.serve(async req => {
         }
         const dl = g.dl !== 'No';
         const mine = vid && st.fav[vid] ? st.fav[vid] : null;
+        const selOn = g.sel === 'Yes' && g.favs !== 'No';
+        const selMax = Math.max(0, +g.selMax || 0), selExtra = Math.max(0, +g.selExtra || 0);
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
           faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
           wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '',
-          shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: Math.max(0, +g.flimit || 0), slideshow: g.slide !== 'No', social: g.social !== 'No',
+          shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
+          dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
+          sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No',
           sizes: dl ? (g.sizes === 'web' ? ['2048'] : g.sizes === 'both' ? ['orig', '2048'] : g.sizes === 'all' ? ['orig', '3600', '2048', '1024'] : ['orig']) : [],
           me: visitor ? { name: visitor.name, phone: visitor.phone, email: visitor.email } : null,
-          mine: mine ? mine.ids || [] : [], notes: mine ? mine.notes || {} : {}, name: mine ? mine.name || '' : '',
+          mine: mine ? mine.ids || [] : [], notes: mine ? mine.notes || {} : {}, pins: mine ? mine.pins || {} : {}, name: mine ? mine.name || '' : '',
         });
       }
-      if (b.a === 'fav') {
+      if (b.a === 'fav' || b.a === 'gsel') {
         if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
+        if (g.sel === 'Yes' && selSent(st.fav[vid])) return reply(409, { error: 'Your selection is already sent. Please WhatsApp us if you need to change it.' });
+        if (b.a === 'gsel') {
+          if (g.sel !== 'Yes') return reply(400, { error: 'Photo selection is off for this gallery.' });
+          const p = st.fav[vid], n = (p?.ids || []).length;
+          if (!n) return reply(400, { error: 'Please choose your photos first.' });
+          if (+g.selMin && n < +g.selMin) return reply(400, { error: `Please choose at least ${+g.selMin} photos.` });
+          if (+g.selMax && !+g.selExtra && n > +g.selMax) return reply(400, { error: `Please choose at most ${+g.selMax} photos.` });
+          const extra = +g.selMax ? Math.max(0, n - +g.selMax) : 0;
+          p.sent = new Date().toISOString(); p.extra = extra; p.extraCost = extra * (+g.selExtra || 0);
+          if (clean(b.name, 60)) p.name = clean(b.name, 60);
+          await saveSt();
+          // Tell the studio by SMS (when Arkesel is set up and a number is saved in Settings).
+          const to = String(biz.notifyPhone || '').trim();
+          if (to) await sendSMS(intl(to), `jOsei Studio: ${p.name || 'A client'} sent ${n} photos from "${clean(g.title, 60)}"${extra ? ` (${extra} extra)` : ''}.`).catch(() => {});
+          return reply(200, { ok: true, sent: p.sent, extra, extraCost: p.extraCost });
+        }
         if (!st.fav[vid] && Object.keys(st.fav).length >= 2000) return reply(429, { error: 'Too many people have saved favourites here.' });
         const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => byId.has(x)))].slice(0, 3000);
         const notes: Record<string, string> = {};
         for (const [k, v] of Object.entries(b.notes && typeof b.notes === 'object' ? b.notes : {})) { if (byId.has(k) && clean(v, 300)) notes[k] = clean(v, 300); if (Object.keys(notes).length >= 500) break; }
-        st.fav[vid] = { name: clean(b.name, 60) || visitor?.name || st.fav[vid]?.name || 'Client', phone: visitor?.phone || '', ids, notes, at: new Date().toISOString() };
+        // Spots the client pointed at on a photo (Pixsilos/Playbook-style pinned comments), in % of the photo.
+        const pins: Record<string, { x: number; y: number; t: string }[]> = {};
+        for (const [k, v] of Object.entries(b.pins && typeof b.pins === 'object' ? b.pins : {})) {
+          if (!byId.has(k) || !Array.isArray(v)) continue;
+          const l = v.slice(0, 20).map((p: any) => ({ x: Math.max(0, Math.min(100, +p?.x || 0)), y: Math.max(0, Math.min(100, +p?.y || 0)), t: clean(p?.t, 200) })).filter(p => p.t);
+          if (l.length) pins[k] = l;
+          if (Object.keys(pins).length >= 300) break;
+        }
+        st.fav[vid] = { ...(st.fav[vid] || {}), name: clean(b.name, 60) || visitor?.name || st.fav[vid]?.name || 'Client', phone: visitor?.phone || '', ids, notes, pins, at: new Date().toISOString() };
         await saveSt();
         await saveVisitor({ favs: ids.length });
         return reply(200, { ok: true });
@@ -333,7 +500,8 @@ Deno.serve(async req => {
         });
         if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
-        return reply(200, { ok: true, code, total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
+        const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
+        return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
       // grate: anyone who opens the gallery may leave their own rating and words (one per person; sending again updates it)
       const rating = Math.round(+b.rating);
@@ -403,6 +571,7 @@ Deno.serve(async req => {
       const k = br.data as Record<string, any>, q = k.qsnap || {}, s = await settings(), biz = s.business || {};
       if (['Cancelled', 'Lost'].includes(k.status)) return reply(410, { error: 'This quote is no longer open. Please WhatsApp us.' });
       const expired = !k.qacc && /^\d{4}-\d\d-\d\d$/.test(q.valid || '') && q.valid < today();
+      const payOn = !!(await psKey());
       const view = () => ({
         no: clean(q.no, 40), first: clean(q.first, 60), date: clean(q.date, 10), valid: clean(q.valid, 10), title: clean(q.title, 160), when: clean(q.when, 160), expired,
         items: (Array.isArray(q.items) ? q.items : []).slice(0, 30).map((x: any) => ({ t: clean(x.t, 160), d: clean(x.d, 300), a: +x.a || 0 })),
@@ -410,7 +579,7 @@ Deno.serve(async req => {
         sched: (Array.isArray(q.sched) ? q.sched : []).slice(0, 12).map((x: any) => ({ label: clean(x.label, 80), due: clean(x.due, 10), amount: +x.amount || 0 })),
         total: +q.total || 0, dep: +q.dep || 0, terms: keepLines(q.terms, 2000),
         studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' },
-        accepted: k.qacc ? { name: k.qacc.name, at: k.qacc.at } : null,
+        accepted: k.qacc ? { name: k.qacc.name, at: k.qacc.at } : null, payOn,
       });
       if (b.a === 'quote') {
         if (!k.qseen) await db.from('studio_rows').update({ data: { ...k, qseen: new Date().toISOString() } }).eq('id', id);

@@ -151,7 +151,7 @@ export class Model {
   wa(c, text) { return c ? waLink(c.wa || c.phone, text, this.S.countryCode) : ''; }
   reminderText(b) {
     const c = this.clientOf(b), m = this.money(b);
-    return this.sign(`Hello ${firstName(c)}, this is a gentle reminder from ${this.biz.name || 'jOsei Media Hub'} about your ${b.service || 'booking'} (${b.code}). Total GH₵ ${m.total}, paid GH₵ ${m.paid}, balance GH₵ ${m.balance}.${this.biz.momo ? ` MoMo: ${this.biz.momo}${this.biz.momoName ? ' (' + this.biz.momoName + ')' : ''}.` : ''} Thank you!`);
+    return this.sign(`Hello ${firstName(c)}, this is a gentle reminder from ${this.biz.name || 'jOsei Media Hub'} about your ${b.service || 'booking'} (${b.code}). Total GH₵ ${m.total}, paid GH₵ ${m.paid}, balance GH₵ ${m.balance}.${this.biz.momo ? ` MoMo: ${this.biz.momo}${this.biz.momoName ? ' (' + this.biz.momoName + ')' : ''}.` : ''}${(this.s.settings.pay || {}).on ? `\n\nPay online (MoMo or card): ${publicLink('pay', b.id)}` : ''} Thank you!`);
   }
 }
 
@@ -260,11 +260,18 @@ export const FORMS = {
     ['dl', 'Allow downloads?', 'yesno', { def: 'Yes' }],
     ['sizes', 'Download sizes', 'select', { options: [['orig', 'Original only'], ['both', 'Original or web size (2048px)'], ['all', 'Original, 3600px, 2048px or 1024px'], ['web', 'Web size only (2048px)']], def: 'orig' }],
     ['dpin', 'Download PIN (optional)', 'text', { hint: '4 digits. Clients can look, but need the PIN to download' }],
+    ['dprice', 'Sell digital photos: price per photo (GH₵, optional)', 'money', { hint: 'Guests pay online (MoMo or card) and can then download those photos. Needs Paystack in Settings. Turn “Allow downloads?” off so only paid photos download.' }],
+    ['dall', 'Price for all photos (GH₵, optional)', 'money', { hint: 'A cap: nobody pays more than this' }],
     ['s4', 'Favourites, reviews and prints', 'sect'],
     ['favs', 'Let visitors heart favourites?', 'yesno', { def: 'Yes' }], ['fnotes', 'Let them add notes to favourites?', 'yesno', { def: 'Yes' }],
     ['flimit', 'Favourites limit (optional)', 'num', { hint: 'e.g. 40 photos for the album. Empty = no limit' }],
     ['ask', 'Ask everyone for a rating?', 'yesno', { def: 'Yes' }], ['shop', 'Sell prints and frames here?', 'yesno', { def: 'No', hint: 'Uses your price list in Settings → Prints & frames' }],
     ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }],
+    ['s5', 'Photo selection (client chooses photos)', 'sect'],
+    ['sel', 'Ask the client to choose photos?', 'yesno', { def: 'No', hint: 'For albums, prints or editing. The client ticks photos, then taps “Send my selection”. The list locks until you reopen it.' }],
+    ['selFor', 'The selection is for', 'select', { options: [['album', 'The album'], ['edit', 'Editing (retouching)'], ['prints', 'Prints and frames'], ['all', 'Album and editing']], def: 'album' }],
+    ['selMax', 'Photos included', 'num', { hint: 'e.g. 40. Empty = no limit' }], ['selMin', 'They must choose at least', 'num'],
+    ['selExtra', 'Price per extra photo (GH₵)', 'money', { hint: 'Empty = they cannot choose more than the included number' }], ['selDue', 'Choose by (date)', 'date'],
     ['notes', 'Notes (only the team sees)', 'area', { wide: 1 }],
   ],
   order: [

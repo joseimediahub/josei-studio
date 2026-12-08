@@ -683,3 +683,38 @@ label.cgb{display:block;text-align:center;cursor:pointer;margin-top:10px}label.c
 .bcard b{display:block;font-size:14px}
 .bcard small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 .bcard .bq{display:inline-block;margin-top:5px;font-size:11px;padding:2px 7px;border-radius:999px;background:#e7f6ec;color:#14683a}
+
+/* client photo selection */
+.cg .cgsel{position:sticky;top:56px;z-index:4;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;background:var(--bg,#fff);border-bottom:1px solid #0001;padding:10px 14px;margin:0}
+.cg .cgsel .cgb{padding:8px 16px;font-size:13px}
+.cg .cgsel .cgb:disabled{opacity:.45}
+.cg .cgselok{color:#14683a}
+.gimg{position:relative}
+.gimg .gsel{position:absolute;left:8px;top:8px;font-style:normal;font-size:11.5px;background:#c9a227;color:#1b2a4a;border-radius:999px;padding:3px 9px;font-weight:600}
+
+/* gallery: choosing filter, buying, compare, pins */
+.cg .cgfilt{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:12px 10px 0}
+.cg .cgfilt button{border:1px solid var(--ln);background:none;color:inherit;border-radius:999px;padding:6px 13px;font:inherit;font-size:12.5px;cursor:pointer}
+.cg .cgfilt button[aria-pressed=true]{background:var(--ac);color:var(--act);border-color:transparent}
+.cg .cgsale{text-align:center;font-size:13px;margin:10px 0 0;color:var(--mu)}
+.cglk{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
+.cgbuyb{font:700 10.5px/1 Poppins,system-ui,sans-serif!important;letter-spacing:.02em}
+.cgpinc{position:absolute;left:6px;top:6px;font-style:normal;font-size:11px;background:#fffd;color:#1d1a22;border-radius:999px;padding:2px 7px}
+.cgopts{display:grid;gap:8px;margin:12px 0}
+.cgopt{display:flex;gap:8px;align-items:center;border:1px solid #0002;border-radius:10px;padding:10px;font-size:14px;cursor:pointer}
+.cglbi.cmp{grid-template-columns:1fr 1fr;gap:8px}
+.cglbw{position:relative;display:grid;place-items:center;min-width:0}
+.cglbi.cmp .cglbw img{max-height:calc(100vh - 130px)}
+.cglbi.pinning img{cursor:crosshair}
+.cgcmpt{position:absolute;top:6px;left:6px;z-index:2;background:#000a;color:#fff;font-size:12px;font-weight:500;padding:4px 8px;border-radius:8px;display:flex;gap:8px;align-items:center}
+.cgcmpt button{background:#fff;color:#111;border:0;border-radius:6px;padding:3px 8px;font:inherit;font-size:11.5px;cursor:pointer}
+.cgpin{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;background:#c9a227;color:#1b2a4a;font:700 12px/24px system-ui;text-align:center;font-style:normal;box-shadow:0 0 0 3px #fff9,0 2px 8px #0006;pointer-events:auto}
+@media (max-width:700px){.cglbi.cmp{grid-template-columns:1fr;grid-template-rows:1fr 1fr}.cglbi.cmp .cglbw img{max-height:calc(50vh - 70px)}}
+.paybox{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:999;background:#fff;color:#1b2a4a;border-radius:14px;box-shadow:0 10px 40px #0004;padding:14px 44px 14px 18px;max-width:min(92vw,440px);font-size:14px}
+.paybox.ok{border-left:5px solid #1a8f4c}
+.paybox p{margin:0}
+.paybox button{position:absolute;right:8px;top:8px;border:0;background:none;font-size:22px;cursor:pointer;color:inherit}
+.payf{display:grid;gap:8px;margin:12px 0}
+.payf input{padding:10px 12px;border:1px solid #0002;border-radius:10px;font:inherit}
+.pinth img{width:96px;display:block;border-radius:8px}
+.pindot{position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;background:#c9a227;color:#1b2a4a;font:700 9.5px/16px system-ui;text-align:center;font-style:normal;box-shadow:0 0 0 2px #fff}

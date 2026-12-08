@@ -12,6 +12,7 @@ import { REVIEW_TAGS } from './model.js';
 import { todayISO, addDays, num } from './logic.js';
 import { galleryPage } from './gallery-public.js';
 import { contractHTML, printDoc } from './docs.js';
+import { payButton, wirePay, payReturn, startPay } from './pay.js';
 
 async function api(body) {
   const c = getConfig();
@@ -54,10 +55,12 @@ export function publicPage(root) {
     if (p === 'q') return questPage(el, id);
     if (p === 'quote') return quotePage(el, id);
     if (p === 'v') return filmPage(el, id);
+    if (p === 'pay') return payPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
     return booking(el);
   };
   window.addEventListener('hashchange', route);
+  payReturn(api);
   route();
 }
 
@@ -366,13 +369,15 @@ async function quotePage(el, id) {
       ${d.sched.length ? `<h2 class="qth">Payment plan</h2><ul class="qti">${d.sched.map(x => `<li>${esc(x.label)}: <b>${fmt(x.amount)}</b>${x.due ? ` by ${esc(longDay(x.due))}` : ''}</li>`).join('')}</ul>` : ''}
       ${d.terms ? `<p class="hint" style="margin-top:12px">${esc(d.terms).replace(/\n/g, '<br>')}</p>` : ''}
       ${d.accepted ? `<div class="qtok">✓ Accepted by <b>${esc(d.accepted.name)}</b> on ${esc(whenSigned(d.accepted.at))}.</div>
-          ${d.dep && d.studio.momo ? `<p class="qtpay">To book your date, send the deposit of <b>${fmt(d.dep)}</b> by MoMo to <b>${esc(d.studio.momo)}</b>${d.studio.momoName ? ` (${esc(d.studio.momoName)})` : ''} and use <b>${esc(d.no)}</b> as the reference.</p>` : ''}
+          ${d.dep && d.payOn ? payButton('', d.dep) : ''}
+          ${d.dep && d.studio.momo ? `<p class="qtpay">${d.payOn ? 'Or send' : 'To book your date, send'} the deposit of <b>${fmt(d.dep)}</b> by MoMo to <b>${esc(d.studio.momo)}</b>${d.studio.momoName ? ` (${esc(d.studio.momoName)})` : ''} and use <b>${esc(d.no)}</b> as the reference.</p>` : ''}
           ${d.studio.whatsapp ? `<a class="btn wa" href="${waLink(d.studio.whatsapp, `Hello ${d.studio.name}, I accepted quotation ${d.no}.`)}" target="_blank" rel="noopener">Tell us on WhatsApp</a>` : ''}`
         : d.expired ? `<div class="qtok qtold">This quote ended on ${esc(longDay(d.valid))}. Please ask us for an updated one.</div>${ask ? `<a class="btn wa" href="${ask}" target="_blank" rel="noopener">Ask on WhatsApp</a>` : ''}`
         : `<form class="qtf" id="qf">${d.valid ? `<p class="hint">This quote is open until ${esc(longDay(d.valid))}.</p>` : ''}
           <label class="fld"><span>Type your full name to accept</span><input name="name" autocomplete="name" required></label>
           <div class="row"><button class="btn pri" id="go">Accept quote</button>${ask ? `<a class="btn" href="${ask}" target="_blank" rel="noopener">Ask for changes</a>` : ''}</div><p class="hint" id="err" style="color:var(--red)"></p></form>`}
       </div>`;
+    if (d.accepted && d.payOn) wirePay(el, api, { for: 'booking', id, part: 'deposit' });
     const f = document.getElementById('qf');
     if (f) f.onsubmit = async e => {
       e.preventDefault();
@@ -384,6 +389,28 @@ async function quotePage(el, id) {
     };
   };
   draw();
+}
+
+/* ---------- #pay/<booking id>: pay the deposit or balance online (OurPixo / Pixsilos-style) ---------- */
+async function payPage(el, id) {
+  let d;
+  try { d = await api({ a: 'paypage', id }); } catch (e) { return fail(el, e); }
+  document.title = `Pay ${d.studio.name}`;
+  const part = d.dep > 0 ? 'deposit' : 'balance', due = d.dep > 0 ? d.dep : d.balance;
+  el.innerHTML = `${head}<div class="card qt">
+    <p class="qtk">${esc(d.studio.name)} · ${esc(d.code)}</p>
+    <h1 class="ptitle" style="font-size:24px;text-align:left">${d.first ? `Hello ${esc(d.first)},` : 'Your payment'}</h1>
+    <p class="sub">${esc([d.service, d.pkg, d.date && longDay(d.date)].filter(Boolean).join(' · '))}</p>
+    <table class="qtt"><tbody><tr><td>Total</td><td class="n">${fmt(d.total)}</td></tr><tr><td>Paid so far</td><td class="n">${fmt(d.paid)}</td></tr></tbody>
+      <tfoot><tr><td>${d.balance > 0 ? (d.dep > 0 ? 'Deposit to pay now' : 'Balance to pay') : 'Balance'}</td><td class="n">${fmt(d.balance > 0 ? due : 0)}</td></tr></tfoot></table>
+    ${d.balance <= 0 ? '<div class="qtok">✓ Everything is paid. Thank you!</div>'
+      : `${d.on ? payButton('', due, !d.email) : ''}${d.on && d.dep > 0 && d.balance > d.dep ? `<form class="payf" data-pay2><button class="btn payb">Or pay the full balance: ${fmt(d.balance)}</button><p class="hint payerr" style="color:var(--red)"></p></form>` : ''}
+        ${d.studio.momo ? `<p class="qtpay">${d.on ? 'Or send' : 'Send'} it by MoMo to <b>${esc(d.studio.momo)}</b>${d.studio.momoName ? ` (${esc(d.studio.momoName)})` : ''} with <b>${esc(d.code)}</b> as the reference.</p>` : ''}
+        ${d.studio.whatsapp ? `<a class="btn wa" href="${waLink(d.studio.whatsapp, `Hello ${d.studio.name}, about my payment for ${d.code}.`)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}`}
+  </div>`;
+  wirePay(el, api, { for: 'booking', id, part });
+  const f2 = el.querySelector('[data-pay2]');
+  if (f2) f2.onsubmit = async e => { e.preventDefault(); const b = f2.querySelector('button'); b.disabled = true; try { await startPay(api, { for: 'booking', id, part: 'balance' }, (el.querySelector('[data-pay] input[name=email]') || {}).value || ''); } catch (x) { b.disabled = false; f2.querySelector('.payerr').textContent = x.message; } };
 }
 
 /* ---------- #v/<id>: film review with notes at exact times, versions and approval ---------- */
