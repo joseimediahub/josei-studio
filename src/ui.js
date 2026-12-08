@@ -38,6 +38,7 @@ export function toast(t, kind) {
    types: text tel email url date time num money pct area yesno list:<List name> select (opts.options) staff pick (opts.items) */
 export function field(f, v, ctx) {
   const [k, label, type = 'text', o = {}] = f;
+  if (type === 'sect') return `<div class="sect">${esc(label)}</div>`;
   const val = v ?? (o.def !== undefined ? o.def : '');
   const req = o.req ? ' <b class="req">*</b>' : '', hint = o.hint ? `<small class="hint">${esc(o.hint)}</small>` : '';
   const ro = o.ro || ctx.readOnly ? ' disabled' : '';
@@ -99,6 +100,7 @@ export const statusCls = s => ({ 'New Enquiry': 'c-blue', 'Quote Sent': 'c-purpl
     Drive share links (…/file/d/<id>/view, open?id=<id>, uc?id=<id>) become Drive thumbnails. */
 export function imgSrc(u) {
   const s = String(u || '').trim();
+  if (/^[\w-]{25,}$/.test(s)) return `https://lh3.googleusercontent.com/d/${s}=w600`; // a bare Drive file id (gallery photos)
   const m = s.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=|thumbnail\?id=)([\w-]{20,})/) || s.match(/docs\.google\.com\/uc\?id=([\w-]{20,})/);
   if (m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1200`;
   const lh = s.match(/^https:\/\/lh\d\.googleusercontent\.com\//);

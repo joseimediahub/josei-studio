@@ -46,7 +46,9 @@ Deno.serve(async req => {
     /* ----- portfolio ----- */
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
-      const [albums, reviews, jobs, bookings, clients] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client')]);
+      const [albums, reviews, jobs, bookings, clients, gals] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery')]);
+      const coverOf = new Map<string, string>();
+      for (const x of gals) if (x.data.cover) { coverOf.set(x.id, x.data.cover); if (x.data.job) coverOf.set(x.data.job, x.data.cover); }
       const shown = reviews.filter(r => r.data.show !== 'No' && +r.data.rating >= 1);
       const bookingClient = new Map(bookings.map(x => [x.id, x.data.client]));
       const projects = (cid: string) => jobs.filter(j => bookingClient.get(j.data.booking) === cid && j.data.status !== 'Cancelled').length;
@@ -54,10 +56,11 @@ Deno.serve(async req => {
       // Newest first (reviews copied from Pixo keep Pixo's order in `seq`), one card per client like Pixo,
       // preferring their newest review that has words. The average counts every review, hidden ones too.
       const newest = (x: Row, y: Row) => String(y.data.date || y.updated_at).localeCompare(String(x.data.date || x.updated_at)) || (+y.data.seq || 0) - (+x.data.seq || 0);
-      const who = (r: Row) => r.data.client || String(r.data.name || '').trim().toLowerCase();
+      const who = (r: Row) => (r.data.vid ? 'v:' + r.data.vid : r.data.client || String(r.data.name || '').trim().toLowerCase());
       const cards = new Map<string, Row>();
       for (const r of shown.sort(newest)) { const k = who(r), had = cards.get(k); if (!had || (!had.data.text && r.data.text)) cards.set(k, r); }
       const out = [...cards.values()].sort(newest).slice(0, 60).map(r => ({
+        photo: clean(r.data.photo || coverOf.get(r.data.gallery) || coverOf.get(r.data.job) || '', 500),
         name: clean(r.data.name, 80), rating: Math.min(5, Math.max(1, +r.data.rating || 5)), text: clean(r.data.text, 600),
         tags: String(r.data.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 8),
         projects: r.data.client ? projects(r.data.client) : Math.max(0, +r.data.projects || 0),
@@ -66,6 +69,7 @@ Deno.serve(async req => {
       const rated = reviews.filter(r => +r.data.rating >= 1);
       const avg = rated.length ? rated.reduce((s2, r) => s2 + Math.min(5, +r.data.rating), 0) / rated.length : 0;
       return reply(200, {
+        theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName },
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: clean(a.data.desc, 300) })),
         reviews: out, avg, count: rated.length, projects: jobs.filter(j => ['Delivered', 'Closed'].includes(j.data.status)).length,
@@ -81,14 +85,18 @@ Deno.serve(async req => {
       const { data: bk } = await db.from('studio_rows').select('id,data').eq('id', job.data.booking).maybeSingle();
       const cid = bk?.data?.client;
       const { data: cl } = cid ? await db.from('studio_rows').select('id,data').eq('id', cid).maybeSingle() : { data: null };
-      const { data: prev } = await db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false).eq('data->>job', id).maybeSingle();
+      // Many people can review the same job (family, guests): one review per person (their browser id), sending again updates it.
+      const rvid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      const pq = db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false).eq('data->>job', id);
+      const { data: prev } = await (rvid ? pq.eq('data->>vid', rvid) : pq.is('data->>vid', null)).limit(1).maybeSingle();
+      const { data: gal } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>job', id).limit(1).maybeSingle();
       const first = String(cl?.data?.nick || cl?.data?.name || '').trim().split(/\s+/)[0] || '';
       if (b.a === 'job') return reply(200, { first, name: cl?.data?.name || '', service: bk?.data?.service || '', done: !!prev });
 
       const rating = Math.round(+b.rating);
       if (!(rating >= 1 && rating <= 5)) return reply(400, { error: 'Please choose 1 to 5 stars.' });
       const data = {
-        client: cid || '', job: id, name: clean(b.name, 80) || cl?.data?.name || 'Client', rating: String(rating), date: today(),
+        client: cid || '', job: id, vid: rvid || undefined, photo: gal?.data?.cover || '', name: clean(b.name, 80) || cl?.data?.name || 'Client', rating: String(rating), date: today(),
         tags: (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => clean(t, 40)).filter(Boolean).slice(0, 10).join(', '),
         text: clean(b.text, 1000), show: rating >= 4 ? 'Yes' : 'No', source: 'Review link',
       };
@@ -101,14 +109,15 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'grate', 'gdl'].includes(b.a)) {
+    if (['gallery', 'fav', 'grate', 'gdl', 'greg', 'gorder', 'gview'].includes(b.a)) {
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
       const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', slug).limit(1).maybeSingle();
       if (!gr) return reply(404, { error: GONE });
       const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
-      const head = { title: clean(g.title, 120), date: clean(g.date, 10), biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
+      const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
+      const head = { title: clean(g.title, 120), date: clean(g.date, 10), ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
       // Locked until the booking is fully paid?
@@ -123,51 +132,145 @@ Deno.serve(async req => {
         }
       }
       const files = (g.sets || []).flatMap((x: any) => x.files || []);
-      const has = new Set(files.map((f: any) => f.id));
+      const byId = new Map(files.map((f: any) => [f.id, f]));
       const stId = 'gs-' + gr.id;
       const { data: sr } = await db.from('studio_rows').select('data').eq('id', stId).maybeSingle();
       const st = (sr?.data || { views: 0, fav: {} }) as Record<string, any>;
       st.fav = st.fav || {};
       const saveSt = async () => { const { error } = await db.from('studio_rows').upsert({ id: stId, kind: 'gstat', data: st, deleted: false }); if (error) throw error; };
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
-      const reviewed = async () => {
-        const q = db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false);
-        const { data } = await (g.job ? q.eq('data->>job', g.job) : q.eq('data->>gallery', gr.id)).limit(1).maybeSingle();
+      // Visitors who registered (name, phone, email) are kept as leads, one row per person per gallery.
+      const viId = vid ? `vi:${gr.id}:${vid}` : '';
+      const { data: vr } = viId ? await db.from('studio_rows').select('data').eq('id', viId).maybeSingle() : { data: null };
+      const visitor = (vr?.data || null) as Record<string, any> | null;
+      const saveVisitor = async (patch: Record<string, unknown>) => {
+        if (!viId || !visitor) return;
+        Object.assign(visitor, patch);
+        await db.from('studio_rows').upsert({ id: viId, kind: 'visitor', data: visitor, deleted: false });
+      };
+      const reg = ['name', 'email'].includes(g.reg) ? g.reg : ''; // '' = off, name = name + phone, email = name + phone + email
+      const myReview = async () => {
+        if (!vid) return null;
+        const { data } = await db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false).eq('data->>gallery', gr.id).eq('data->>vid', vid).limit(1).maybeSingle();
         return data as Row | null;
       };
+      const products = (s.store?.products || []).filter((p: any) => p && p.name && +p.price > 0).map((p: any) => ({ id: clean(p.id, 20), name: clean(p.name, 80), price: +p.price, desc: clean(p.desc, 160) }));
+      const shop = g.shop === 'Yes' && products.length > 0;
+
+      if (b.a === 'greg') {
+        if (!reg || !vid) return reply(400, { error: 'Registration is not needed for this gallery.' });
+        const name = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120).toLowerCase();
+        if (name.length < 2) return reply(400, { error: 'Please add your name.' });
+        if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
+        if (reg === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply(400, { error: 'Please add a valid email address.' });
+        const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'visitor').eq('data->>gallery', gr.id);
+        if ((count ?? 0) >= 5000) return reply(429, { error: 'This gallery is very busy. Please WhatsApp us.' });
+        const now = new Date().toISOString();
+        const data = { ...(visitor || { first: now, visits: 1, dls: 0, favs: 0 }), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid, name, phone, email, answer: clean(b.answer, 300), consent: b.consent ? 'Yes' : 'No', last: now };
+        const { error } = await db.from('studio_rows').upsert({ id: viId, kind: 'visitor', data, deleted: false });
+        if (error) throw error;
+        return reply(200, { ok: true });
+      }
+      if (reg && !visitor) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'reg', reg, question: clean(g.regq, 160) });
 
       if (b.a === 'gallery') {
-        if (b.count) { st.views = (+st.views || 0) + 1; st.last = new Date().toISOString(); await saveSt(); }
+        if (b.count) {
+          // Who opened it and when (Kwikpic-style): every browser is tracked, registered or not.
+          const now = new Date().toISOString();
+          st.views = (+st.views || 0) + 1; st.last = now;
+          st.seen = st.seen || {};
+          if (vid && (st.seen[vid] || Object.keys(st.seen).length < 5000)) {
+            const p = st.seen[vid] || { first: now, n: 0, log: [] };
+            p.n++; p.last = now; p.name = visitor?.name || st.fav[vid]?.name || p.name || clean(b.name, 60) || '';
+            p.dev = clean(b.dev, 20) || p.dev || ''; p.log = [...(p.log || []), now].slice(-30);
+            st.seen[vid] = p;
+          }
+          await saveSt();
+          await saveVisitor({ visits: (+visitor?.visits || 0) + 1, last: now, log: [...(visitor?.log || []), now].slice(-30) });
+        }
         const dl = g.dl !== 'No';
+        const mine = vid && st.fav[vid] ? st.fav[vid] : null;
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
-          dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await reviewed()), job: g.ask !== 'No' ? clean(g.job, 40) : '',
-          mine: vid && st.fav[vid] ? st.fav[vid].ids || [] : [], name: vid && st.fav[vid] ? st.fav[vid].name || '' : '',
+          dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
+          wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '',
+          shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: Math.max(0, +g.flimit || 0), slideshow: g.slide !== 'No', social: g.social !== 'No',
+          sizes: dl ? (g.sizes === 'web' ? ['2048'] : g.sizes === 'both' ? ['orig', '2048'] : g.sizes === 'all' ? ['orig', '3600', '2048', '1024'] : ['orig']) : [],
+          me: visitor ? { name: visitor.name, phone: visitor.phone, email: visitor.email } : null,
+          mine: mine ? mine.ids || [] : [], notes: mine ? mine.notes || {} : {}, name: mine ? mine.name || '' : '',
         });
       }
       if (b.a === 'fav') {
         if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
-        if (!st.fav[vid] && Object.keys(st.fav).length >= 300) return reply(429, { error: 'Too many people have saved favourites here.' });
-        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => has.has(x)))].slice(0, 3000);
-        st.fav[vid] = { name: clean(b.name, 60) || st.fav[vid]?.name || 'Client', ids, at: new Date().toISOString() };
+        if (!st.fav[vid] && Object.keys(st.fav).length >= 2000) return reply(429, { error: 'Too many people have saved favourites here.' });
+        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => byId.has(x)))].slice(0, 3000);
+        const notes: Record<string, string> = {};
+        for (const [k, v] of Object.entries(b.notes && typeof b.notes === 'object' ? b.notes : {})) { if (byId.has(k) && clean(v, 300)) notes[k] = clean(v, 300); if (Object.keys(notes).length >= 500) break; }
+        st.fav[vid] = { name: clean(b.name, 60) || visitor?.name || st.fav[vid]?.name || 'Client', phone: visitor?.phone || '', ids, notes, at: new Date().toISOString() };
         await saveSt();
+        await saveVisitor({ favs: ids.length });
         return reply(200, { ok: true });
       }
       if (b.a === 'gdl') {
         if (g.dl === 'No') return reply(403, { error: 'Downloads are off for this gallery.' });
         if (g.dpin && clean(b.dpin, 20) !== String(g.dpin).trim()) return reply(403, { error: 'That download PIN is not right.' });
-        st.dls = (+st.dls || 0) + (b.all ? 0 : 1); await saveSt();
+        const n = Math.max(0, Math.min(5000, Math.round(+b.n || 0)));
+        if (n) {
+          st.dls = (+st.dls || 0) + n;
+          st.dlog = [...(st.dlog || []), { who: visitor?.name || st.fav[vid]?.name || 'Visitor', n, at: new Date().toISOString() }].slice(-200);
+          if (st.seen && st.seen[vid]) st.seen[vid].dls = (+st.seen[vid].dls || 0) + n;
+          await saveSt();
+          await saveVisitor({ dls: (+visitor?.dls || 0) + n });
+        }
         return reply(200, { ok: true, folder: clean(g.folder, 80) });
       }
-      // grate: a star rating (and maybe words) from inside the gallery
+      if (b.a === 'gview') {
+        // Photo opens ("impressions"), sent in small batches by the page.
+        const ids = (Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => byId.has(x)).slice(0, 200);
+        if (ids.length && vid) {
+          st.pv = st.pv || {};
+          for (const id of ids) st.pv[id] = (+st.pv[id] || 0) + 1;
+          st.seen = st.seen || {};
+          if (st.seen[vid]) st.seen[vid].imp = (+st.seen[vid].imp || 0) + ids.length;
+          await saveSt();
+          await saveVisitor({ imp: (+visitor?.imp || 0) + ids.length });
+        }
+        return reply(200, { ok: true });
+      }
+      if (b.a === 'gorder') {
+        if (!shop) return reply(400, { error: 'Prints are not available for this gallery.' });
+        const name = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120);
+        if (name.length < 2 || String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add your full name and a phone or WhatsApp number.' });
+        const pmap = new Map(products.map((p: any) => [p.id, p]));
+        const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200).map((it: any) => {
+          const f: any = byId.get(String(it.id)), p: any = pmap.get(String(it.p)), qty = Math.max(1, Math.min(100, Math.round(+it.qty || 1)));
+          return f && p ? { id: f.id, n: f.n, p: p.id, product: p.name, price: p.price, qty } : null;
+        }).filter(Boolean) as any[];
+        if (!items.length) return reply(400, { error: 'Your basket is empty.' });
+        const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
+        if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
+        const total = items.reduce((t, i) => t + i.price * i.qty, 0);
+        const code = nextCode(await rows('order'), 'OR-');
+        await insert('order', {
+          code, date: today(), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid,
+          name, phone, email, delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
+          items, total, paid: 0, status: 'New',
+        });
+        if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
+        return reply(200, { ok: true, code, total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
+      }
+      // grate: anyone who opens the gallery may leave their own rating and words (one per person; sending again updates it)
       const rating = Math.round(+b.rating);
       if (!(rating >= 1 && rating <= 5)) return reply(400, { error: 'Please choose 1 to 5 stars.' });
-      let cid = clean(g.client, 40), cname = '';
-      if (cid) { const { data: cl } = await db.from('studio_rows').select('data').eq('id', cid).maybeSingle(); cname = cl?.data?.name || ''; }
-      const prev = await reviewed();
-      const data: Record<string, unknown> = { client: cid, job: clean(g.job, 40), gallery: gr.id, name: clean(b.name, 80) || prev?.data?.name || cname || 'Client', rating: String(rating), date: today(), show: rating >= 4 ? 'Yes' : 'No', source: 'Gallery' };
+      const prev = await myReview();
+      const data: Record<string, unknown> = {
+        client: clean(g.client, 40), job: clean(g.job, 40), gallery: gr.id, vid, photo: clean(g.cover, 80),
+        name: clean(b.name, 80) || visitor?.name || prev?.data?.name || 'Guest', phone: visitor?.phone || '', email: visitor?.email || '',
+        rating: String(rating), date: today(), show: rating >= 4 ? 'Yes' : 'No', source: 'Gallery',
+      };
       const text = clean(b.text, 1000); if (text) data.text = text;
+      const tags = (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => clean(t, 40)).filter(Boolean).slice(0, 10).join(', '); if (tags) data.tags = tags;
       if (prev) await db.from('studio_rows').update({ data: { ...prev.data, ...data, code: prev.data.code } }).eq('id', prev.id);
       else await insert('review', { ...data, code: nextCode(await rows('review'), 'RV-') });
       return reply(200, { ok: true });

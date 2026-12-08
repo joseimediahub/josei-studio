@@ -9,7 +9,7 @@ export const KINDS = {
   expense: ['EX-', 4, 'Expense'], task: ['TK-', 4, 'Task'], followup: ['FU-', 4, 'Follow-up'], date: ['CD-', 4, 'Important date'],
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'],
-  gallery: ['GL-', 4, 'Gallery'],
+  gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -23,7 +23,7 @@ export function canRead(access, kind) {
 export function canWrite(access, kind, isNew) {
   if (access === 'admin') return true;
   if (access === 'secretary') return kind !== 'rate';
-  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery'].includes(kind) || (kind === 'client' && isNew);
+  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order'].includes(kind) || (kind === 'client' && isNew);
   return false;
 }
 export const seesMoney = access => access === 'admin' || access === 'secretary';
@@ -88,7 +88,7 @@ export class Model {
     if (kind === 'followup' && !d.created) d.created = today;
     if (kind === 'payment' && !d.date) d.date = today;
     if (kind === 'expense' && !d.date) d.date = today;
-    if (kind === 'gallery') { if (!d.slug) d.slug = newSlug(); if (!d.sets) d.sets = [{ name: 'Highlights', files: [] }]; }
+    if (kind === 'gallery') { Object.entries(this.S.gdef || {}).forEach(([k, v]) => { if (d[k] === undefined || d[k] === '') d[k] = v; }); if (!d.slug) d.slug = newSlug(); if (!d.sets) d.sets = [{ name: 'Highlights', files: [] }]; }
     const id = this.s.put(kind, d);
     this.rules(kind, { ...d, id }, null);
     return id;
@@ -193,15 +193,39 @@ export const FORMS = {
     ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['name', 'Name shown', 'text', { req: 1 }],
     ['rating', 'Stars (1 to 5)', 'select', { options: ['5', '4', '3', '2', '1'], def: '5', req: 1 }], ['date', 'Date', 'date'], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
     ['tags', 'Tags (comma separated)', 'text', { wide: 1 }], ['text', 'What they said', 'area', { wide: 1 }],
+    ['photo', 'Client photo (Drive photo link, optional)', 'url', { wide: 1, hint: 'Shown on the review card. Reviews from a gallery use the gallery cover automatically' }], ['phone', 'Phone'], ['email', 'Email', 'email'],
   ],
   gallery: [
     ['title', 'Gallery title', 'text', { req: 1, wide: 1, hint: 'Shown big on the cover, e.g. Baby Zayn' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],
-    ['date', 'Shoot date', 'date'], ['expire', 'Link stops working after (optional)', 'date'],
-    ['dl', 'Allow downloads?', 'yesno', { def: 'Yes' }],
-    ['dpin', 'Download PIN (optional)', 'text', { hint: '4 digits. Clients can look, but need the PIN to download' }], ['pin', 'Gallery password (optional)', 'text', { hint: 'Leave empty: anyone with the link can view' }],
+    ['date', 'Event date', 'date'], ['expire', 'Link stops working after (optional)', 'date'], ['tags', 'Category tags (e.g. Wedding, Graduation)'], ['home', 'Show on your portfolio page?', 'yesno', { def: 'No' }],
+    ['s1', 'Design', 'sect'],
+    ['cstyle', 'Cover style', 'select', { options: [['center', 'Centre'], ['left', 'Left'], ['split', 'Novel (photo right)'], ['divider', 'Divider'], ['journal', 'Journal'], ['frame', 'Frame'], ['stripe', 'Stripe'], ['minimal', 'Minimal (no photo)']], def: 'center' }],
+    ['font', 'Typography', 'select', { options: [['sans', 'Sans (Poppins)'], ['serif', 'Serif (Cormorant)'], ['modern', 'Modern (Montserrat)'], ['classic', 'Classic (Playfair)']], def: 'sans' }],
+    ['theme', 'Colour', 'select', { options: [['light', 'Light'], ['dark', 'Dark'], ['cream', 'Sand'], ['rose', 'Rose'], ['olive', 'Olive'], ['sea', 'Sea']], def: 'light' }],
+    ['grid', 'Grid', 'select', { options: [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['square', 'Squares']], def: 'justified' }],
+    ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
+    ['s2', 'Who can view', 'sect'],
+    ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
+    ['regq', 'Extra question (optional)', 'text', { ph: 'e.g. How are you related to the couple?' }],
+    ['pin', 'Gallery password (optional)', 'text'],
     ['lock', 'Lock until the balance is paid?', 'yesno', { def: 'No', hint: 'Client sees the cover and a "balance due" note until it is paid' }],
-    ['favs', 'Let clients heart favourites?', 'yesno', { def: 'Yes' }], ['ask', 'Ask for a rating?', 'yesno', { def: 'Yes' }],
+    ['s3', 'Downloads', 'sect'],
+    ['dl', 'Allow downloads?', 'yesno', { def: 'Yes' }],
+    ['sizes', 'Download sizes', 'select', { options: [['orig', 'Original only'], ['both', 'Original or web size (2048px)'], ['all', 'Original, 3600px, 2048px or 1024px'], ['web', 'Web size only (2048px)']], def: 'orig' }],
+    ['dpin', 'Download PIN (optional)', 'text', { hint: '4 digits. Clients can look, but need the PIN to download' }],
+    ['s4', 'Favourites, reviews and prints', 'sect'],
+    ['favs', 'Let visitors heart favourites?', 'yesno', { def: 'Yes' }], ['fnotes', 'Let them add notes to favourites?', 'yesno', { def: 'Yes' }],
+    ['flimit', 'Favourites limit (optional)', 'num', { hint: 'e.g. 40 photos for the album. Empty = no limit' }],
+    ['ask', 'Ask everyone for a rating?', 'yesno', { def: 'Yes' }], ['shop', 'Sell prints and frames here?', 'yesno', { def: 'No', hint: 'Uses your price list in Settings → Prints & frames' }],
+    ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }],
     ['notes', 'Notes (only the team sees)', 'area', { wide: 1 }],
+  ],
+  order: [
+    ['name', 'Customer name', 'text', { req: 1 }], ['phone', 'Phone / WhatsApp', 'tel', { req: 1 }], ['email', 'Email', 'email'],
+    ['status', 'Status', 'select', { options: ['New', 'Confirmed', 'Paid', 'Printing', 'Ready', 'Delivered', 'Cancelled'], def: 'New' }],
+    ['total', 'Total (GH₵)', 'money'], ['paid', 'Paid so far (GH₵)', 'money'], ['method', 'Payment method', 'list:Payment Methods'], ['ref', 'Payment reference'],
+    ['delivery', 'Delivery', 'select', { options: ['Pickup', 'Delivery'], def: 'Pickup' }], ['address', 'Address', 'text', { wide: 1 }], ['due', 'Ready by', 'date'],
+    ['notes', 'Customer notes', 'area', { wide: 1 }], ['staffNotes', 'Team notes', 'area', { wide: 1 }],
   ],
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],

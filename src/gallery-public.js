@@ -1,0 +1,428 @@
+// The client's gallery page: #g/<code>. Pixo and Pixieset style, with George's own wishes:
+//  - cover designs, fonts, colours and grid styles chosen per gallery
+//  - visitor registration (name, phone, email) before viewing, kept as leads
+//  - favourites with notes and an optional selection limit, slideshow, watermark
+//  - downloads that save straight to the phone's Photos (iPhone/Android) or to a PC folder as a zip
+//  - anyone with the link can leave their own review
+//  - print and frame orders with each buyer's own details
+// Photos are served by Google (Drive files shared "anyone with the link").
+import { Zip, ZipPassThrough } from 'fflate';
+import { getConfig } from './store.js';
+import { esc, fmt } from './ui.js';
+import { REVIEW_TAGS } from './model.js';
+
+async function api(body) {
+  const c = getConfig();
+  if (!c) throw new Error('This page is not connected yet.');
+  const r = await fetch(c.url + '/functions/v1/studio-public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again or WhatsApp us.');
+  return j;
+}
+
+/* ---------- photo addresses (all allow the page to fetch the file) ---------- */
+const LH = (id, w) => `https://lh3.googleusercontent.com/d/${id}=w${w}`;
+const TH = (id, w) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
+const ORIG = id => `https://lh3.googleusercontent.com/d/${id}=d`; // the exact original file, and the page may fetch it
+const DLNAV = id => `https://drive.google.com/uc?export=download&id=${id}`; // last resort: a normal browser download
+const img = (id, w, alt = '') => `<img loading="lazy" decoding="async" draggable="false" alt="${esc(alt)}" src="${LH(id, w)}" onerror="this.onerror=null;this.src='${TH(id, w)}'">`;
+
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z"/></svg>';
+const ICO = {
+  heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z',
+  down: 'M12 3v12M7 10l5 5 5-5M5 21h14', share: 'M4 12v8h16v-8M12 3v13M7 8l5-5 5 5', x: 'M18 6L6 18M6 6l12 12',
+  l: 'M15 18l-6-6 6-6', r: 'M9 18l6-6-6-6', play: 'M7 4l13 8-13 8z', pause: 'M7 4h4v16H7zM14 4h4v16h-4z',
+  cart: 'M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M18 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2',
+  note: 'M4 4h16v12H8l-4 4zM8 9h8M8 12h5', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z',
+};
+const svg = (k, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
+const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('jsg-v', v); } return v; };
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const FONTS = { sans: '', serif: 'Cormorant+Garamond:wght@400;600', modern: 'Montserrat:wght@300;500', classic: 'Playfair+Display:wght@400;600' };
+
+function modal(html, wire, cls = '') {
+  const m = document.createElement('div');
+  m.className = 'cgm'; m.innerHTML = `<div class="cgmb ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(m);
+  const done = () => m.remove();
+  m.onclick = e => { if (e.target === m) done(); };
+  wire(m, done);
+  const f = m.querySelector('input,textarea,button'); if (f) f.focus({ preventScroll: true });
+  return done;
+}
+const toast = t => { const x = document.createElement('div'); x.className = 'cgtoast'; x.textContent = t; document.body.appendChild(x); setTimeout(() => x.remove(), 2600); };
+
+export async function galleryPage(el, slug) {
+  const key = 'jsg-' + slug, v = visitor();
+  const pin = sessionStorage.getItem(key + '-pin') || '';
+  let d;
+  try { d = await api({ a: 'gallery', s: slug, v, pin, count: !sessionStorage.getItem(key + '-seen'), name: localStorage.getItem('jsg-name') || '', dev: isPhone() ? 'Phone' : 'Computer' }); }
+  catch (e) { el.innerHTML = `<div class="cgmsg"><img class="lhd" src="./letterhead.png" alt="jOsei Media"><p>${esc(e.message)}</p></div>`; return; }
+  sessionStorage.setItem(key + '-seen', '1');
+  document.title = `${d.title || 'Gallery'} · ${d.biz.name}`;
+  const font = FONTS[d.font] ? d.font : 'sans';
+  if (FONTS[font] && !document.getElementById('cgfont')) { const l = document.createElement('link'); l.id = 'cgfont'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${FONTS[font]}&display=swap`; document.head.appendChild(l); }
+  el.className = `cg t-${d.theme || 'light'} f-${font} c-${d.cstyle || 'center'} g-${d.grid || 'justified'}`;
+  const wa = d.biz.whatsapp ? `https://wa.me/${String(d.biz.whatsapp).replace(/\D/g, '')}` : '';
+  const dateText = d.date ? new Date(d.date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const hero = (inner, cover) => `<header class="cgh"${cover ? ` style="--cov:url('${LH(cover, 2400)}')"` : ''}><div class="cgph"></div><div class="cghi">${inner}</div><p class="cgst">${esc(d.biz.name)}</p></header>`;
+  const titleBlock = btn => `<h1>${esc(d.title)}</h1>${dateText ? `<p class="cgsub">${dateText}</p>` : ''}${btn || ''}`;
+
+  /* ---------- gates: password, balance, registration ---------- */
+  if (d.need === 'pin') {
+    el.innerHTML = hero(`<h1>${esc(d.title)}</h1><form id="pf" class="cgpin"><input name="p" type="password" placeholder="Gallery password" aria-label="Gallery password" autocomplete="off"><button class="cgb">Open</button></form>${d.wrong ? '<p class="cgerr">That password is not right.</p>' : ''}`);
+    document.getElementById('pf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem(key + '-pin', e.target.p.value.trim()); galleryPage(el, slug); };
+    return;
+  }
+  if (d.locked) {
+    el.innerHTML = hero(`<h1>${esc(d.title)}</h1><p class="cgsub">Your photos are ready! 🎉</p><div class="cglock"><p>They open as soon as the balance of <b>${fmt(d.balance)}</b> is paid.</p>${d.biz.momo ? `<p>MoMo <b>${esc(d.biz.momo)}</b>${d.biz.momoName ? ` · ${esc(d.biz.momoName)}` : ''}</p>` : ''}${wa ? `<a class="cgb" href="${wa}?text=${encodeURIComponent(`Hello, I have paid the balance for "${d.title}". Please open my gallery.`)}" target="_blank" rel="noopener">I have paid · WhatsApp us</a>` : ''}</div>`, d.cover);
+    return;
+  }
+  if (d.need === 'reg') {
+    el.innerHTML = hero(`${titleBlock()}<form id="rgf" class="cgreg"><p>Welcome! Please tell us who you are to view the photos.</p>
+      <input name="name" placeholder="Full name" autocomplete="name" required>
+      <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required>
+      ${d.reg === 'email' ? '<input name="email" type="email" placeholder="Email" autocomplete="email" required>' : '<input name="email" type="email" placeholder="Email (optional)" autocomplete="email">'}
+      ${d.question ? `<input name="answer" placeholder="${esc(d.question)}">` : ''}
+      <label class="cgchk"><input type="checkbox" name="consent" checked> Keep me updated about offers from ${esc(d.biz.name)}</label>
+      <button class="cgb">View gallery</button><p class="cgerr" id="rge"></p></form>`, d.cover);
+    document.getElementById('rgf').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
+      try {
+        await api({ a: 'greg', s: slug, v, pin, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), answer: f.answer ? f.answer.value.trim() : '', consent: f.consent.checked });
+        localStorage.setItem('jsg-name', f.name.value.trim());
+        galleryPage(el, slug);
+      } catch (er) { b.disabled = false; document.getElementById('rge').textContent = er.message; }
+    };
+    return;
+  }
+
+  /* ---------- the gallery ---------- */
+  const sets = d.sets || [], all = sets.flatMap(s => s.files);
+  const byId = new Map(all.map(f => [f.id, f]));
+  const favs = new Set(d.mine || []), notes = { ...(d.notes || {}) };
+  const cart = JSON.parse(localStorage.getItem(key + '-cart') || '[]').filter(c => byId.has(c.id));
+  const st = { set: 0, only: false, name: (d.me && d.me.name) || d.name || localStorage.getItem('jsg-name') || '', dpin: sessionStorage.getItem(key + '-dpin') || '' };
+  const shown = () => (st.only ? all.filter(x => favs.has(x.id)) : (sets[st.set] || { files: [] }).files);
+  const limit = +d.flimit || 0;
+  const wmark = d.wm ? `<span class="cgwm">${esc(d.wm)}</span>` : '';
+
+  el.innerHTML = hero(titleBlock('<button class="cgb" id="vg">View gallery</button>'), d.cover)
+    + `<div class="cgbar" id="bar"><div><b>${esc(d.title)}</b><small>${esc(d.biz.name)}</small></div><span class="cgic">
+        ${d.favs ? `<button id="fo" aria-pressed="false" title="My favourites" aria-label="Show my favourites">${svg('heart')}<i id="fc">${favs.size || ''}</i></button>` : ''}
+        ${d.shop ? `<button id="ct" title="Prints and frames" aria-label="Basket">${svg('cart')}<i id="cc">${cart.length || ''}</i></button>` : ''}
+        ${d.slideshow !== false && all.length ? `<button id="ss" title="Slideshow" aria-label="Slideshow">${svg('play')}</button>` : ''}
+        <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
+        ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
+        ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
+      ${limit && d.favs ? `<p class="cglimit" id="lim"></p>` : ''}
+      ${sets.length > 1 ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}</nav>` : ''}
+      <main class="cgg" id="grid"></main>
+      ${d.dl && all.length ? `<button class="cgall" id="da2">${svg('down')}${isPhone() ? 'Save all to phone' : 'Download all'}</button>` : ''}
+      <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
+
+  const grid = document.getElementById('grid');
+  const paintLimit = () => { const l = document.getElementById('lim'); if (l) l.innerHTML = `Choose up to <b>${limit}</b> favourites · <b>${favs.size}</b> chosen${favs.size >= limit ? ' · that is the limit' : ''}`; };
+  const drawGrid = () => {
+    const f = shown();
+    document.querySelectorAll('#sets [data-s]').forEach(b => b.setAttribute('aria-pressed', !st.only && +b.dataset.s === st.set));
+    const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
+    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"><i></i>${img(x.id, 800, x.n)}${wmark}
+      <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${d.dl ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : ''}</span>${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
+      : `<p class="cgempty">${st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
+    grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; lightbox(+fg.dataset.i); });
+    grid.querySelectorAll('[data-h]').forEach(b => b.onclick = () => toggleFav(b.dataset.h));
+    grid.querySelectorAll('[data-d]').forEach(b => b.onclick = () => downloadOne(b.dataset.d));
+    grid.querySelectorAll('[data-o]').forEach(b => b.onclick = () => orderSheet(b.dataset.o));
+    paintLimit();
+  };
+  if (d.wm) document.addEventListener('contextmenu', e => { if (e.target.closest('.cgg,.cglb')) e.preventDefault(); });
+
+  /* ---------- who is this? (asked once, for favourites, reviews, orders) ---------- */
+  const askName = then => {
+    if (st.name) return then();
+    modal(`<h2>Who's choosing?</h2><p>Add your name so we know whose favourites these are.</p><form id="nf"><input name="n" placeholder="Your name" autocomplete="name"><button class="cgb">Save</button></form>`, (m, done) => {
+      m.querySelector('#nf').onsubmit = e => { e.preventDefault(); st.name = e.target.n.value.trim() || 'Guest'; localStorage.setItem('jsg-name', st.name); done(); then(); };
+    });
+  };
+
+  /* ---------- favourites and notes ---------- */
+  let favTimer = null;
+  const pushFavs = () => { clearTimeout(favTimer); favTimer = setTimeout(() => api({ a: 'fav', s: slug, v, pin, ids: [...favs], notes, name: st.name }).catch(() => toast('Could not save. Check the internet.')), 700); };
+  const toggleFav = id => askName(() => {
+    if (!favs.has(id) && limit && favs.size >= limit) return toast(`You can choose up to ${limit}. Remove one first.`);
+    favs.has(id) ? favs.delete(id) : favs.add(id);
+    const fc = document.getElementById('fc'); if (fc) fc.textContent = favs.size || '';
+    pushFavs(); drawGrid(); if (lb) lb.paint();
+  });
+  const noteSheet = id => askName(() => modal(`<h2>A note for us</h2><p>Editing wishes for ${esc(byId.get(id).n)} (e.g. “brighter”, “remove the person behind”).</p><form id="ntf"><textarea name="t" rows="4">${esc(notes[id] || '')}</textarea><button class="cgb">Save note</button></form>`, (m, done) => {
+    m.querySelector('#ntf').onsubmit = e => { e.preventDefault(); const t = e.target.t.value.trim(); if (t) { notes[id] = t; favs.add(id); } else delete notes[id]; pushFavs(); done(); drawGrid(); if (lb) lb.paint(); toast(t ? 'Note saved' : 'Note removed'); };
+  }));
+
+  /* ---------- downloads: straight to Photos on phones, files or a zip on computers ---------- */
+  const sizeUrl = (id, size) => (size === 'orig' ? ORIG(id) : LH(id, +size || 2048));
+  const sizes = d.sizes && d.sizes.length ? d.sizes : ['orig'];
+  const sizeName = s => (s === 'orig' ? 'Original (full quality)' : s >= 3000 ? `High resolution (${s}px)` : `Web size (${s}px)`);
+  let size = sizes[0];
+  const blobs = new Map();
+  const fetchFile = async (id, sz = size) => {
+    const k = id + '@' + sz;
+    if (!blobs.has(k)) blobs.set(k, (async () => {
+      // Google slows down very busy visitors (429): wait a little and try again.
+      for (let i = 0; i < 4; i++) {
+        const r = await fetch(sizeUrl(id, sz)).catch(() => null);
+        if (r && r.ok) return r.blob();
+        await new Promise(res => setTimeout(res, 1500 * 2 ** i));
+      }
+      throw new Error('Google is busy. Please try again in a minute.');
+    })());
+    try { return await blobs.get(k); } catch (e) { blobs.delete(k); throw e; }
+  };
+  const fileName = (f, sz) => { const base = f.n.replace(/\.[^.]+$/, ''); const ext = (f.n.match(/\.[^.]+$/) || ['.jpg'])[0]; return sz === 'orig' ? f.n : base + ext.replace(/heic$/i, 'jpg'); };
+  const asFile = (f, blob, sz) => new File([blob], fileName(f, sz), { type: blob.type && blob.type !== 'application/octet-stream' ? blob.type : 'image/jpeg' });
+  const canShareFiles = () => { try { return isPhone() && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] }); } catch { return false; } };
+  const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
+  const logDl = n => api({ a: 'gdl', s: slug, v, pin, dpin: st.dpin, n }).catch(() => {});
+  const okPin = then => {
+    if (!d.dpin || st.dpin) return then();
+    modal(`<h2>Download PIN</h2><p>Enter the PIN we gave you to download.</p><form id="dpf"><input name="p" inputmode="numeric" placeholder="PIN" autocomplete="off"><button class="cgb">Continue</button><p class="cgerr" id="dpe"></p></form>`, (m, done) => {
+      m.querySelector('#dpf').onsubmit = async e => {
+        e.preventDefault(); const p = e.target.p.value.trim();
+        try { await api({ a: 'gdl', s: slug, v, pin, dpin: p, n: 0 }); st.dpin = p; sessionStorage.setItem(key + '-dpin', p); done(); then(); }
+        catch (er) { m.querySelector('#dpe').textContent = er.message; }
+      };
+    });
+  };
+  const pickSize = then => {
+    if (sizes.length < 2) return then(sizes[0]);
+    modal(`<h2>Choose a size</h2><div class="cgopts">${sizes.map(s => `<button class="cgb" data-z="${s}">${sizeName(s)}</button>`).join('')}</div>`, (m, done) => {
+      m.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { size = b.dataset.z; done(); then(size); });
+    });
+  };
+  const downloadOne = id => okPin(() => pickSize(async sz => {
+    const f = byId.get(id);
+    if (canShareFiles()) {
+      // Phones: the share sheet has "Save Image" (iPhone) / "Save to gallery" (Android).
+      const k = id + '@' + sz;
+      if (blobs.has(k)) {
+        try { const blob = await blobs.get(k); await navigator.share({ files: [asFile(f, blob, sz)] }); logDl(1); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      const done = modal(`<h2>Saving to your phone</h2><p id="pp">Getting the photo…</p><button class="cgb" id="sv" disabled>Save to Photos</button>`, (m, close) => {
+        fetchFile(id, sz).then(blob => {
+          m.querySelector('#pp').textContent = 'Ready. Tap below, then choose “Save Image” (iPhone) or “Save to gallery” (Android).';
+          const b = m.querySelector('#sv'); b.disabled = false;
+          b.onclick = async () => { try { await navigator.share({ files: [asFile(f, blob, sz)] }); logDl(1); close(); } catch (e) { if (e.name !== 'AbortError') { saveBlob(blob, fileName(f, sz)); close(); } } };
+        }).catch(e => { m.querySelector('#pp').textContent = e.message; });
+      });
+      return done;
+    }
+    try { toast('Downloading…'); const blob = await fetchFile(id, sz); saveBlob(blob, fileName(f, sz)); logDl(1); }
+    catch { location.href = DLNAV(id); logDl(1); }
+  }));
+
+  const downloadMany = (list, label) => okPin(() => pickSize(sz => (canShareFiles() ? phoneBatches(list, sz, label) : zipAll(list, sz, label))));
+  function phoneBatches(list, sz, label) {
+    const N = 10, groups = [];
+    for (let i = 0; i < list.length; i += N) groups.push(list.slice(i, i + N));
+    let g = 0;
+    modal(`<h2>Save ${list.length} photos to your phone</h2><p>Photos are saved ${N} at a time. Tap the button, then choose “Save ${N} Images” (iPhone) or “Save to gallery” (Android).</p>
+      <div class="cgprog"><i id="pg"></i></div><p id="pm" class="cgnote"></p><button class="cgb" id="sv" disabled>Getting photos…</button>`, (m, close) => {
+      const btn = m.querySelector('#sv'), msg = m.querySelector('#pm'), bar = m.querySelector('#pg');
+      const prep = async () => {
+        if (g >= groups.length) { msg.textContent = `All ${list.length} photos done. 🎉`; btn.textContent = 'Close'; btn.disabled = false; btn.onclick = close; return; }
+        btn.disabled = true; btn.textContent = 'Getting photos…';
+        const grp = groups[g];
+        let ready = 0;
+        try {
+          const files = new Array(grp.length); let next = 0;
+          const worker = async () => { while (next < grp.length) { const j = next++; const b = await fetchFile(grp[j].id, sz); files[j] = asFile(grp[j], b, sz); ready++; msg.textContent = `Group ${g + 1} of ${groups.length}: ${ready}/${grp.length} ready`; } };
+          await Promise.all([worker(), worker(), worker()]);
+          btn.disabled = false; btn.textContent = `Save photos ${g * N + 1}–${g * N + grp.length}`;
+          btn.onclick = async () => {
+            try { await navigator.share({ files }); logDl(files.length); grp.forEach(f => [...blobs.keys()].filter(k => k.startsWith(f.id)).forEach(k => blobs.delete(k))); g++; bar.style.width = Math.round(g / groups.length * 100) + '%'; prep(); }
+            catch (e) { if (e.name !== 'AbortError') msg.textContent = 'Your phone said no. Try a smaller group or use a computer.'; }
+          };
+        } catch (e) { msg.textContent = e.message; btn.disabled = false; btn.textContent = 'Try again'; btn.onclick = prep; }
+      };
+      prep();
+    });
+  }
+  async function zipAll(list, sz, label) {
+    const base = (d.title || 'Gallery').replace(/[^\w\- ]+/g, '').trim() || 'Gallery';
+    const PART = 1.5e9; // keep each zip under ~1.5 GB so any computer can open it
+    let writer = null;
+    if (window.showSaveFilePicker) { try { const h = await window.showSaveFilePicker({ suggestedName: `${base}${label ? ' - ' + label : ''}.zip`, types: [{ description: 'Zip', accept: { 'application/zip': ['.zip'] } }] }); writer = await h.createWritable(); } catch (e) { if (e.name === 'AbortError') return; } }
+    let cancelled = false;
+    const close = modal(`<h2>Downloading ${list.length} photos</h2><p>${writer ? 'Saving straight to the file you chose.' : 'Your zip downloads when it is ready.'} Keep this page open.</p><div class="cgprog"><i id="pg"></i></div><p id="pm" class="cgnote">Starting…</p><button class="cgskip" id="cx">Cancel</button>`, (m, done) => { m.querySelector('#cx').onclick = () => { cancelled = true; done(); }; });
+    const bar = () => document.getElementById('pg'), msg = t => { const x = document.getElementById('pm'); if (x) x.textContent = t; };
+    let part = 1, chunks = [], bytes = 0, zip = null, finished = null;
+    const startZip = () => {
+      chunks = []; bytes = 0;
+      finished = new Promise(res => {
+        zip = new Zip((err, chunk, final) => { if (err) return; if (writer) writer.write(chunk); else chunks.push(chunk); if (final) res(); });
+      });
+    };
+    const endZip = async () => { zip.end(); await finished; if (!writer) saveBlob(new Blob(chunks, { type: 'application/zip' }), `${base}${label ? ' - ' + label : ''}${part > 1 || bytes > 0 && list.length > 0 ? ' (part ' + part + ')' : ''}.zip`); };
+    startZip();
+    const names = new Set();
+    for (let i = 0; i < list.length && !cancelled; i++) {
+      const f = list[i];
+      msg(`${i + 1} of ${list.length}: ${f.n}`);
+      let blob;
+      try { blob = await fetchFile(f.id, sz); } catch { msg(`Skipped ${f.n} (could not get it)`); continue; }
+      [...blobs.keys()].filter(k => k.startsWith(f.id)).forEach(k => blobs.delete(k));
+      if (!writer && bytes + blob.size > PART && bytes > 0) { await endZip(); part++; startZip(); }
+      let nm = fileName(f, sz); while (names.has(nm)) nm = nm.replace(/(\.[^.]+)$/, '_1$1'); names.add(nm);
+      const entry = new ZipPassThrough(nm); zip.add(entry);
+      entry.push(new Uint8Array(await blob.arrayBuffer()), true);
+      bytes += blob.size;
+      const b = bar(); if (b) b.style.width = Math.round((i + 1) / list.length * 100) + '%';
+    }
+    if (cancelled) { try { zip.terminate(); if (writer) await writer.abort(); } catch { /* gone */ } return; }
+    await endZip();
+    if (writer) await writer.close();
+    logDl(list.length); close(); toast('Download finished 🎉');
+  }
+
+  /* ---------- prints and frames ---------- */
+  const saveCart = () => { localStorage.setItem(key + '-cart', JSON.stringify(cart)); const cc = document.getElementById('cc'); if (cc) cc.textContent = cart.length || ''; };
+  const pname = id => (d.products.find(p => p.id === id) || {}).name || '';
+  const pprice = id => (d.products.find(p => p.id === id) || {}).price || 0;
+  function orderSheet(id) {
+    const f = byId.get(id);
+    modal(`<h2>Order a print or frame</h2><div class="cgothumb">${img(id, 400, f.n)}<small>${esc(f.n)}</small></div>
+      <form id="of"><div class="cgprods">${d.products.map((p, i) => `<label><input type="radio" name="p" value="${esc(p.id)}"${i ? '' : ' checked'}><span><b>${esc(p.name)}</b>${p.desc ? `<small>${esc(p.desc)}</small>` : ''}</span><em>${fmt(p.price)}</em></label>`).join('')}</div>
+      <label class="cgqty">Quantity <input name="q" type="number" min="1" max="100" value="1" inputmode="numeric"></label><button class="cgb">Add to basket</button></form>`, (m, done) => {
+      m.querySelector('#of').onsubmit = e => { e.preventDefault(); const p = e.target.p.value, q = Math.max(1, Math.min(100, +e.target.q.value || 1)); const had = cart.find(c => c.id === id && c.p === p); if (had) had.qty += q; else cart.push({ id, p, qty: q }); saveCart(); done(); toast('Added to your basket'); };
+    }, 'wide');
+  }
+  function basket() {
+    if (!cart.length) return toast('Your basket is empty. Tap the 🛒 on a photo to order a print or frame.');
+    const total = () => cart.reduce((t, c) => t + pprice(c.p) * c.qty, 0);
+    const me = d.me || {};
+    modal(`<h2>Your prints and frames</h2><div id="bl"></div>
+      <form id="ckf" class="cgck"><h3>Your details</h3><p class="cgnote">So we can confirm your order, price and delivery with you.</p>
+        <input name="name" placeholder="Full name" autocomplete="name" required value="${esc(me.name || st.name || '')}">
+        <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required value="${esc(me.phone || '')}">
+        <input name="email" type="email" placeholder="Email (optional)" autocomplete="email" value="${esc(me.email || '')}">
+        <div class="cgseg"><label><input type="radio" name="del" value="pickup" checked> Pick up at the studio</label><label><input type="radio" name="del" value="delivery"> Deliver to me</label></div>
+        <textarea name="address" rows="2" placeholder="Delivery address / landmark" hidden></textarea>
+        <textarea name="notes" rows="2" placeholder="Anything else (frame colour, deadline…)"></textarea>
+        <button class="cgb" id="ckb">Send order</button><p class="cgerr" id="cke"></p></form>`, (m, done) => {
+      const draw = () => {
+        m.querySelector('#bl').innerHTML = cart.length ? `<div class="cgcart">${cart.map((c, i) => `<div>${img(c.id, 200)}<span><b>${esc(pname(c.p))}</b><small>${esc((byId.get(c.id) || {}).n || '')}</small></span><input type="number" min="1" max="100" value="${c.qty}" data-q="${i}" aria-label="Quantity"><em>${fmt(pprice(c.p) * c.qty)}</em><button data-x="${i}" aria-label="Remove">${svg('x')}</button></div>`).join('')}</div><p class="cgtot">Total <b>${fmt(total())}</b></p>` : '<p>Your basket is empty.</p>';
+        m.querySelectorAll('[data-q]').forEach(i => i.onchange = () => { cart[+i.dataset.q].qty = Math.max(1, Math.min(100, +i.value || 1)); saveCart(); draw(); });
+        m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { cart.splice(+b.dataset.x, 1); saveCart(); if (!cart.length) done(); else draw(); });
+      };
+      draw();
+      const f = m.querySelector('#ckf');
+      f.querySelectorAll('[name=del]').forEach(r => r.onchange = () => { f.address.hidden = f.del.value !== 'delivery'; });
+      f.onsubmit = async e => {
+        e.preventDefault(); const b = m.querySelector('#ckb'); b.disabled = true;
+        try {
+          const r = await api({ a: 'gorder', s: slug, v, pin, items: cart, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), delivery: f.del.value, address: f.address.value.trim(), notes: f.notes.value.trim() });
+          cart.length = 0; saveCart();
+          m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 🎉</h2><p>Your order <b>${esc(r.code)}</b> is in. Total <b>${fmt(r.total)}</b>. We will WhatsApp you to confirm the price and when it will be ready.</p>
+            ${r.momo ? `<p class="cgnote">To pay now: MoMo <b>${esc(r.momo)}</b>${r.momoName ? ` (${esc(r.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
+            ${r.whatsapp ? `<a class="cgb" target="_blank" rel="noopener" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello, I just sent print order ${r.code} from the gallery "${d.title}".`)}">WhatsApp us</a>` : ''}<button class="cgskip" id="okx">Close</button>`;
+          m.querySelector('#okx').onclick = done;
+        } catch (er) { b.disabled = false; m.querySelector('#cke').textContent = er.message; }
+      };
+    }, 'wide');
+  }
+
+  /* ---------- reviews: anyone with the link may leave their own ---------- */
+  function reviewSheet(start = 0) {
+    let r = start, sent = Promise.resolve();
+    const tags = new Set();
+    modal(`<h2>Rate ${esc(d.biz.name)}</h2><p>How happy are you with the photos?</p><div class="rate" role="radiogroup" aria-label="Your rating">${[1, 2, 3, 4, 5].map(i => `<button role="radio" aria-checked="${i === r}" class="${i <= r ? 'on' : ''}" aria-label="${i} star${i > 1 ? 's' : ''}" data-r="${i}">${STAR}</button>`).join('')}</div>
+      <div id="more" ${r ? '' : 'hidden'}><div class="rvt pick2">${REVIEW_TAGS.map(t => `<button type="button" aria-pressed="false" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <form id="rtf"><textarea name="t" rows="3" placeholder="A few words (optional)"></textarea><input name="n" placeholder="Your name" value="${esc(st.name)}"><button class="cgb">Send review</button><p class="cgerr" id="rte"></p></form></div>
+      <button class="cgskip" data-skip>${r ? 'Close' : 'Skip'}</button>`, (m, done) => {
+      m.querySelector('[data-skip]').onclick = () => { localStorage.setItem(key + '-rated', localStorage.getItem(key + '-rated') || 'skip'); done(); };
+      m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+        r = +b.dataset.r;
+        m.querySelectorAll('[data-r]').forEach(x => { x.classList.toggle('on', +x.dataset.r <= r); x.setAttribute('aria-checked', +x.dataset.r === r); });
+        m.querySelector('#more').hidden = false;
+        localStorage.setItem(key + '-rated', String(r));
+        sent = sent.then(() => api({ a: 'grate', s: slug, v, pin, rating: r, name: st.name })).catch(() => {});
+      });
+      m.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const t = b.dataset.t; tags.has(t) ? tags.delete(t) : tags.add(t); b.setAttribute('aria-pressed', tags.has(t)); });
+      m.querySelector('#rtf').onsubmit = async e => {
+        e.preventDefault(); if (!r) return;
+        const name = e.target.n.value.trim(); if (name) { st.name = name; localStorage.setItem('jsg-name', name); }
+        try { await sent; await api({ a: 'grate', s: slug, v, pin, rating: r, text: e.target.t.value.trim(), tags: [...tags], name }); m.querySelector('.cgmb').innerHTML = '<h2>Thank you! 💜</h2><p>Your review means a lot to the team.</p>'; setTimeout(done, 1600); }
+        catch (er) { m.querySelector('#rte').textContent = er.message; }
+      };
+    });
+  }
+
+  /* ---------- photo opens (sent in small batches, for the studio's analytics) ---------- */
+  let seenQ = [];
+  const flushSeen = () => { if (!seenQ.length) return; const ids = seenQ; seenQ = []; api({ a: 'gview', s: slug, v, pin, ids }).catch(() => {}); };
+  setInterval(flushSeen, 20000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSeen(); });
+
+  /* ---------- lightbox and slideshow ---------- */
+  let lb = null;
+  function lightbox(i, play = false) {
+    const list = shown(); let at = i, timer = null;
+    const box = document.createElement('div'); box.className = 'cglb'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    document.body.appendChild(box); document.body.style.overflow = 'hidden';
+    const stop = () => { clearInterval(timer); timer = null; };
+    const close = () => { stop(); box.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); lb = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+    const go = n => { at = (n + list.length) % list.length; paint(); };
+    const paint = () => {
+      const x = list[at];
+      if (seenQ[seenQ.length - 1] !== x.id) seenQ.push(x.id);
+      box.innerHTML = `<div class="cglbt"><span>${at + 1} / ${list.length}</span><small>${esc(x.n)}</small><span class="cgic">
+          ${d.favs ? `<button data-h class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}
+          ${d.favs && d.comments ? `<button data-nt class="${notes[x.id] ? 'on' : ''}" aria-label="Add a note">${svg('note')}</button>` : ''}
+          ${d.shop ? `<button data-o aria-label="Order a print">${svg('cart')}</button>` : ''}
+          ${d.dl ? `<button data-d aria-label="Download">${svg('down')}</button>` : ''}
+          <button data-pl aria-label="${timer ? 'Pause' : 'Slideshow'}">${svg(timer ? 'pause' : 'play')}</button><button data-x aria-label="Close">${svg('x')}</button></span></div>
+        <div class="cglbi"><img alt="${esc(x.n)}" draggable="false" src="${LH(x.id, 2400)}" onerror="this.onerror=null;this.src='${TH(x.id, 2000)}'">${wmark}</div>
+        ${notes[x.id] ? `<p class="cglbn">📝 ${esc(notes[x.id])}</p>` : ''}
+        <button class="cgnav l" data-p aria-label="Previous">${svg('l')}</button><button class="cgnav r" data-n aria-label="Next">${svg('r')}</button>`;
+      box.querySelector('[data-x]').onclick = close;
+      const q = s => box.querySelector(s);
+      if (q('[data-h]')) q('[data-h]').onclick = () => toggleFav(x.id);
+      if (q('[data-nt]')) q('[data-nt]').onclick = () => noteSheet(x.id);
+      if (q('[data-o]')) q('[data-o]').onclick = () => orderSheet(x.id);
+      if (q('[data-d]')) q('[data-d]').onclick = () => downloadOne(x.id);
+      q('[data-pl]').onclick = () => { if (timer) stop(); else start(); paint(); };
+      q('[data-p]').onclick = () => go(at - 1);
+      q('[data-n]').onclick = () => go(at + 1);
+      [at - 1, at + 1].forEach(j => { const y = list[(j + list.length) % list.length]; if (y) new Image().src = LH(y.id, 2400); });
+      if (d.dl && canShareFiles() && sizes.length === 1) fetchFile(x.id, sizes[0]).catch(() => {}); // ready for "Save to Photos"
+    };
+    const start = () => { stop(); timer = setInterval(() => go(at + 1), 4000); if (box.requestFullscreen && !document.fullscreenElement) box.requestFullscreen().catch(() => {}); };
+    const onKey = e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft') go(at - 1); if (e.key === 'ArrowRight') go(at + 1); if (e.key === ' ') { e.preventDefault(); timer ? stop() : start(); paint(); } };
+    document.addEventListener('keydown', onKey);
+    let sx = null;
+    box.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener('touchend', e => { if (sx === null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (dx > 50) go(at - 1); else if (dx < -50) go(at + 1); });
+    if (play) start();
+    paint();
+    lb = { paint };
+  }
+
+  /* ---------- wire up ---------- */
+  const $ = id => document.getElementById(id);
+  $('vg').onclick = () => $('bar').scrollIntoView({ behavior: 'smooth' });
+  document.querySelectorAll('#sets [data-s]').forEach(b => b.onclick = () => { st.set = +b.dataset.s; st.only = false; drawGrid(); });
+  if ($('fo')) $('fo').onclick = () => { st.only = !st.only; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
+  if ($('ct')) $('ct').onclick = basket;
+  if ($('ss')) $('ss').onclick = () => lightbox(0, true);
+  [$('rv'), $('rv2')].forEach(b => b && (b.onclick = e => { e.preventDefault(); reviewSheet(+localStorage.getItem(key + '-rated') || 0); }));
+  if ($('sh')) $('sh').onclick = async () => {
+    const u = location.href.split('?')[0];
+    if (navigator.share) { try { await navigator.share({ title: d.title, url: u }); } catch { /* closed */ } return; }
+    try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { prompt('Gallery link', u); }
+  };
+  [$('da'), $('da2')].forEach(b => b && (b.onclick = () => downloadMany(all, '')));
+  drawGrid();
+
+  // "Rate us" pop-up, like Pixo: once per person, after a little look around
+  if (d.ask && !localStorage.getItem(key + '-rated')) setTimeout(() => { if (!document.querySelector('.cgm,.cglb')) reviewSheet(0); }, 9000);
+}
