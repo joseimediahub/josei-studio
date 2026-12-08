@@ -10,6 +10,7 @@ import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, FONT_CSS } from './gthemes.js';
+import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -117,10 +118,15 @@ function shell() {
     <div><div class="top"><img class="mlogo" src="./logo-192.png" alt="">
       <div class="search">${ic('search')}<input id="q" type="search" placeholder="Search clients, bookings, jobs, gear…" autocomplete="off" aria-label="Search"><div class="sres" id="sres" hidden></div></div>
       <div class="sync" id="sync"><span>…</span></div>
+      <div style="position:relative"><button class="ib" id="skinb" aria-label="Colour theme" title="Colour theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.7-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg></button><div class="skinpop" id="skinpop" hidden></div></div>
       <button class="ib" id="bell" aria-label="Needs attention">${ic('bell')}<b class="badge" id="bcount" hidden></b></button></div>
       <main id="main"></main></div></div>
     <nav class="bnav" id="bnav"></nav>`;
   $('bell').onclick = attentionSheet;
+  applySkin(); wireMotion();
+  const sp = $('skinpop');
+  $('skinb').onclick = e => { e.stopPropagation(); sp.hidden = !sp.hidden; if (!sp.hidden) { sp.innerHTML = `<b style="display:block;margin:0 0 8px 4px;font-size:13px">Colour theme</b>${skinButtons()}`; wireSkins(sp, () => setTimeout(() => { sp.hidden = true; render(); }, 250)); } };
+  document.addEventListener('click', e => { if (!sp.hidden && !sp.contains(e.target)) sp.hidden = true; });
   const q = $('q');
   q.oninput = () => { query = q.value; searchResults(); };
   q.onfocus = () => { if (q.value) searchResults(); };
@@ -146,6 +152,7 @@ async function signOut() { if (!confirm('Sign out of jOsei Studio on this device
 /* ==========================================================
    Render
    ========================================================== */
+let lastHere = '';
 function render() {
   if (!store.signedIn) return;
   if (!$('main')) shell();
@@ -158,10 +165,11 @@ function render() {
     return;
   }
   const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
-  const keepY = window.scrollY;
+  const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
   if (V.after) V.after();
+  motion($('main'), fresh); hero($('main'));
   window.scrollTo(0, keepY);
 }
 
@@ -331,6 +339,13 @@ function yearCard() {
     <p class="hint"><span class="yrk ty"></span> ${y} &nbsp; <span class="yrk ly"></span> ${y - 1} · money in each month</p>`)}</div>`;
 }
 home.after = () => { const h = $('sethide'); if (h) h.onclick = e => { e.stopPropagation(); localStorage.setItem('jsg-setup-hide', '1'); render(); }; };
+/* Pictures for the dashboard banner: recent gallery covers and portfolio photos. */
+function heroPics() {
+  const out = [];
+  M.L('gallery').filter(g => g.cover).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4).forEach(g => out.push({ src: thumb(g.cover, 1600), cap: g.title || '' }));
+  M.L('pf').sort((a, b) => num(a.order) - num(b.order)).forEach(x => String(x.photos || '').split('\n').slice(0, 1).forEach(l => { const [u, c] = l.split('|').map(z => (z || '').trim()); if (/^https:\/\//.test(u) && out.length < 8) out.push({ src: u.replace('/canvas/t/', '/canvas/'), cap: c || x.title || '' }); }));
+  return out.slice(0, 8);
+}
 function home() {
   const t = today(), S = M.S, me = store.me, mon = t.slice(0, 7);
   const bks = M.L('booking'), live = bks.filter(b => LIVE.includes(b.status) || b.status === 'Awaiting Deposit');
@@ -355,8 +370,12 @@ function home() {
   const actLabel = r => { const d = r.data || {}, k = r.kind; const who = store.who(r.updated_by) || 'Someone'; const name = k === 'booking' ? `${d.code} · ${cname(d.client)}` : k === 'client' ? d.name : k === 'payment' ? `${d.code} · ${fmt(d.amount)}` : k === 'task' ? d.task : k === 'equipment' ? d.name : d.code || d.name || d.title || ''; return [`${KINDS[k] ? KINDS[k][2] : k}: ${name}`, `${who} · ${ago(r.updated_at)}`]; };
   const actIcon = { vr: 'gallery', booking: 'book', client: 'users', payment: 'money', job: 'work', task: 'task', followup: 'follow', checkout: 'cam', equipment: 'cam', expense: 'out', appt: 'clock', date: 'gift', rate: 'inv' };
 
-  return `<div class="ph"><div><h1>${hi}, ${esc((me.name || '').split(' ')[0])}</h1><p class="sub">${esc(dayLabel(t, true))}</p></div>
-      <div class="row">${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div></div>
+  const pics = heroPics();
+  return `<section class="ghero"><div class="ghp">${pics.map(p => `<img src="${esc(p.src)}" alt="" data-cap="${esc(p.cap)}" loading="lazy" decoding="async">`).join('')}</div>
+      <div class="ghi"><p class="ghs">${esc(dayLabel(t, true))}</p><h1>${hi}, ${esc((me.name || '').split(' ')[0])} 👋</h1>
+      <div class="ghc"><span><b>${week.length}</b> shoot${week.length === 1 ? '' : 's'} this week</span><span><b>${enq.length}</b> enquir${enq.length === 1 ? 'y' : 'ies'} open</span><span><b>${openJobs.length}</b> job${openJobs.length === 1 ? '' : 's'} in progress</span>${money() && owed ? `<span><b>${fmt(owed)}</b> to collect</span>` : ''}</div>
+      <div class="row">${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}<button class="btn" data-go="calendar">${ic('cal')}Calendar</button><button class="btn" data-go="gallery">${ic('gallery')}Galleries</button></div></div>
+      ${pics.length > 1 ? `<div class="ghd">${pics.map((_, i) => `<button aria-label="Photo ${i + 1}"></button>`).join('')}</div>` : ''}<span class="ghcap" hidden></span></section>
     <div class="stats">
       ${stat('bookings', 'book', 'i-purple', 'Bookings this month', thisMonth.length, 'View all bookings', `<em>${enq.length} enquir${enq.length === 1 ? 'y' : 'ies'} open</em>`)}
       ${stat('calendar', 'cal', 'i-blue', 'Shoots in the next 7 days', week.length, 'View calendar', `<em>${week[0] ? 'Next: ' + dayLabel(week[0].sdate) : 'None booked'}</em>`)}
@@ -1671,6 +1690,7 @@ function settings() {
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
   return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
     <div class="grid g2 mb">
+      ${card('Colour theme', `<p class="sub" style="margin:0 0 10px">Pick a look for the app. Each person's choice is saved on their own phone or computer. “Classic” is the plain look from before.</p>${skinButtons()}`)}
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
     </div>
@@ -1694,6 +1714,7 @@ settings.after = () => {
   const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
+  wireSkins($('main'));
   $('cpw').onclick = passwordSheet; $('rsy').onclick = () => { store.resync(); toast('Reloading…'); }; $('so3').onclick = signOut;
   $('bklink').onclick = () => { const u = location.origin + location.pathname + '#book'; navigator.clipboard.writeText(u).then(() => toast('Booking link copied: ' + u, 'ok'), () => prompt('Booking link', u)); };
   const save = async (patch, msg) => { try { await store.saveSettings({ ...store.settings, ...patch }); toast(msg, 'ok'); } catch (e) { toast(e.message, 'error'); } };
