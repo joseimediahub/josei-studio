@@ -25,7 +25,7 @@ function nextCode(list: Row[], prefix: string, width = 4) {
   return prefix + String(max + 1).padStart(width, '0');
 }
 async function insert(kind: string, data: Record<string, unknown>) {
-  const { data: r, error } = await db.from('studio_rows').insert({ kind, data, deleted: false }).select('id').single();
+  const { data: r, error } = await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind, data, deleted: false }).select('id').single();
   if (error) throw error;
   return r.id as string;
 }
