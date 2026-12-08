@@ -64,6 +64,13 @@ async function call(store, url, opts = {}, retry = true) {
 }
 
 /** Make the folder for a gallery (shared view-only by link). Returns its id. */
+/** A photo's bytes through the Drive API (used when Google's image server is busy). */
+export async function driveBlob(store, id) {
+  const r = await call(store, `https://www.googleapis.com/drive/v3/files/${id}?alt=media`);
+  if (!r.ok) throw new Error('Drive said ' + r.status);
+  return r.blob();
+}
+
 export async function makeFolder(store, name) {
   const t = await token(store);
   const r = await call(store, `${API}/files?fields=id`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [t.root] }) });

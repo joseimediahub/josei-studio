@@ -290,7 +290,7 @@ Deno.serve(async req => {
         const hour = new Date(Date.now() - 3600_000).toISOString();
         p.fq = [...(p.fq || []).filter((t: string) => t > hour), new Date().toISOString()];
         if (p.fq.length > 15) return reply(429, { error: 'Please wait a little before searching again.' });
-        const { data: hits, error } = await db.rpc('studio_face_match', { g: gr.id, q: JSON.stringify(d), maxd: 0.5 });
+        const { data: hits, error } = await db.rpc('studio_face_match', { g: gr.id, q: JSON.stringify(d), maxd: 0.55 });
         if (error) throw error;
         const ids = ((hits || []) as { photo: string }[]).map(h => h.photo).filter(id => byId.has(id));
         p.face = ids.length; st.seen[vid] = p;

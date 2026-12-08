@@ -3,7 +3,7 @@
 import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
-import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
+import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
@@ -954,7 +954,8 @@ async function faceScan(g, files, known) {
     const { photoFaces } = await import('./faces.js');
     for (const f of files) {
       let ds = null;
-      for (let t = 0; t < 4 && !ds; t++) { try { ds = await photoFaces(thumb(f.id, 1280)); } catch (e) { if (t === 3) { run.err = `Could not read ${f.n}: ${e.message}`; ds = []; } else await new Promise(r => setTimeout(r, 1500 * (t + 1))); } }
+      for (let t = 0; t < 6 && !ds; t++) { try { ds = await photoFaces(t ? await driveBlob(store, f.id) : thumb(f.id, 1280)); } catch (e) { if (t === 5) { run.err = `Could not read ${f.n}: ${e.message}`; break; } await new Promise(r => setTimeout(r, 2000 * 2 ** t)); } }
+      if (!ds) continue; // try again on the next scan
       const rows = ds.length ? ds.map((d, n) => ({ gallery: g.id, photo: f.id, n, d: JSON.stringify(d) })) : [{ gallery: g.id, photo: f.id, n: -1 }];
       const { error } = await store.sb.from('studio_faces').upsert(rows, { onConflict: 'gallery,photo,n' });
       if (error) throw error;

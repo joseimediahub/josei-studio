@@ -45,9 +45,9 @@ function lines(x, text, w) {
   if (cur) out.push(cur); return out;
 }
 /** Write wrapped text, shrinking the font until it fits maxH. Returns the height used. */
-function para(x, text, { l, t, w, maxH, size, min = 26, font, color, align = 'left', lh = 1.35, italic = false }) {
+function para(x, text, { l, t, w, maxH, size, min = 26, font, color, align = 'left', lh = 1.35, italic = false, weight = 0 }) {
   let s = size, ls;
-  for (; s >= min; s -= 2) { x.font = `${italic ? 'italic ' : ''}${s}px ${font}`; ls = lines(x, text, w); if (ls.length * s * lh <= maxH) break; }
+  for (; s >= min; s -= 2) { x.font = `${italic ? 'italic ' : ''}${weight ? weight + ' ' : ''}${s}px ${font}`; ls = lines(x, text, w); if (ls.length * s * lh <= maxH) break; }
   if (ls.length * s * lh > maxH) { const n = Math.max(1, Math.floor(maxH / (s * lh))); ls = ls.slice(0, n); ls[n - 1] = ls[n - 1].replace(/\s*\S*$/, '') + '…'; }
   x.fillStyle = color; x.textAlign = align; x.textBaseline = 'top';
   const ax = align === 'center' ? l + w / 2 : align === 'right' ? l + w : l;
@@ -64,6 +64,11 @@ function stars(x, n, cx, t, size, color, align = 'center') {
     x.closePath(); x.fillStyle = i < Math.round(n) ? color : color + '40'; x.fill();
   }
 }
+/** The client's name, wrapped inside its column (long family names are common). */
+function nm(x, text, X, t, size, color, align, w) {
+  const l = align === 'center' ? X - w / 2 : align === 'right' ? X - w : X;
+  return para(x, text, { l, t, w, maxH: size * 2.7, size, min: 18, font: `600 ${SANS}`.replace('600 ', ''), weight: 600, color, align, lh: 1.25 });
+}
 const q = r => `“${String(r.text || 'Thank you for the beautiful photos!').trim()}”`;
 const who = r => String(r.name || 'A happy client').trim();
 const foot = (x, r, color, align = 'center', l = S / 2, t = S - 70) => txt(x, (r.biz || 'jOsei Media Hub').toUpperCase(), l, t, `600 20px ${SANS}`, color, align);
@@ -77,7 +82,7 @@ const D = {
     txt(x, 'CLIENT LOVE', 820, 150, `600 22px ${SANS}`, '#c9a227', 'center');
     const h = para(x, q(r), { l: 625, t: 230, w: 390, maxH: 460, size: 46, font: CORM, color: '#f4ead2', align: 'center', italic: true });
     stars(x, r.rating, 820, 260 + h, 40, '#d8b45a');
-    txt(x, who(r), 820, 330 + h, `400 30px ${SERIF}`, '#f4ead2', 'center');
+    nm(x, who(r), 820, 330 + h, 30, '#f4ead2', 'center', 380);
     foot(x, r, '#a3916a', 'center', 820, S - 120);
   },
   circle(x, img, r) {
@@ -88,7 +93,7 @@ const D = {
     x.fillStyle = '#f1d98a'; x.fillRect(84, 210, 90, 4);
     const h = para(x, q(r), { l: 80, t: 250, w: 440, maxH: 420, size: 40, font: SANS, color: '#e9d9ee' });
     stars(x, r.rating, 80, 290 + h, 38, '#f1d98a', 'left');
-    txt(x, who(r), 80, 350 + h, `600 30px ${SANS}`, '#ffffff');
+    nm(x, who(r), 80, 350 + h, 30, '#ffffff', 'left', 440);
     foot(x, r, '#c3a5c9', 'left', 80, S - 100);
   },
   full(x, img, r) {
@@ -99,7 +104,7 @@ const D = {
     const top = S - 260 - h;
     stars(x, r.rating, S / 2, top - 70, 44, '#f6c343');
     para(x, q(r), { l: 110, t: top, w: S - 220, maxH: 300, size: 50, font: SERIF, color: '#fff', align: 'center', italic: true });
-    txt(x, '— ' + who(r), S / 2, top + h + 30, `600 30px ${SANS}`, '#fff', 'center');
+    nm(x, '— ' + who(r), S / 2, top + h + 30, 30, '#fff', 'center', 860);
     foot(x, r, '#ffffffb0');
   },
   phone(x, img, r) {
@@ -112,7 +117,7 @@ const D = {
     x.shadowColor = '#0003'; x.shadowBlur = 30; x.fillStyle = '#fff'; x.beginPath(); rr(x, 90, 380, 560, 380, 28); x.fill(); x.shadowBlur = 0;
     stars(x, r.rating, 130, 420, 36, '#e0a526', 'left');
     const h = para(x, q(r), { l: 130, t: 480, w: 480, maxH: 210, size: 34, font: SANS, color: '#3b3226' });
-    txt(x, who(r), 130, 500 + h, `600 26px ${SANS}`, '#8c7f6c');
+    nm(x, who(r), 130, 500 + h, 26, '#8c7f6c', 'left', 480);
     foot(x, r, '#8c7f6c', 'left', 90, S - 100);
   },
   polaroid(x, img, r) {
@@ -124,7 +129,7 @@ const D = {
     x.fillStyle = '#b89b6c'; x.fillRect(624, 285, 120, 3);
     const h = para(x, q(r), { l: 620, t: 330, w: 380, maxH: 380, size: 40, font: CORM, color: '#4a3f33', italic: true });
     stars(x, r.rating, 620, 360 + h, 36, '#b89b6c', 'left');
-    txt(x, who(r), 620, 420 + h, `600 26px ${SANS}`, '#4a3f33');
+    nm(x, who(r), 620, 420 + h, 26, '#4a3f33', 'left', 400);
     foot(x, r, '#9b8b74', 'left', 620, S - 110);
   },
   arch(x, img, r) {
@@ -135,7 +140,7 @@ const D = {
     txt(x, 'Kind', 80, 150, `400 80px ${SERIF}`, '#5b4631'); txt(x, 'feedback', 80, 240, `56px ${SCRIPT}`, '#a0784f');
     const h = para(x, q(r), { l: 80, t: 360, w: 450, maxH: 400, size: 40, font: CORM, color: '#4a3a2a', italic: true });
     stars(x, r.rating, 80, 390 + h, 36, '#a0784f', 'left');
-    txt(x, who(r), 80, 450 + h, `600 26px ${SANS}`, '#5b4631');
+    nm(x, who(r), 80, 450 + h, 26, '#5b4631', 'left', 460);
     foot(x, r, '#a08d74', 'left', 80, S - 100);
   },
   band(x, img, r) {
@@ -143,16 +148,16 @@ const D = {
     cover(x, img, 0, 0, S, 560);
     stars(x, r.rating, S / 2, 610, 40, '#c9a227');
     const h = para(x, q(r), { l: 130, t: 680, w: S - 260, maxH: 220, size: 40, font: CORM, color: '#3b3226', align: 'center', italic: true });
-    txt(x, who(r), S / 2, 700 + h, `600 26px ${SANS}`, '#7a6a55', 'center');
+    nm(x, who(r), S / 2, 700 + h, 26, '#7a6a55', 'center', 820);
     foot(x, r, '#a39580', 'center', S / 2, S - 60);
   },
   kind(x, img, r) {
     x.fillStyle = '#f6e6e4'; x.fillRect(0, 0, S, S);
     cover(x, img, 560, 0, 520, S);
-    txt(x, 'Kind Words', 80, 150, `110px ${SCRIPT}`, '#8c3f4a');
+    txt(x, 'Kind Words', 70, 150, `92px ${SCRIPT}`, '#8c3f4a');
     const h = para(x, q(r), { l: 80, t: 320, w: 420, maxH: 400, size: 40, font: CORM, color: '#4a2c2f', italic: true });
     stars(x, r.rating, 80, 350 + h, 36, '#b0646f', 'left');
-    txt(x, who(r), 80, 410 + h, `600 26px ${SANS}`, '#4a2c2f');
+    nm(x, who(r), 80, 410 + h, 26, '#4a2c2f', 'left', 440);
     foot(x, r, '#9b7a7c', 'left', 80, S - 100);
   },
   praise(x, img, r) {
@@ -161,7 +166,7 @@ const D = {
     txt(x, 'Praise.', 80, 120, `400 104px ${SERIF}`, '#f3f1ec');
     const h = para(x, q(r), { l: 80, t: 300, w: 460, maxH: 420, size: 38, font: SANS, color: '#cfcbc3' });
     stars(x, r.rating, 80, 340 + h, 36, '#f3f1ec', 'left');
-    txt(x, who(r), 80, 400 + h, `600 26px ${SANS}`, '#f3f1ec');
+    nm(x, who(r), 80, 400 + h, 26, '#f3f1ec', 'left', 480);
     foot(x, r, '#8d8a84', 'left', 80, S - 110);
   },
   frame(x, img, r) {
@@ -170,7 +175,7 @@ const D = {
     txt(x, 'With gratitude', S / 2, 270, `64px ${SCRIPT}`, '#6d5a3d', 'center');
     const h = para(x, q(r), { l: 270, t: 380, w: 540, maxH: 300, size: 38, font: CORM, color: '#3b3226', align: 'center', italic: true });
     stars(x, r.rating, S / 2, 410 + h, 34, '#b89b6c');
-    txt(x, who(r), S / 2, 465 + h, `600 24px ${SANS}`, '#6d5a3d', 'center');
+    nm(x, who(r), S / 2, 465 + h, 24, '#6d5a3d', 'center', 540);
     foot(x, r, '#9b8b74', 'center', S / 2, 820);
   },
   quote(x, img, r) {
@@ -179,7 +184,7 @@ const D = {
     txt(x, '“', 520, 20, `400 300px ${SERIF}`, '#c9a227');
     stars(x, r.rating, 520, 300, 40, '#c9a227', 'left');
     const h = para(x, q(r).replace(/^“|”$/g, ''), { l: 80, t: 600, w: S - 160, maxH: 300, size: 46, font: SERIF, color: '#1d1a22' });
-    txt(x, '— ' + who(r), 80, 620 + h, `600 28px ${SANS}`, '#6d6577');
+    nm(x, '— ' + who(r), 80, 620 + h, 28, '#6d6577', 'left', 900);
     foot(x, r, '#a7a0b0', 'right', S - 80, S - 80);
   },
   kente(x, img, r) {
@@ -190,7 +195,7 @@ const D = {
     txt(x, 'MEDAASE!', S / 2, 600, `64px ${BOLD}`, '#7a1f12', 'center');
     const h = para(x, q(r), { l: 120, t: 680, w: S - 240, maxH: 190, size: 36, font: SANS, color: '#3a1a0e', align: 'center' });
     stars(x, r.rating, S / 2, 700 + h, 32, '#e0a526');
-    txt(x, who(r), S / 2, 750 + h, `600 24px ${SANS}`, '#7a1f12', 'center');
+    nm(x, who(r), S / 2, 750 + h, 24, '#7a1f12', 'center', 840);
   },
 };
 
