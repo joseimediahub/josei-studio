@@ -1,15 +1,17 @@
-// Public side of jOsei Studio (no sign-in): the portfolio, online booking and client reviews.
+// Public side of jOsei Studio (no sign-in): the portfolio, online booking, client reviews, galleries,
+// contracts to e-sign (#sign/<id>), questionnaires (#q/<id>) and discount codes.
 // It only ever hands out what is meant to be public: business name/intro/contacts, shown albums,
 // shown reviews, and (for a review link) the client's first name and the service.
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { bookingMoney } from './logic.js';
+import { bookingMoney, couponCheck, findCoupon } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'content-type': 'application/json' } });
 const today = () => new Date(Date.now() + 0).toISOString().slice(0, 10); // Ghana is UTC
+const keepLines = (v: unknown, n: number) => String(v ?? '').replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').trim().slice(0, n);
 const clean = (v: unknown, n = 300) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const phoneKey = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
 const intl = (p: string) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); if (d.length === 9) d = '233' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
@@ -308,13 +310,22 @@ Deno.serve(async req => {
         if (!items.length) return reply(400, { error: 'Your basket is empty.' });
         const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
         if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
-        const total = items.reduce((t, i) => t + i.price * i.qty, 0);
+        const subtotal = items.reduce((t, i) => t + i.price * i.qty, 0);
+        let discount = 0, coupon = '', cpRow: Row | undefined;
+        if (clean(b.coupon, 40)) {
+          cpRow = (await rows('coupon')).find(x => findCoupon([x.data], clean(b.coupon, 40)));
+          const r = couponCheck(cpRow?.data, { amount: subtotal, where: 'prints', today: today() });
+          if (!r.ok) return reply(400, { error: r.msg });
+          discount = r.off; coupon = String(cpRow!.data.ccode).toUpperCase();
+        }
+        const total = Math.round((subtotal - discount) * 100) / 100;
         const code = nextCode(await rows('order'), 'OR-');
         await insert('order', {
           code, date: today(), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid,
           name, phone, email, delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
-          items, total, paid: 0, status: 'New',
+          items, subtotal, discount: discount || '', coupon, total, paid: 0, status: 'New',
         });
+        if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
         return reply(200, { ok: true, code, total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
@@ -331,6 +342,68 @@ Deno.serve(async req => {
       const tags = (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => clean(t, 40)).filter(Boolean).slice(0, 10).join(', '); if (tags) data.tags = tags;
       if (prev) await db.from('studio_rows').update({ data: { ...prev.data, ...data, code: prev.data.code } }).eq('id', prev.id);
       else await insert('review', { ...data, code: nextCode(await rows('review'), 'RV-') });
+      return reply(200, { ok: true });
+    }
+
+    /* ----- discount code check (booking page and gallery basket) ----- */
+    if (b.a === 'coupon') {
+      const where = b.where === 'prints' ? 'prints' : 'booking';
+      const r = couponCheck(findCoupon((await rows('coupon')).map(x => x.data), clean(b.code, 40)), { amount: Math.max(0, +b.amount || 0), where, today: today() });
+      return reply(200, { ok: r.ok, off: r.off, msg: r.msg });
+    }
+
+    /* ----- contract to sign: #sign/<id> ----- */
+    if (b.a === 'contract' || b.a === 'sign') {
+      const GONE = 'This contract link is not valid. Please ask us for a new one.';
+      const id = clean(b.c, 40);
+      if (!UUID.test(id)) return reply(404, { error: GONE });
+      const { data: ct } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'contract').eq('deleted', false).maybeSingle();
+      if (!ct || ct.data.status === 'Draft') return reply(404, { error: GONE });
+      const k = ct.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      if (k.status === 'Void') return reply(410, { error: 'This contract was cancelled. Please WhatsApp us if you have questions.' });
+      const view = () => ({
+        code: k.code, title: clean(k.title, 160), body: String(k.body || '').slice(0, 30000), client: clean(k.cname, 120), status: k.status,
+        studio: { name: biz.name || 'jOsei Media Hub', signName: biz.signName || '', signTitle: biz.signTitle || '', whatsapp: biz.whatsapp || '' },
+        signed: k.signed ? { name: k.signed.name, at: k.signed.at, sig: k.signed.sig } : null,
+      });
+      if (b.a === 'contract') {
+        if (k.status === 'Sent') await db.from('studio_rows').update({ data: { ...k, status: 'Viewed', viewed: new Date().toISOString() } }).eq('id', id);
+        return reply(200, view());
+      }
+      if (k.signed) return reply(409, { error: 'This contract is already signed. Thank you!' });
+      const name = clean(b.name, 100), sig = String(b.sig || '');
+      if (name.length < 3) return reply(400, { error: 'Please type your full name.' });
+      if (!b.agree) return reply(400, { error: 'Please tick that you agree to the terms.' });
+      if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) || sig.length < 1500 || sig.length > 300000) return reply(400, { error: 'Please draw your signature in the box.' });
+      // A fingerprint of the exact words signed, so any later change to the text can be spotted.
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(k.body || ''))))].map(x => x.toString(16).padStart(2, '0')).join('');
+      const signed = { name, sig, at: new Date().toISOString(), hash, ua: clean(req.headers.get('user-agent'), 200), ip: clean((req.headers.get('x-forwarded-for') || '').split(',')[0], 60) };
+      const { error } = await db.from('studio_rows').update({ data: { ...k, status: 'Signed', signed } }).eq('id', id);
+      if (error) throw error;
+      k.signed = signed; k.status = 'Signed';
+      return reply(200, { ok: true, ...view() });
+    }
+
+    /* ----- questionnaire: #q/<id> ----- */
+    if (b.a === 'quest' || b.a === 'qsave') {
+      const GONE = 'This questionnaire link is not valid. Please ask us for a new one.';
+      const id = clean(b.q, 40);
+      if (!UUID.test(id)) return reply(404, { error: GONE });
+      const { data: qr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'quest').eq('deleted', false).maybeSingle();
+      if (!qr) return reply(404, { error: GONE });
+      const q = qr.data as Record<string, any>, s = await settings();
+      const fields = (Array.isArray(q.fields) ? q.fields : []).slice(0, 80).map((f: any) => ({ q: clean(f.q, 300), type: clean(f.type, 10) || 'text', opts: clean(f.opts, 1000), req: !!f.req }));
+      if (b.a === 'quest') return reply(200, { code: q.code, title: clean(q.title, 160), intro: clean(q.intro, 1000), first: clean(q.first, 60), fields, answers: q.answers || {}, done: q.status === 'Answered', studio: { name: s.business?.name || 'jOsei Media Hub', whatsapp: s.business?.whatsapp || '' } });
+      const inA = b.answers && typeof b.answers === 'object' ? b.answers : {};
+      const answers: Record<string, string> = {};
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i], raw = inA[i];
+        const v = Array.isArray(raw) ? raw.map((x: unknown) => clean(x, 120)).filter(Boolean).join(', ') : f.type === 'long' ? keepLines(raw, 3000) : clean(raw, 500);
+        if (f.req && !v) return reply(400, { error: `Please answer: ${f.q}` });
+        if (v) answers[i] = v;
+      }
+      const { error } = await db.from('studio_rows').update({ data: { ...q, answers, status: 'Answered', answered: new Date().toISOString() } }).eq('id', id);
+      if (error) throw error;
       return reply(200, { ok: true });
     }
 
@@ -361,13 +434,24 @@ Deno.serve(async req => {
       const adds = (Array.isArray(b.add) ? b.add : []).map((i: number) => cat.add?.[+i]).filter(Boolean);
       const extras = adds.reduce((t: number, a: any) => t + (+a[1] || 0), 0);
       const answers = (Array.isArray(b.answers) ? b.answers : []).map((x: any) => `${clean(x?.[0], 120)}: ${clean(x?.[1], 300)}`).filter((x: string) => !/:\s*$/.test(x));
-      const notes = [b.slot ? 'Time: ' + clean(b.slot, 60) : '', adds.length ? 'Add-ons: ' + adds.map((a: any) => a[0]).join(', ') : '', ...answers, clean(b.notes, 1000)].filter(Boolean).join('\n');
+      // A discount code, checked again here against the real price.
+      let discount = 0, coupon = '', cpRow: Row | undefined;
+      if (clean(b.coupon, 40)) {
+        const cps = await rows('coupon');
+        cpRow = cps.find(x => findCoupon([x.data], clean(b.coupon, 40)));
+        const r = couponCheck(cpRow?.data, { amount: (+pk[1] || 0) + extras, where: 'booking', today: today() });
+        if (!r.ok) return reply(400, { error: r.msg });
+        discount = r.off; coupon = String(cpRow!.data.ccode).toUpperCase();
+      }
+      const notes = [b.slot ? 'Time: ' + clean(b.slot, 60) : '', coupon ? `Discount code ${coupon} (−GH₵ ${discount})` : '', adds.length ? 'Add-ons: ' + adds.map((a: any) => a[0]).join(', ') : '', ...answers, clean(b.notes, 1000)].filter(Boolean).join('\n');
       const code = nextCode(bookings, 'BK-');
       const bid = await insert('booking', {
         code, edate: today(), client: clientId, service: cat.service, etype: cat.etype, package: pk[0], qty: 1, sdate: date, stime: SLOT_START[b.slot] || '',
         loc: clean(b.loc, 200), express: ['48h', '24h'].includes(b.express) ? b.express : '', source: 'Online booking', pprice: pk[1], extras: extras || '', depp: cat.dep,
+        discount: discount || '', coupon,
         status: 'New Enquiry', notes, by: 'Online form',
       });
+      if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
       const fus = await rows('followup');
       await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: clientId, related: code, reason: 'Quote follow-up', due: today(), status: 'Open', outcome: 'New online booking request. Reply on WhatsApp.' });
       return reply(200, { ok: true, code, id: bid, whatsapp: s.business?.whatsapp || '' });

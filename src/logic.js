@@ -192,3 +192,56 @@ export function monthByMonth(year, { payments = [], expenses = [], bookings = []
   }
   return out;
 }
+
+/* ---------- payment schedules (deposit + instalments) ---------- */
+/**
+ * A deposit now and `count` equal instalments every `gap` days after `first`.
+ * Amounts are rounded to whole cedis; the last instalment takes the rounding.
+ */
+export function makeSchedule({ total, depp = 0, count = 1, first, gap = 30, today = todayISO() }) {
+  const T = money(total), dep = Math.round(T * pct(depp)), rows = [];
+  if (dep > 0) rows.push({ label: 'Deposit', due: today, amount: dep });
+  const rest = money(T - dep), n = Math.max(0, Math.round(num(count)));
+  if (n > 0 && rest > 0) {
+    const each = Math.floor(rest / n);
+    for (let i = 0; i < n; i++) rows.push({ label: n === 1 ? 'Balance' : `Instalment ${i + 1}`, due: addDays(okDate(first) ? first : today, i * Math.round(num(gap) || 30)), amount: i === n - 1 ? money(rest - each * (n - 1)) : each });
+  }
+  return rows;
+}
+
+/**
+ * Where each instalment stands. Money received is counted against the instalments in date order.
+ * state: paid | part | overdue | today | soon | upcoming
+ */
+export function scheduleState(sched, paid, today, soon = 3) {
+  let left = money(paid);
+  return (Array.isArray(sched) ? sched : []).filter(r => num(r.amount) > 0).slice().sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))).map(r => {
+    const amount = money(r.amount), got = Math.min(amount, Math.max(0, left));
+    left = money(left - got);
+    const owe = money(amount - got);
+    const d = okDate(r.due) ? daysBetween(today, r.due) : null;
+    const state = owe <= 0 ? 'paid' : d === null ? 'upcoming' : d < 0 ? 'overdue' : d === 0 ? 'today' : d <= soon ? 'soon' : got > 0 ? 'part' : 'upcoming';
+    return { label: r.label || 'Instalment', due: r.due || '', amount, paid: got, owe, days: d, state };
+  });
+}
+
+/* ---------- coupons / discount codes ---------- */
+export const couponKey = s => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+export const findCoupon = (list, code) => { const k = couponKey(code); return k ? (list || []).find(c => couponKey(c.ccode) === k) || null : null; };
+/**
+ * Can this code be used here, and how much does it take off?
+ * cp: { ccode, type: 'pct'|'amt', value (whole percent or cedis), where: 'all'|'booking'|'prints', min, expires, max, uses, active }
+ */
+export function couponCheck(cp, { amount, where, today = todayISO() }) {
+  if (!cp) return { ok: false, off: 0, msg: 'That code is not valid.' };
+  if (cp.active === 'No') return { ok: false, off: 0, msg: 'That code is no longer active.' };
+  if (okDate(cp.expires) && cp.expires < today) return { ok: false, off: 0, msg: 'That code has expired.' };
+  if (cp.where && cp.where !== 'all' && cp.where !== where) return { ok: false, off: 0, msg: where === 'prints' ? 'That code is for bookings, not prints.' : 'That code is for prints, not bookings.' };
+  if (num(cp.max) > 0 && num(cp.uses) >= num(cp.max)) return { ok: false, off: 0, msg: 'That code has been used up.' };
+  const a = money(amount);
+  if (num(cp.min) > 0 && a < num(cp.min)) return { ok: false, off: 0, msg: `That code needs a total of at least GH₵ ${num(cp.min)}.` };
+  const v = num(cp.value);
+  const off = money(Math.min(a, cp.type === 'amt' ? v : a * Math.min(100, v) / 100));
+  if (!(off > 0)) return { ok: false, off: 0, msg: 'That code does not take anything off this total.' };
+  return { ok: true, off, msg: cp.type === 'amt' ? `GH₵ ${v} off` : `${v}% off` };
+}

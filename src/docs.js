@@ -30,7 +30,8 @@ export function docData(M, type, bookingId, paymentId) {
   const pays = (M.payByBooking.get(b.id) || []).slice().sort((x, y) => String(x.date).localeCompare(String(y.date)));
   const p = paymentId ? M.get(paymentId) : null;
   const incl = lines(rate && rate.incl);
-  return { type, b, c, m, biz, S, items, pays, p, incl, no: docNo(type, b, p) };
+  const sched = M.schedule ? M.schedule(b) : [];
+  return { type, b, c, m, biz, S, items, pays, p, incl, sched, no: docNo(type, b, p) };
 }
 
 export function docHTML(d) {
@@ -62,7 +63,9 @@ export function docHTML(d) {
     if (type === 'invoice' && pays.length) {
       body += `<div class="lab">Payments received</div><table><thead><tr><th>Date</th><th>Method</th><th class="n">Amount (GH₵)</th></tr></thead><tbody>
         ${pays.map(x => `<tr><td>${esc(longDate(x.date))}</td><td>${esc(x.method || '')}${x.ref ? ' · ' + esc(x.ref) : ''}</td><td class="n">${amt(x.amount)}</td></tr>`).join('')}
-        <tr><td colspan="2"><b>Balance due</b></td><td class="n"><b>GH₵ ${amt(Math.max(0, m.balance))}</b></td></tr></tbody></table>`;
+        <tr><td colspan="2"><b>Balance due</b></td><td class="n"><b>GH₵ ${amt(Math.max(0, m.balance))}</b></td></tr></tbody></table>${scheduleHTML(d.sched)}`;
+    } else if (d.sched && d.sched.length) {
+      body += scheduleHTML(d.sched);
     } else {
       body += `<div class="lab">Payment terms</div><table><thead><tr><th>Stage</th><th class="n">%</th><th class="n">Amount (GH₵)</th></tr></thead><tbody>
         ${dep >= 100 || dep <= 0 ? `<tr><td><b>Full payment${b.sdate ? ' before the shoot' : ''}</b></td><td class="n"><b>100%</b></td><td class="n"><b>GH₵ ${amt(m.total)}</b></td></tr>`
@@ -97,7 +100,8 @@ export function docText(d, sign) {
   else {
     t += `\nTotal: GH₵ ${amt(m.total)}`;
     if (type === 'invoice' && m.paid) t += `\nPaid: GH₵ ${amt(m.paid)}\nBalance due: GH₵ ${amt(Math.max(0, m.balance))}`;
-    else if (m.depp > 0 && m.depp < 1) t += `\nDeposit to confirm (${Math.round(m.depp * 100)}%): GH₵ ${amt(m.depReq)}`;
+    else if (m.depp > 0 && m.depp < 1 && !(d.sched && d.sched.length)) t += `\nDeposit to confirm (${Math.round(m.depp * 100)}%): GH₵ ${amt(m.depReq)}`;
+    if (d.sched && d.sched.length) t += '\n\n*Payment schedule*\n' + d.sched.map(r => `${r.label}: GH₵ ${amt(r.amount)} by ${longDate(r.due)}${r.state === 'paid' ? ' (paid)' : r.paid ? ` (GH₵ ${amt(r.owe)} left)` : ''}`).join('\n');
     t += '\n';
     if (biz.momo) t += `\nMoMo: ${biz.momo}${biz.momoName ? ' (' + biz.momoName + ')' : ''}`;
     if (biz.acctNo) t += `\nBank: ${biz.bank || ''} ${biz.acctNo}${biz.acctName ? ' (' + biz.acctName + ')' : ''}`;
@@ -116,3 +120,28 @@ export function printDoc(html, title) {
   if (img && !img.complete) { img.onload = go; img.onerror = go; } else go();
 }
 export const fmtMoney = fmt;
+
+/** A contract on the letterhead, with the client's signature once signed (the stored signed copy). */
+export function contractHTML(k, biz = {}) {
+  const paras = String(k.body || '').split(/\n{2,}/).map(p => `<p class="cp">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const s = k.signed;
+  const at = s ? new Date(s.at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return `<div class="doc">
+    <img class="lh" src="./letterhead.png" alt="jOsei Media"><div class="rule"></div>
+    <div class="hd"><div><div class="ttl">AGREEMENT</div><div class="subj">${esc(k.title || '')}</div></div>
+      <div class="meta"><div><b>Contract No:</b> ${esc(k.code || '')}</div>${k.cname ? `<div><b>Client:</b> ${esc(k.cname)}</div>` : ''}<div><b>Status:</b> ${esc(k.status || '')}</div></div></div>
+    ${paras}
+    <div class="csig"><div><small>For ${esc(biz.name || 'jOsei Media Hub')}</small><b>${esc(biz.signName || 'George K. N. Osei')}</b><small>${esc(biz.signTitle || 'Creative Director / Authorized Signature')}</small></div>
+      <div><small>Client</small>${s ? `<img src="${esc(s.sig)}" alt="Signature"><b>${esc(s.name)}</b><small>Signed electronically ${esc(at)}</small>` : '<span class="cline"></span><small>Not signed yet</small>'}</div></div>
+    ${s && s.hash ? `<p class="cfp">Signed online. Fingerprint of the signed text: ${esc(s.hash.slice(0, 16))}…</p>` : ''}
+    <div class="foot"><b>${esc(biz.services || 'Photography | Videography | Live Streaming | Drone Coverage | Media Production')}</b>${esc([biz.address, biz.email, biz.phones].filter(Boolean).join('  |  '))}</div>
+  </div>`;
+}
+
+/** The invoice's payment schedule: each instalment, when it is due, and where it stands. */
+export function scheduleHTML(rows) {
+  if (!rows || !rows.length) return '';
+  const lab = { paid: 'Paid', part: 'Part paid', overdue: 'Overdue', today: 'Due today', soon: 'Due soon', upcoming: 'Upcoming' };
+  return `<div class="lab">Payment schedule</div><table><thead><tr><th>Instalment</th><th>Due</th><th class="n">Amount (GH₵)</th><th class="n">Still to pay</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><b>${esc(r.label)}</b><small>${lab[r.state] || ''}</small></td><td>${esc(longDate(r.due))}</td><td class="n">${amt(r.amount)}</td><td class="n">${r.owe > 0 ? amt(r.owe) : '—'}</td></tr>`).join('')}</tbody></table>`;
+}

@@ -499,3 +499,17 @@ label.cgb{display:block;text-align:center;cursor:pointer;margin-top:10px}label.c
 .rvtg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
 .rvtg figure{margin:0}.rvtg canvas{width:100%;height:auto;display:block;border-radius:10px;box-shadow:0 2px 10px #0002}
 .rvtg figcaption{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:600}.rvtg figcaption span{flex:1}
+
+/* ---------- contracts, signatures, questionnaires, schedules ---------- */
+.ctbody p{margin:0 0 10px;line-height:1.6}
+.sigpad{width:100%;height:170px;border:1.5px dashed var(--line);border-radius:12px;background:#fff;touch-action:none;cursor:crosshair}
+.sigdone{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.sigdone img{max-width:280px;width:100%;height:auto;background:#fff;border-radius:8px}
+.sigrow{display:flex;gap:16px;margin-top:16px}.sigrow div{display:flex;flex-direction:column}
+.qmulti{display:flex;flex-wrap:wrap;gap:8px 16px}.qmulti label{display:flex;align-items:center;gap:6px;font-weight:500}.qmulti input{width:auto}
+.doc .cp{margin:0 0 8px;font-size:12.5px;line-height:1.55}
+.doc .csig{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px}.doc .csig div{display:flex;flex-direction:column;gap:2px}
+.doc .csig img{max-width:200px;height:auto}.doc .csig .cline{display:block;border-bottom:1px solid #999;height:48px}
+.doc .cfp{font-size:10px;color:#888;margin-top:10px}
+.qa dt{font-weight:600;margin-top:8px}.qa dd{margin:2px 0 0;white-space:pre-wrap}
+.sched{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:8px;align-items:end}.sched .x2{padding:8px 10px}

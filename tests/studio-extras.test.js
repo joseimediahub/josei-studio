@@ -1,0 +1,63 @@
+import { describe, it, expect } from 'vitest';
+import { makeSchedule, scheduleState, couponCheck, findCoupon, couponKey } from '../src/logic.js';
+import { fillContract } from '../src/model.js';
+
+const T = '2026-12-08';
+
+describe('payment schedules', () => {
+  it('splits a total into a deposit and equal instalments, the last one taking the rounding', () => {
+    const s = makeSchedule({ total: 1000, depp: 0.3, count: 3, first: '2027-01-01', gap: 30, today: T });
+    expect(s).toEqual([
+      { label: 'Deposit', due: T, amount: 300 },
+      { label: 'Instalment 1', due: '2027-01-01', amount: 233 },
+      { label: 'Instalment 2', due: '2027-01-31', amount: 233 },
+      { label: 'Instalment 3', due: '2027-03-02', amount: 234 },
+    ]);
+    expect(s.reduce((t, r) => t + r.amount, 0)).toBe(1000);
+  });
+  it('one instalment is called the balance; no deposit when 0%', () => {
+    expect(makeSchedule({ total: 500, depp: 0, count: 1, first: '2026-12-20', today: T })).toEqual([{ label: 'Balance', due: '2026-12-20', amount: 500 }]);
+  });
+  it('counts money received against instalments in date order', () => {
+    const sched = [{ label: 'Balance', due: '2026-12-10', amount: 500 }, { label: 'Deposit', due: '2026-12-01', amount: 300 }, { label: 'Final', due: '2027-01-30', amount: 200 }];
+    const r = scheduleState(sched, 400, T, 3);
+    expect(r.map(x => [x.label, x.paid, x.owe, x.state])).toEqual([['Deposit', 300, 0, 'paid'], ['Balance', 100, 400, 'soon'], ['Final', 0, 200, 'upcoming']]);
+    expect(scheduleState(sched, 0, T)[0].state).toBe('overdue');
+    expect(scheduleState([{ label: 'X', due: T, amount: 10 }], 0, T)[0].state).toBe('today');
+  });
+});
+
+describe('coupons', () => {
+  const list = [{ ccode: 'xmas10', type: 'pct', value: 10, where: 'all', active: 'Yes' }, { ccode: 'PRINT50', type: 'amt', value: 50, where: 'prints', min: 100, max: 2, uses: 1, expires: '2026-12-31' }];
+  it('finds codes whatever the case or spaces', () => {
+    expect(couponKey(' xmas 10 ')).toBe('XMAS10');
+    expect(findCoupon(list, 'Xmas10')).toBe(list[0]);
+    expect(findCoupon(list, '')).toBe(null);
+  });
+  it('works out the discount', () => {
+    expect(couponCheck(list[0], { amount: 850, where: 'booking', today: T })).toMatchObject({ ok: true, off: 85 });
+    expect(couponCheck(list[1], { amount: 120, where: 'prints', today: T })).toMatchObject({ ok: true, off: 50 });
+    expect(couponCheck(list[1], { amount: 30, where: 'prints', today: T }).ok).toBe(false); // under the minimum
+  });
+  it('refuses codes that are off, expired, used up or for the other place', () => {
+    expect(couponCheck(list[1], { amount: 500, where: 'booking', today: T }).msg).toMatch(/prints/);
+    expect(couponCheck(list[1], { amount: 500, where: 'prints', today: '2027-01-02' }).msg).toMatch(/expired/);
+    expect(couponCheck({ ...list[1], uses: 2 }, { amount: 500, where: 'prints', today: T }).msg).toMatch(/used up/);
+    expect(couponCheck({ ...list[0], active: 'No' }, { amount: 500, where: 'prints', today: T }).ok).toBe(false);
+    expect(couponCheck(null, { amount: 500, where: 'prints', today: T }).ok).toBe(false);
+  });
+  it('never takes off more than the total', () => {
+    expect(couponCheck({ ccode: 'BIG', type: 'amt', value: 900 }, { amount: 300, where: 'booking', today: T }).off).toBe(300);
+  });
+});
+
+describe('contracts', () => {
+  it('fills the placeholders from the booking', () => {
+    const t = fillContract('Between {business} and {client} for {service} on {date}. Total {total}, deposit {deposit}. {unknown}', {
+      business: 'jOsei Media Hub', client: 'Ama Mensah', service: 'Wedding', date: '20 December 2026', total: 'GH₵ 5,000', deposit: 'GH₵ 3,500' });
+    expect(t).toBe('Between jOsei Media Hub and Ama Mensah for Wedding on 20 December 2026. Total GH₵ 5,000, deposit GH₵ 3,500. {unknown}');
+  });
+  it('keeps line breaks and paragraphs', () => {
+    expect(fillContract('A {client}\n\nB', { client: 'X' })).toBe('A X\n\nB');
+  });
+});
