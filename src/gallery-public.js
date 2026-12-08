@@ -66,7 +66,7 @@ export async function galleryPage(el, slug) {
   el.className = `cg t-${d.theme || 'light'} f-${font} c-${d.cstyle || 'center'} g-${d.grid || 'justified'}`;
   const wa = d.biz.whatsapp ? `https://wa.me/${String(d.biz.whatsapp).replace(/\D/g, '')}` : '';
   const dateText = d.date ? new Date(d.date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  const hero = (inner, cover) => `<header class="cgh"${cover ? ` style="--cov:url('${LH(cover, 2400)}')"` : ''}><div class="cgph"></div><div class="cghi">${inner}</div><p class="cgst">${esc(d.biz.name)}</p></header>`;
+  const hero = (inner, cover) => `<header class="cgh"${cover ? ` style="--cov:url('${LH(cover, 2400)}');--fp:${{ top: 'center 20%', bottom: 'center 80%', left: '25% center', right: '75% center' }[d.focus] || 'center'}"` : ''}><div class="cgph"></div><div class="cghi">${inner}</div><p class="cgst">${esc(d.biz.name)}</p></header>`;
   const titleBlock = btn => `<h1>${esc(d.title)}</h1>${dateText ? `<p class="cgsub">${dateText}</p>` : ''}${btn || ''}`;
 
   /* ---------- gates: password, balance, registration ---------- */

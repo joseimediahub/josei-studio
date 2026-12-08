@@ -52,6 +52,8 @@ export function publicPage(root) {
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
     if (p === 'q') return questPage(el, id);
+    if (p === 'quote') return quotePage(el, id);
+    if (p === 'v') return filmPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
     return booking(el);
   };
@@ -344,6 +346,116 @@ const paras = t => String(t || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace
 const whenSigned = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /* ---------- contract: read and e-sign ---------- */
+const longDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+const waLink = (n, text) => n ? `https://wa.me/${String(n).replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
+
+/* ---------- #quote/<booking id>: the client reads the quotation and accepts it (Lenslyst-style) ---------- */
+async function quotePage(el, id) {
+  let d;
+  try { d = await api({ a: 'quote', b: id }); } catch (e) { return fail(el, e); }
+  document.title = `Quotation ${d.no} · ${d.studio.name}`;
+  const draw = () => {
+    const ask = waLink(d.studio.whatsapp, `Hello ${d.studio.name}, about quotation ${d.no}: I'd like to change `);
+    el.innerHTML = `${head}<div class="card qt">
+      <p class="qtk">Quotation <b>${esc(d.no)}</b>${d.date ? ` · ${esc(longDay(d.date))}` : ''}</p>
+      <h1 class="ptitle" style="font-size:24px;text-align:left">${d.first ? `Hello ${esc(d.first)},` : 'Your quotation'}</h1>
+      <p class="sub">${esc(d.title || '')}${d.when ? ` · ${esc(d.when)}` : ''}</p>
+      <table class="qtt"><tbody>${d.items.map(x => `<tr><td><b>${esc(x.t)}</b>${x.d ? `<small>${esc(x.d)}</small>` : ''}</td><td class="n">${x.a < 0 ? '−' : ''}${fmt(Math.abs(x.a))}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td><td class="n">${fmt(d.total)}</td></tr>${d.dep ? `<tr class="qtdep"><td>Deposit to book the date</td><td class="n">${fmt(d.dep)}</td></tr>` : ''}</tfoot></table>
+      ${d.incl.length ? `<h2 class="qth">What's included</h2><ul class="qti">${d.incl.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${d.sched.length ? `<h2 class="qth">Payment plan</h2><ul class="qti">${d.sched.map(x => `<li>${esc(x.label)}: <b>${fmt(x.amount)}</b>${x.due ? ` by ${esc(longDay(x.due))}` : ''}</li>`).join('')}</ul>` : ''}
+      ${d.terms ? `<p class="hint" style="margin-top:12px">${esc(d.terms).replace(/\n/g, '<br>')}</p>` : ''}
+      ${d.accepted ? `<div class="qtok">✓ Accepted by <b>${esc(d.accepted.name)}</b> on ${esc(whenSigned(d.accepted.at))}.</div>
+          ${d.dep && d.studio.momo ? `<p class="qtpay">To book your date, send the deposit of <b>${fmt(d.dep)}</b> by MoMo to <b>${esc(d.studio.momo)}</b>${d.studio.momoName ? ` (${esc(d.studio.momoName)})` : ''} and use <b>${esc(d.no)}</b> as the reference.</p>` : ''}
+          ${d.studio.whatsapp ? `<a class="btn wa" href="${waLink(d.studio.whatsapp, `Hello ${d.studio.name}, I accepted quotation ${d.no}.`)}" target="_blank" rel="noopener">Tell us on WhatsApp</a>` : ''}`
+        : d.expired ? `<div class="qtok qtold">This quote ended on ${esc(longDay(d.valid))}. Please ask us for an updated one.</div>${ask ? `<a class="btn wa" href="${ask}" target="_blank" rel="noopener">Ask on WhatsApp</a>` : ''}`
+        : `<form class="qtf" id="qf">${d.valid ? `<p class="hint">This quote is open until ${esc(longDay(d.valid))}.</p>` : ''}
+          <label class="fld"><span>Type your full name to accept</span><input name="name" autocomplete="name" required></label>
+          <div class="row"><button class="btn pri" id="go">Accept quote</button>${ask ? `<a class="btn" href="${ask}" target="_blank" rel="noopener">Ask for changes</a>` : ''}</div><p class="hint" id="err" style="color:var(--red)"></p></form>`}
+      </div>`;
+    const f = document.getElementById('qf');
+    if (f) f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = document.getElementById('go'), err = document.getElementById('err');
+      if (f.elements.name.value.trim().length < 3) return (err.textContent = 'Please type your full name.');
+      btn.disabled = true; btn.textContent = 'Accepting…';
+      try { d = await api({ a: 'qaccept', b: id, name: f.elements.name.value.trim() }); draw(); }
+      catch (er) { btn.disabled = false; btn.textContent = 'Accept quote'; err.textContent = er.message; }
+    };
+  };
+  draw();
+}
+
+/* ---------- #v/<id>: film review with notes at exact times, versions and approval ---------- */
+const mmss = t => t === null || t === undefined ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const parseT = v => { const m = String(v || '').trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$|^(\d+)$/); if (!m) return null; return m[4] ? +m[4] : (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]); };
+function player(link) {
+  const yt = link.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
+  if (yt) return { kind: 'yt', html: `<iframe id="vp" src="https://www.youtube.com/embed/${yt[1]}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen title="Film"></iframe>` };
+  const dr = link.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/);
+  if (dr) return { kind: 'drive', id: dr[1], html: `<iframe id="vp" src="https://drive.google.com/file/d/${dr[1]}/preview" allow="autoplay; fullscreen" allowfullscreen title="Film"></iframe>` };
+  return { kind: 'file', html: `<video id="vp" src="${esc(link)}" controls playsinline preload="metadata"></video>` };
+}
+async function filmPage(el, id) {
+  let d;
+  try { d = await api({ a: 'vr', r: id }); } catch (e) { return fail(el, e); }
+  document.title = `${d.title} · ${d.studio.name}`;
+  let cut = Math.max(0, d.cuts.length - 1), ytTime = null;
+  const myName = () => localStorage.getItem('jsg-name') || '';
+  // YouTube tells the page the current time once we ask it to (no extra script needed).
+  window.onmessage = e => {
+    if (!/youtube\.com$/.test(new URL(e.origin).hostname)) return;
+    try { const m = JSON.parse(e.data); if (m.info && typeof m.info.currentTime === 'number') ytTime = m.info.currentTime; } catch { /* not ours */ }
+  };
+  const draw = () => {
+    if (!d.cuts.length) { el.innerHTML = `${head}<div class="card"><h1 class="ptitle">${esc(d.title)}</h1><p class="sub" style="text-align:center">The film is not ready yet. We'll send you a message when it is.</p></div>`; return; }
+    const c = d.cuts[cut], p = player(c.link), latest = cut === d.cuts.length - 1;
+    const notes = d.notes.filter(n => n.cut === cut).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9) || a.at.localeCompare(b.at));
+    const canNow = p.kind !== 'drive';
+    el.innerHTML = `${head}<div class="card vr">
+      <p class="qtk">${esc(d.studio.name)} · Film review${d.code ? ' · ' + esc(d.code) : ''}</p>
+      <h1 class="ptitle" style="font-size:24px;text-align:left">${esc(d.title)}</h1>
+      ${d.cuts.length > 1 ? `<div class="vrtabs" role="tablist">${d.cuts.map((x, i) => `<button role="tab" aria-selected="${i === cut}" data-cut="${i}">${esc(x.name)}${i === d.cuts.length - 1 ? ' <em>newest</em>' : ''}</button>`).join('')}</div>` : ''}
+      <div class="vrp">${p.html}</div>
+      ${d.ok ? `<div class="qtok">✓ Approved by <b>${esc(d.ok.name)}</b> on ${esc(whenSigned(d.ok.at))}${d.cuts[d.ok.cut] ? ` (${esc(d.cuts[d.ok.cut].name)})` : ''}.</div>` : ''}
+      ${d.dl && latest && p.kind === 'drive' ? `<a class="btn" href="https://drive.google.com/uc?export=download&id=${esc(p.id)}" target="_blank" rel="noopener">Download this film</a>` : d.dl && latest && p.kind === 'file' ? `<a class="btn" href="${esc(c.link)}" download>Download this film</a>` : ''}
+      <h2 class="qth">Notes on ${esc(c.name)} <small>${notes.length || ''}</small></h2>
+      ${notes.length ? `<ul class="vrn">${notes.map(n => `<li class="${n.done ? 'done' : ''}">${n.t !== null ? `<button class="vrt" data-t="${n.t}"${canNow ? '' : ' disabled'}>${mmss(n.t)}</button>` : '<span class="vrt">General</span>'}<div><p>${esc(n.text)}</p><small>${esc(n.name)}${n.done ? ' · fixed ✓' : ''}</small></div></li>`).join('')}</ul>` : '<p class="hint">No notes yet. Pause where you want a change and write it below.</p>'}
+      <form class="qtf" id="nf">
+        <div class="vrrow"><label class="fld" style="width:120px"><span>At (min:sec)</span><input name="t" inputmode="numeric" placeholder="1:25"></label>${canNow ? '<button type="button" class="btn sm" id="now">Use the time now</button>' : '<p class="hint" style="align-self:end">Pause the film and type the time you see.</p>'}</div>
+        <label class="fld"><span>Your note</span><textarea name="text" rows="3" placeholder="e.g. Please use the other photo of the headmistress here" required></textarea></label>
+        <label class="fld"><span>Your name</span><input name="name" autocomplete="name" value="${esc(myName())}" required></label>
+        <div class="row"><button class="btn pri" id="add">Add note</button>${latest && !d.ok ? '<button type="button" class="btn ok" id="appr">Approve this cut</button>' : ''}</div><p class="hint" id="err" style="color:var(--red)"></p></form>
+      </div>`;
+    el.querySelectorAll('[data-cut]').forEach(b => b.onclick = () => { cut = +b.dataset.cut; ytTime = null; draw(); });
+    const vp = document.getElementById('vp');
+    if (p.kind === 'yt') vp.onload = () => vp.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+    const seek = t => { if (p.kind === 'yt') vp.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [t, true] }), '*'); else if (p.kind === 'file') { vp.currentTime = t; vp.play(); } vp.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    el.querySelectorAll('button.vrt[data-t]').forEach(b => b.onclick = () => seek(+b.dataset.t));
+    const f = document.getElementById('nf'), err = document.getElementById('err');
+    const now = document.getElementById('now');
+    if (now) now.onclick = () => { const t = p.kind === 'file' ? vp.currentTime : ytTime; if (t === null || t === undefined) { err.textContent = 'Play the film first, then tap again.'; return; } f.elements.t.value = mmss(t); if (p.kind === 'file') vp.pause(); else vp.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*'); f.elements.text.focus(); };
+    const send = async (a, btn) => {
+      err.textContent = '';
+      const name = f.elements.name.value.trim();
+      if (name.length < 2) return (err.textContent = 'Please type your name.');
+      const body = { a, r: id, cut, name };
+      if (a === 'vnote') {
+        if (f.elements.text.value.trim().length < 2) return (err.textContent = 'Please write your note.');
+        const raw = f.elements.t.value.trim(), t = raw ? parseT(raw) : null;
+        if (raw && t === null) return (err.textContent = 'Write the time like 1:25 (minutes:seconds).');
+        Object.assign(body, { text: f.elements.text.value.trim(), t });
+      } else if (!confirm(`Approve ${c.name}? This tells us the film is final.`)) return;
+      localStorage.setItem('jsg-name', name);
+      btn.disabled = true;
+      try { d = await api(body); draw(); } catch (er) { btn.disabled = false; err.textContent = er.message; }
+    };
+    f.onsubmit = e => { e.preventDefault(); send('vnote', document.getElementById('add')); };
+    const ap = document.getElementById('appr'); if (ap) ap.onclick = () => send('vok', ap);
+  };
+  draw();
+}
+
 async function signPage(el, id) {
   let d;
   try { d = await api({ a: 'contract', c: id }); } catch (e) { return fail(el, e); }

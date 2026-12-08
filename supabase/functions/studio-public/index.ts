@@ -136,7 +136,7 @@ Deno.serve(async req => {
       if (!gr) return reply(404, { error: GONE });
       const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
       const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea', 'gold', 'plum', 'kente', 'blush', 'sage', 'night', 'mono', 'film'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic', 'script', 'elegant', 'bold'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
-      const head = { title: clean(g.title, 120), date: clean(g.date, 10), ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
+      const head = { title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
       // Locked until the booking is fully paid?
@@ -387,6 +387,86 @@ Deno.serve(async req => {
       const { error } = await db.from('studio_rows').update({ data: { ...k, status: 'Signed', signed } }).eq('id', id);
       if (error) throw error;
       k.signed = signed; k.status = 'Signed';
+      return reply(200, { ok: true, ...view() });
+    }
+
+    /* ----- quote to accept online: #quote/<booking id> (Lenslyst-style) -----
+       The app saves a copy of the quotation on the booking (qsnap) when George sends the link,
+       so the client sees exactly what was sent. Opening it marks it viewed; accepting records the
+       typed name and moves the booking to Awaiting Deposit. */
+    if (b.a === 'quote' || b.a === 'qaccept') {
+      const GONE = 'This quote link is not valid. Please ask us for a new one.';
+      const id = clean(b.b, 40);
+      if (!UUID.test(id)) return reply(404, { error: GONE });
+      const { data: br } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'booking').eq('deleted', false).maybeSingle();
+      if (!br || !br.data.qsnap) return reply(404, { error: GONE });
+      const k = br.data as Record<string, any>, q = k.qsnap || {}, s = await settings(), biz = s.business || {};
+      if (['Cancelled', 'Lost'].includes(k.status)) return reply(410, { error: 'This quote is no longer open. Please WhatsApp us.' });
+      const expired = !k.qacc && /^\d{4}-\d\d-\d\d$/.test(q.valid || '') && q.valid < today();
+      const view = () => ({
+        no: clean(q.no, 40), first: clean(q.first, 60), date: clean(q.date, 10), valid: clean(q.valid, 10), title: clean(q.title, 160), when: clean(q.when, 160), expired,
+        items: (Array.isArray(q.items) ? q.items : []).slice(0, 30).map((x: any) => ({ t: clean(x.t, 160), d: clean(x.d, 300), a: +x.a || 0 })),
+        incl: (Array.isArray(q.incl) ? q.incl : []).slice(0, 40).map((x: unknown) => clean(x, 200)).filter(Boolean),
+        sched: (Array.isArray(q.sched) ? q.sched : []).slice(0, 12).map((x: any) => ({ label: clean(x.label, 80), due: clean(x.due, 10), amount: +x.amount || 0 })),
+        total: +q.total || 0, dep: +q.dep || 0, terms: keepLines(q.terms, 2000),
+        studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' },
+        accepted: k.qacc ? { name: k.qacc.name, at: k.qacc.at } : null,
+      });
+      if (b.a === 'quote') {
+        if (!k.qseen) await db.from('studio_rows').update({ data: { ...k, qseen: new Date().toISOString() } }).eq('id', id);
+        return reply(200, view());
+      }
+      if (k.qacc) return reply(409, { error: 'This quote is already accepted. Thank you!' });
+      if (expired) return reply(410, { error: 'This quote has expired. Please WhatsApp us for an updated one.' });
+      const name = clean(b.name, 100);
+      if (name.length < 3) return reply(400, { error: 'Please type your full name.' });
+      const qacc = { name, at: new Date().toISOString(), ua: clean(req.headers.get('user-agent'), 200) };
+      const status = ['New Enquiry', 'Quote Sent'].includes(k.status) ? 'Awaiting Deposit' : k.status;
+      const { error } = await db.from('studio_rows').update({ data: { ...k, qacc, status, qseen: k.qseen || qacc.at } }).eq('id', id);
+      if (error) throw error;
+      k.qacc = qacc;
+      return reply(200, { ok: true, ...view() });
+    }
+
+    /* ----- film review: #v/<id> (time-stamped notes on each cut, then approval) ----- */
+    if (b.a === 'vr' || b.a === 'vnote' || b.a === 'vok') {
+      const GONE = 'This review link is not valid. Please ask us for a new one.';
+      const id = clean(b.r, 40);
+      if (!UUID.test(id)) return reply(404, { error: GONE });
+      const { data: vr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'vr').eq('deleted', false).maybeSingle();
+      if (!vr || vr.data.status === 'Draft') return reply(404, { error: GONE });
+      const k = vr.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      const cuts = String(k.cuts || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 20).map((l, i) => {
+        const [a, ...r] = l.split('|'); const link = r.length ? r.join('|').trim() : a.trim();
+        return { name: r.length ? clean(a, 60) : `Cut ${i + 1}`, link: /^https:\/\//.test(link) ? clean(link, 500) : '' };
+      }).filter(c => c.link);
+      const notes = (Array.isArray(k.vnotes) ? k.vnotes : []);
+      const view = () => ({
+        code: clean(k.code, 20), title: clean(k.title, 160), status: k.status || 'In review', cuts, dl: k.dl === 'Yes',
+        notes: (Array.isArray(k.vnotes) ? k.vnotes : []).slice(-500).map((n: any) => ({ cut: +n.cut || 0, t: n.t === null || n.t === undefined || n.t === '' ? null : +n.t, text: clean(n.text, 1000), name: clean(n.name, 60), at: clean(n.at, 30), done: !!n.done })),
+        ok: k.ok ? { name: k.ok.name, at: k.ok.at, cut: +k.ok.cut || 0 } : null,
+        studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '' },
+      });
+      if (b.a === 'vr') {
+        if (!k.vseen) await db.from('studio_rows').update({ data: { ...k, vseen: new Date().toISOString() } }).eq('id', id);
+        return reply(200, view());
+      }
+      const name = clean(b.name, 60);
+      if (name.length < 2) return reply(400, { error: 'Please type your name.' });
+      const cut = Math.max(0, Math.min(cuts.length - 1, Math.floor(+b.cut || 0)));
+      if (b.a === 'vnote') {
+        const text = clean(b.text, 1000);
+        if (text.length < 2) return reply(400, { error: 'Please write your note.' });
+        if (notes.length >= 500) return reply(429, { error: 'This film has a lot of notes already. Please WhatsApp us.' });
+        const t = b.t === null || b.t === undefined || b.t === '' || !isFinite(+b.t) ? null : Math.max(0, Math.min(36000, Math.round(+b.t)));
+        k.vnotes = [...notes, { cut, t, text, name, at: new Date().toISOString() }];
+        if (k.status === 'In review') k.status = 'Changes asked';
+      } else {
+        k.ok = { name, at: new Date().toISOString(), cut };
+        k.status = 'Approved';
+      }
+      const { error } = await db.from('studio_rows').update({ data: k }).eq('id', id);
+      if (error) throw error;
       return reply(200, { ok: true, ...view() });
     }
 

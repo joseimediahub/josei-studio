@@ -154,7 +154,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView }[view] || home;
   const keepY = window.scrollY;
   $('main').innerHTML = V();
   wire($('main'));
@@ -189,6 +189,7 @@ function openRecord(id) {
   if (k === 'order') return orderSheet(id);
   if (k === 'contract') return contractSheet(id);
   if (k === 'quest') return questSheet(id);
+  if (k === 'vr') return go('vr', id);
   edit(k, id);
 }
 function quickSet(id, k, v) {
@@ -309,7 +310,7 @@ function home() {
 
   const stat = (go2, icon, cls, label, value, foot, em) => `<button class="stat" data-go="${go2}"><div class="t"><span class="ico ${cls}">${ic(icon)}</span><div><div class="l">${label}</div><div class="v">${value}</div></div></div><div class="f">${foot}${em || ''}</div></button>`;
   const actLabel = r => { const d = r.data || {}, k = r.kind; const who = store.who(r.updated_by) || 'Someone'; const name = k === 'booking' ? `${d.code} · ${cname(d.client)}` : k === 'client' ? d.name : k === 'payment' ? `${d.code} · ${fmt(d.amount)}` : k === 'task' ? d.task : k === 'equipment' ? d.name : d.code || d.name || d.title || ''; return [`${KINDS[k] ? KINDS[k][2] : k}: ${name}`, `${who} · ${ago(r.updated_at)}`]; };
-  const actIcon = { booking: 'book', client: 'users', payment: 'money', job: 'work', task: 'task', followup: 'follow', checkout: 'cam', equipment: 'cam', expense: 'out', appt: 'clock', date: 'gift', rate: 'inv' };
+  const actIcon = { vr: 'gallery', booking: 'book', client: 'users', payment: 'money', job: 'work', task: 'task', followup: 'follow', checkout: 'cam', equipment: 'cam', expense: 'out', appt: 'clock', date: 'gift', rate: 'inv' };
 
   return `<div class="ph"><div><h1>${hi}, ${esc((me.name || '').split(' ')[0])}</h1><p class="sub">${esc(dayLabel(t, true))}</p></div>
       <div class="row">${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div></div>
@@ -352,18 +353,40 @@ function home() {
 function bookings() {
   const t = today(), g = tabs.bk || 'active';
   const all = M.L('booking').slice();
-  const groups = { active: b => [...EARLY, 'Confirmed', 'Rescheduled'].includes(b.status), enq: b => EARLY.includes(b.status), conf: b => ['Confirmed', 'Rescheduled'].includes(b.status), done: b => b.status === 'Completed', lost: b => ['Cancelled', 'Lost'].includes(b.status), all: () => true };
+  const groups = { active: b => [...EARLY, 'Confirmed', 'Rescheduled'].includes(b.status), enq: b => EARLY.includes(b.status), conf: b => ['Confirmed', 'Rescheduled'].includes(b.status), done: b => b.status === 'Completed', lost: b => ['Cancelled', 'Lost'].includes(b.status), all: () => true, board: () => true };
   const rows = all.filter(groups[g]).sort((a, b) => g === 'done' || g === 'all' || g === 'lost' ? String(b.sdate || b.edate).localeCompare(String(a.sdate || a.edate)) : String(a.sdate || '9999').localeCompare(String(b.sdate || '9999')));
   const cnt = k => all.filter(groups[k]).length;
   return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div>
-    ${tabBar('bk', [['active', `Active (${cnt('active')})`], ['enq', `Enquiries (${cnt('enq')})`], ['conf', `Confirmed (${cnt('conf')})`], ['done', `Completed (${cnt('done')})`], ['lost', 'Cancelled / lost'], ['all', 'All']], 'active')}
-    <section class="card">${filt('bk', 'Search by client, code, service, place…')}
+    ${tabBar('bk', [['board', 'Board'], ['active', `Active (${cnt('active')})`], ['enq', `Enquiries (${cnt('enq')})`], ['conf', `Confirmed (${cnt('conf')})`], ['done', `Completed (${cnt('done')})`], ['lost', 'Cancelled / lost'], ['all', 'All']], 'active')}
+    ${g === 'board' ? boardHTML(all) : `<section class="card">${filt('bk', 'Search by client, code, service, place…')}
     ${rows.length ? `<div class="tw"><table><thead><tr><th>Client</th><th>Service</th><th>Shoot date</th><th>Status</th>${money() ? '<th class="n">Total</th><th>Payment</th>' : ''}<th>Staff</th></tr></thead><tbody>
       ${rows.map(b => { const m = M.money(b); return `<tr data-open="${b.id}" data-row="bk"><td><b>${esc(cname(b.client) || '—')}</b><small>${esc(b.code)}</small></td><td>${esc(b.service || '')}<small>${esc(b.package || '')}</small></td>
         <td>${esc(dayLabel(b.sdate) || '—')}<small>${esc([timeLabel(b.stime), b.loc].filter(Boolean).join(' · '))}</small></td><td>${chip(statusCls(b.status), b.status || '—')}</td>
         ${money() ? `<td class="n">${m.total ? fmt(m.total) : '—'}</td><td>${chip(statusCls(m.pstat), m.pstat)}${m.balance > 0 && m.paid ? `<small>${fmt(m.balance)} left</small>` : ''}</td>` : ''}<td>${esc(b.staff || '')}</td></tr>`; }).join('')}
-    </tbody></table></div>` : '<p class="empty">No bookings here.</p>'}</section>`;
+    </tbody></table></div>` : '<p class="empty">No bookings here.</p>'}</section>`}`;
 }
+/** Pixsilos-style pipeline: one column per booking status, drag a card to move it. */
+function boardHTML(all) {
+  const t = today(), old = addDays(t, -60);
+  const cols = M.lists['Booking Status'].filter(s => !['Cancelled', 'Lost'].includes(s));
+  // Finished work drops off the board after 60 days so it stays readable.
+  const live = all.filter(b => cols.includes(b.status || 'New Enquiry') && !(b.status === 'Completed' && String(b.sdate || b.edate) < old));
+  const card2 = b => { const m = M.money(b); return `<button class="bcard" draggable="${can('booking')}" data-bid="${b.id}"><b>${esc(cname(b.client) || '—')}</b><small>${esc([b.service, b.sdate && dayLabel(b.sdate)].filter(Boolean).join(' · '))}</small>${money() && m.total ? `<small>${fmt(m.total)}${m.balance > 0 && m.paid ? ` · ${fmt(m.balance)} left` : m.paid >= m.total ? ' · paid' : ''}</small>` : ''}${b.qacc ? '<span class="bq">Quote accepted</span>' : b.qseen && !b.qacc ? '<span class="bq" style="background:#fdf1e6;color:#8a4b0f">Quote opened</span>' : ''}</button>`; };
+  return `<p class="hint mb">${can('booking') ? 'Drag a card to another column to move it (moving to Confirmed makes the job). On a phone, open the booking and use “Move to”.' : 'Tap a card to open it.'}</p>
+    <div class="board">${cols.map(s => { const l = live.filter(b => (b.status || 'New Enquiry') === s).sort((a, b) => String(a.sdate || '9').localeCompare(String(b.sdate || '9'))); return `<section class="bcol" data-st="${esc(s)}"><h3>${esc(s)} <small>${l.length}</small></h3>${l.map(card2).join('')}</section>`; }).join('')}</div>`;
+}
+bookings.after = () => {
+  document.querySelectorAll('.bcard').forEach(c => {
+    c.onclick = () => go('booking', c.dataset.bid);
+    c.ondragstart = e => { e.dataTransfer.setData('text/plain', c.dataset.bid); c.classList.add('drag'); };
+    c.ondragend = () => c.classList.remove('drag');
+  });
+  document.querySelectorAll('.bcol').forEach(col => {
+    col.ondragover = e => { e.preventDefault(); col.classList.add('over'); };
+    col.ondragleave = () => col.classList.remove('over');
+    col.ondrop = e => { e.preventDefault(); col.classList.remove('over'); const id = e.dataTransfer.getData('text/plain'), b = M.booking(id); if (b && b.status !== col.dataset.st) quickSet(id, 'status', col.dataset.st); };
+  });
+};
 
 function bookingView() {
   const b = M.booking(arg);
@@ -380,6 +403,7 @@ function bookingView() {
       <p class="sub">${esc([b.service, b.etype, b.package].filter(Boolean).join(' · '))}</p></div>
       <div class="row">${chip(statusCls(b.status), b.status || 'No status')}${can('booking') ? `<button class="btn" data-edit="${b.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     ${step ? `<div class="next">Next step: <b>${esc(step)}</b></div>` : ''}
+    ${b.qsnap && quoteState(b) ? `<div class="next">${quoteState(b)} <button class="more" data-doc="quotation:${b.id}">Open quotation</button></div>` : ''}
     ${can('booking') ? `<div class="row mb"><label class="fld" style="flex-direction:row;align-items:center;gap:8px">Move to <select id="bst" style="width:auto">${statuses.map(s => `<option${s === b.status ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
       ${wa ? `<a class="btn wa sm" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c && c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}</div>` : ''}
     <div class="grid g2 mb">
@@ -757,6 +781,32 @@ function coupons() {
 
 const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are for the admin and secretary.</p></div>`;
 
+/* ---------- quote link the client accepts online (#quote/<booking id>) ---------- */
+function quoteSnap(d) {
+  const b = d.b, c = d.c, t = today();
+  return {
+    no: d.no, first: c ? (c.nick || c.name || '').split(' ')[0] : '', date: t, valid: addDays(t, num(M.S.quoteDays) || 14),
+    title: [b.service, b.package].filter(Boolean).join(' · '), when: [b.sdate && dayLabel(b.sdate, true), b.loc].filter(Boolean).join(' · '),
+    items: d.items.map(x => ({ t: x.t, d: x.d, a: x.a })), incl: d.incl, total: d.m.total, dep: d.m.depReq,
+    sched: (d.sched || []).map(x => ({ label: x.label, due: x.due, amount: x.amount })),
+  };
+}
+function quoteLinkText(d) {
+  const first = d.c ? (d.c.nick || d.c.name || '').split(' ')[0] : '';
+  return M.sign(`Hello ${first}, here is your quotation ${d.no} for ${fmt(d.m.total)}:\n\n${publicLink('quote', d.b.id)}\n\nTap “Accept quote” when you are happy with it, or reply here with any changes.`);
+}
+function sendQuoteLink(d) {
+  const b = d.b;
+  M.save('booking', b.id, { qsnap: quoteSnap(d), qsent: new Date().toISOString(), ...(b.qacc ? {} : { qseen: '' }), ...(b.status === 'New Enquiry' ? { status: 'Quote Sent' } : {}) });
+  toast('Quote link sent. You will see here when they open and accept it.', 'ok');
+}
+function quoteState(b) {
+  if (b.qacc) return `✓ Accepted online by <b>${esc(b.qacc.name)}</b> ${ago(b.qacc.at)}.`;
+  if (b.qseen) return `👀 Quote link opened ${ago(b.qseen)}, not accepted yet.`;
+  if (b.qsent) return `Quote link sent ${ago(b.qsent)}, not opened yet.`;
+  return '';
+}
+
 function payFor(bookingId) {
   const b = M.booking(bookingId), m = M.money(b);
   edit('payment', null, { booking: b.id, amount: m.paid < m.depReq ? m.depReq - m.paid : Math.max(0, m.balance), recv: store.me.name }, id => {
@@ -773,13 +823,16 @@ function docSheet(type, bookingId, paymentId) {
   const title = `${d.no} ${c ? c.name : ''}`.trim();
   open(`<div class="sh"><h2>${{ quotation: 'Quotation', invoice: 'Invoice', receipt: 'Receipt' }[type]} ${esc(d.no)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <div class="row mb"><button class="btn pri" id="dp">${ic('print')}Print / save PDF</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send on WhatsApp</a>` : ''}<button class="btn" id="dc">Copy text</button>
+    ${type === 'quotation' && c && can('booking') ? `<a class="btn wa" id="ql" href="${M.wa(c, quoteLinkText(d))}" target="_blank" rel="noopener">${ic('link')}Send link to accept</a>` : ''}
     ${type === 'quotation' && d.b.status === 'New Enquiry' && can('booking') ? `<button class="btn" id="qs">Mark quote sent</button>` : ''}</div>
+    ${type === 'quotation' && d.b.qsnap ? `<p class="hint mb">${quoteState(d.b)}</p>` : ''}
     ${!M.biz.momo && !M.biz.acctNo ? `<p class="next">Add your MoMo and bank details under <b>Settings → Business details</b> so they print on documents.</p>` : ''}
     <div class="docwrap">${html}</div>`, s => {
     s.closest('#sheet').classList.add('wide');
     $('dp').onclick = () => printDoc(html, title);
     $('dc').onclick = () => navigator.clipboard.writeText(text).then(() => toast('Copied', 'ok'));
     const qs = $('qs'); if (qs) qs.onclick = () => { quickSet(bookingId, 'status', 'Quote Sent'); close(); };
+    const ql = $('ql'); if (ql) ql.onclick = () => { sendQuoteLink(d); setTimeout(close, 300); };
     return () => s.closest('#sheet').classList.remove('wide');
   });
 }
@@ -787,6 +840,30 @@ function docSheet(type, bookingId, paymentId) {
 /* ==========================================================
    Equipment & gallery
    ========================================================== */
+/* ---------- one film review: the client's time-stamped notes, tick them off as you fix them ---------- */
+function vrView() {
+  tabs.gl = 'vr';
+  const x = M.get(arg);
+  if (!x) return `<p class="empty">Not found. <button class="more" data-go="gallery">Back</button></p>`;
+  const c = M.clients.get(x.client), link = publicLink('v', x.id), ed = can('vr');
+  const cuts = String(x.cuts || '').split('\n').map(s => s.trim()).filter(Boolean).map((l, i) => { const p = l.split('|'); return p.length > 1 ? p[0].trim() : `Cut ${i + 1}`; });
+  const notes = (x.vnotes || []).map((n, i) => ({ ...n, i }));
+  const mm = t => t === null || t === undefined ? 'General' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const wa = c ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, ${x.vnotes && x.vnotes.length ? 'the new cut of' : 'here is'} ${x.title} for you to review:\n\n${link}\n\nPause where you'd like a change and add a note, or tap Approve when you're happy.`)) : '';
+  return `<div class="ph"><div><button class="more" data-go="gallery">← Film review</button><h1>${esc(x.title || 'Film')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(x.code || '')}</small></h1><p class="sub">${esc([c && c.name, x.status].filter(Boolean).join(' · '))}${x.vseen ? ` · opened ${ago(x.vseen)}` : ''}</p></div>
+      <div class="row">${ed ? `<button class="btn" data-edit="${x.id}">${ic('edit')}Edit / add a cut</button>` : ''}<a class="btn" href="${link}" target="_blank" rel="noopener">${ic('link')}Open</a>${wa && x.status !== 'Draft' ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send to client</a>` : ''}</div></div>
+    ${x.status === 'Draft' ? '<div class="next">This is a Draft, so the link does not open yet. Edit it and set the status to “In review”.</div>' : ''}
+    ${x.ok ? `<div class="next">✓ Approved by <b>${esc(x.ok.name)}</b> ${ago(x.ok.at)} (${esc(cuts[x.ok.cut] || 'newest cut')}).</div>` : ''}
+    ${cuts.map((name, ci) => { const l = notes.filter(n => (+n.cut || 0) === ci).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9)); return card(`${esc(name)} <small>${l.length} note${l.length === 1 ? '' : 's'}</small>`, l.length ? `<div class="list">${l.map(n => `<label class="li" style="cursor:${ed ? 'pointer' : 'default'}"><input type="checkbox" data-vn="${n.i}"${n.done ? ' checked' : ''}${ed ? '' : ' disabled'} style="width:auto"><span class="vrt">${mm(n.t)}</span><div class="m"${n.done ? ' style="opacity:.55"' : ''}><b style="font-weight:500;white-space:pre-wrap">${esc(n.text)}</b><small>${esc(n.name)} · ${ago(n.at)}</small></div></label>`).join('')}</div>` : '<p class="empty">No notes on this cut.</p>'); }).reverse().join('')}`;
+}
+vrView.after = () => {
+  document.querySelectorAll('[data-vn]').forEach(cb => cb.onchange = () => {
+    const x = M.get(arg); if (!x) return;
+    const vnotes = (x.vnotes || []).map((n, i) => i === +cb.dataset.vn ? { ...n, done: cb.checked } : n);
+    M.save('vr', x.id, { vnotes });
+  });
+};
+
 function equipment() {
   const t = today(), g = tabs.eq || 'gear', cos = M.L('checkout');
   const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">${M.L('equipment').filter(e => equipStatus(e, cos, t).free).length} of ${M.L('equipment').length} available</p></div><div class="row">${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
@@ -819,8 +896,14 @@ function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
-    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
+  if (g === 'vr') {
+    const l = M.L('vr').sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
+    const cls = { Draft: 'c-grey', 'In review': 'c-blue', 'Changes asked': 'c-amber', Approved: 'c-green' };
+    return head + `<div class="card mb note-card"><b>Send a film for review.</b> <span class="sub">The client watches each cut, leaves notes at the exact second, and taps Approve when it's final. Paste the Drive or YouTube link of each new cut on a new line.</span></div>`
+      + `<section class="card">${l.length ? `<div class="list">${l.map(x => { const n = (x.vnotes || []).filter(v => !v.done).length, cuts = String(x.cuts || '').split('\n').filter(s => s.trim()).length; return `<button class="li" data-open="${x.id}"><span class="actv">${ic('gallery')}</span><div class="m"><b>${esc(x.title || x.code)}</b><small>${esc([x.code, cname(x.client), cuts && `${cuts} cut${cuts > 1 ? 's' : ''}`, n && `${n} open note${n > 1 ? 's' : ''}`].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(cls[x.status] || 'c-grey', x.status || 'In review')}</div></button>`; }).join('')}</div>` : '<p class="empty">No films sent for review yet.</p>'}</section>`;
+  }
   if (g === 'pf') {
     const T = { intro: 'Top of the page', work: 'Work by sector', logos: 'Client logo wall', client: 'Client case studies', cards: 'More clients (cards)', film: 'Films', table: 'Projects table', person: 'Team', text: 'Text', approach: 'Approach, ethics and kit' };
     const all = M.L('pf').sort((a, b) => num(a.order) - num(b.order));
@@ -1671,7 +1754,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|g|sign|q)\b/.test(location.hash)) publicPage($('app'));
+if (/^#(book|review|portfolio|g|sign|q|quote|v)\b/.test(location.hash)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

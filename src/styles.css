@@ -636,3 +636,50 @@ label.cgb{display:block;text-align:center;cursor:pointer;margin-top:10px}label.c
   .pfmarq>div{animation:none}.pfmenu,.pfmenuin>*,.pfmenuc,.pfdin>*,.pfslab.in{animation:none!important}.pfrv{opacity:1;transform:none;transition:none}
 }
 .pftopb .pico{background:#ffffffe0;color:#4a0154}
+
+/* cover focus point (gallery setting) */
+.cg .cgph{background-position:var(--fp,center)}
+
+/* quote link (#quote) and film review (#v) */
+.qt,.vr{max-width:720px;margin:0 auto}
+.qtk{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
+.qtt{width:100%;border-collapse:collapse;margin:16px 0 6px}
+.qtt td{padding:10px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.qtt td small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.qtt .n{text-align:right;white-space:nowrap}
+.qtt tfoot td{font-weight:700;font-size:17px;border-bottom:0}
+.qtt tfoot .qtdep td{font-weight:500;font-size:14px;color:var(--mute)}
+.qth{font-size:15px;margin:18px 0 6px}
+.qth small{color:var(--mute);font-weight:500}
+.qti{margin:0;padding-left:18px;line-height:1.6}
+.qtf{display:grid;gap:10px;margin-top:18px}
+.qtok{background:#e7f6ec;color:#14683a;border-radius:12px;padding:12px 14px;margin:16px 0 10px}
+.qtok.qtold{background:#fdf1e6;color:#8a4b0f}
+.qtpay{margin:0 0 12px}
+.btn.ok{background:#1a8f4c;border-color:#1a8f4c;color:#fff}
+.vrtabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.vrtabs button{border:1px solid var(--line);background:none;border-radius:999px;padding:6px 12px;font:inherit;cursor:pointer}
+.vrtabs button[aria-selected=true]{background:var(--brand,#4a0154);color:#fff;border-color:transparent}
+.vrtabs em{font-style:normal;font-size:11px;opacity:.8}
+.vrp{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;margin:10px 0 12px}
+.vrp iframe,.vrp video{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vrn{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.vrn li{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:10px}
+.vrn li.done{opacity:.55}
+.vrn p{margin:0 0 2px;white-space:pre-wrap}
+.vrn small{color:var(--mute)}
+.vrt{flex:none;min-width:52px;text-align:center;font:600 12.5px/1 ui-monospace,monospace;padding:7px 8px;border-radius:8px;border:0;background:#f3e8f5;color:#4a0154;cursor:pointer}
+.vrt:disabled,span.vrt{cursor:default}
+.vrrow{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+
+/* bookings board (Pixsilos-style pipeline) */
+.board{display:flex;gap:12px;overflow-x:auto;padding-bottom:10px;align-items:flex-start;scroll-snap-type:x proximity}
+.bcol{flex:0 0 250px;background:var(--soft,#f6f4f8);border-radius:14px;padding:10px;min-height:120px;scroll-snap-align:start}
+.bcol.over{outline:2px dashed var(--brand,#4a0154);outline-offset:-4px}
+.bcol h3{font-size:13px;margin:2px 4px 10px;display:flex;justify-content:space-between}
+.bcol h3 small{color:var(--mute);font-weight:500}
+.bcard{display:block;width:100%;text-align:left;background:var(--card,#fff);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:grab;font:inherit;color:inherit}
+.bcard.drag{opacity:.4}
+.bcard b{display:block;font-size:14px}
+.bcard small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.bcard .bq{display:inline-block;margin-top:5px;font-size:11px;padding:2px 7px;border-radius:999px;background:#e7f6ec;color:#14683a}

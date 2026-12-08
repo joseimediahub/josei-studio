@@ -11,7 +11,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -246,6 +246,8 @@ export const FORMS = {
     ['font', 'Typography', 'select', { options: GFONTS, def: 'sans' }],
     ['theme', 'Colour', 'select', { options: GCOLORS, def: 'light' }],
     ['grid', 'Grid', 'select', { options: [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['square', 'Squares']], def: 'justified' }],
+    ['focus', 'Cover photo focus', 'select', { options: [['center', 'Middle'], ['top', 'Top (keeps heads in)'], ['bottom', 'Bottom'], ['left', 'Left side'], ['right', 'Right side']], def: 'center', hint: 'Which part of the cover photo stays in view on phones' }],
+    ['showdate', 'Show the date on the cover?', 'yesno', { def: 'Yes' }],
     ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
     ['s2', 'Who can view', 'sect'],
     ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
@@ -282,6 +284,13 @@ export const FORMS = {
     ['logo', 'Logo (link)', 'url', { wide: 1 }], ['link', 'Watch / open link (Drive, YouTube…)', 'url', { wide: 1 }],
     ['about', 'Second heading (intro only)', 'text', { wide: 1 }],
     ['order', 'Order', 'num', { def: 500 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
+  ],
+  vr: [
+    ['title', 'Film title', 'text', { req: 1, wide: 1, hint: 'e.g. Safeguarding documentary' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],
+    ['cuts', 'Cuts (one per line: name | link)', 'area', { wide: 1, req: 1, hint: 'Oldest first, newest last, e.g. Cut 1 | https://drive.google.com/file/d/… Use a Drive video shared “Anyone with the link”, a YouTube (unlisted) link or a direct .mp4 link' }],
+    ['status', 'Status', 'select', { options: ['Draft', 'In review', 'Changes asked', 'Approved'], def: 'In review', hint: 'Draft = the link does not open yet' }],
+    ['dl', 'Let the client download the newest cut?', 'yesno', { def: 'No' }],
+    ['notes', 'Team notes', 'area', { wide: 1 }],
   ],
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],
