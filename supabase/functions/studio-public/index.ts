@@ -59,7 +59,7 @@ Deno.serve(async req => {
     /* ----- portfolio ----- */
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
-      const [albums, reviews, jobs, bookings, clients, gals] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery')]);
+      const [albums, reviews, jobs, bookings, clients, gals, pfs] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery'), rows('pf')]);
       const coverOf = new Map<string, string>();
       for (const x of gals) if (x.data.cover) { coverOf.set(x.id, x.data.cover); if (x.data.job) coverOf.set(x.data.job, x.data.cover); }
       const shown = reviews.filter(r => r.data.show !== 'No' && +r.data.rating >= 1);
@@ -85,6 +85,12 @@ Deno.serve(async req => {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName },
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: clean(a.data.desc, 300) })),
+        sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
+          const o: Record<string, string> = { id: x.id };
+          for (const [k, n] of [['type', 20], ['title', 200], ['label', 120], ['sub', 400], ['intro', 4000], ['photos', 8000], ['items', 6000], ['facts', 2000], ['logo', 500], ['link', 500], ['about', 300]] as [string, number][]) if (x.data[k]) o[k] = keepLines(x.data[k], n);
+          return o;
+        }),
+        pdf: clean(biz.pdf, 500),
         reviews: out, avg, count: rated.length, projects: jobs.filter(j => ['Delivered', 'Closed'].includes(j.data.status)).length,
       });
     }

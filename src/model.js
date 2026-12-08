@@ -9,7 +9,7 @@ export const KINDS = {
   client: ['CL-', 4, 'Client'], booking: ['BK-', 4, 'Booking'], job: ['JB-', 4, 'Job'], payment: ['RC-', 4, 'Payment'],
   expense: ['EX-', 4, 'Expense'], task: ['TK-', 4, 'Task'], followup: ['FU-', 4, 'Follow-up'], date: ['CD-', 4, 'Important date'],
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
-  review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'],
+  review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
   contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'],
 };
@@ -271,6 +271,17 @@ export const FORMS = {
     ['total', 'Total (GH₵)', 'money'], ['paid', 'Paid so far (GH₵)', 'money'], ['method', 'Payment method', 'list:Payment Methods'], ['ref', 'Payment reference'],
     ['delivery', 'Delivery', 'select', { options: ['Pickup', 'Delivery'], def: 'Pickup' }], ['address', 'Address', 'text', { wide: 1 }], ['due', 'Ready by', 'date'],
     ['notes', 'Customer notes', 'area', { wide: 1 }], ['staffNotes', 'Team notes', 'area', { wide: 1 }],
+  ],
+  pf: [
+    ['type', 'Kind of section', 'select', { req: 1, options: ['intro', 'work', 'client', 'logos', 'cards', 'film', 'table', 'person', 'text', 'approach'], def: 'work', hint: 'intro = top of the page · work = a sector with photos · client = a case study · logos = the client wall · cards = small job cards · film = one film · table = projects list · person = team member · text / approach = words only' }],
+    ['title', 'Title', 'text', { req: 1, wide: 1 }], ['label', 'Small label above the title', 'text', { hint: 'e.g. 02 · WASH, or WATERAID GHANA · 2026' }], ['sub', 'Subtitle', 'text', { wide: 1 }],
+    ['intro', 'Main text', 'area', { wide: 1 }],
+    ['photos', 'Photos (one per line: link | caption)', 'area', { wide: 1, hint: 'A Drive photo link or any image link, then | and the caption. The first photo is the cover. For the logo wall: logo link | Name — TAG' }],
+    ['items', 'List (one per line)', 'area', { wide: 1, hint: 'Bullets. Table: Client | Assignment | Focus | Year | Where. Cards: Title | Label | Text. Start a line with ## for a heading' }],
+    ['facts', 'Facts (one per line: Label: value)', 'area', { wide: 1, hint: 'e.g. Delivered: Documentary, reel' }],
+    ['logo', 'Logo (link)', 'url', { wide: 1 }], ['link', 'Watch / open link (Drive, YouTube…)', 'url', { wide: 1 }],
+    ['about', 'Second heading (intro only)', 'text', { wide: 1 }],
+    ['order', 'Order', 'num', { def: 500 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
   ],
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],

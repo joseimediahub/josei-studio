@@ -819,8 +819,17 @@ function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
-    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['albums', 'Portfolio albums']], 'all')}`;
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
+  if (g === 'pf') {
+    const T = { intro: 'Top of the page', work: 'Work by sector', logos: 'Client logo wall', client: 'Client case studies', cards: 'More clients (cards)', film: 'Films', table: 'Projects table', person: 'Team', text: 'Text', approach: 'Approach, ethics and kit' };
+    const all = M.L('pf').sort((a, b) => num(a.order) - num(b.order));
+    const pic = x => { const l = String(x.photos || '').split('\n')[0] || x.logo || ''; return l.split('|')[0].trim().replace('/portfolio/canvas/', '/portfolio/canvas/t/').replace('/canvas/t/t/', '/canvas/t/'); };
+    const groups = Object.keys(T).map(t => [t, all.filter(x => (x.type || 'text') === t)]).filter(([, l]) => l.length);
+    return head + `<div class="card mb note-card"><b>This is your public portfolio page.</b> <span class="sub">Each section below is one part of it. Tap one to change its words or photos, hide it, or move it with “Order”. Photos: paste a Drive photo link (or any image link), then | and a caption, one per line.</span></div>`
+      + (groups.length ? groups.map(([t, l]) => `<h2 class="sect2">${esc(T[t])} <small class="sub">${l.length}</small></h2><div class="list card mb">${l.map(x => `<div class="li" data-open="${x.id}" role="button" tabindex="0"><div class="av" style="background:${esc(coverBg(pic(x), 'var(--brandL)'))}">${pic(x) ? '' : initials(x.title)}</div><div class="m"><b>${esc(x.title || 'Untitled')}</b><small>${esc([x.label, (String(x.photos || '').split('\n').filter(Boolean).length || '') && String(x.photos).split('\n').filter(Boolean).length + ' photos', x.link && 'has a link'].filter(Boolean).join(' · '))}</small></div><div class="r">${x.show === 'No' ? chip('c-grey', 'Hidden') : ''}</div></div>`).join('')}</div>`).join('')
+      : `<div class="card"><p class="empty">No portfolio sections yet. Tap “Section” to add one.</p></div>`);
+  }
   if (g === 'albums') {
     const al = M.L('album').sort((a, b) => num(a.order) - num(b.order));
     return head + (al.length ? `<div class="grid g3">${al.map((a, i) => `<article class="gcard"><button class="gimg" data-open="${a.id}" style="background:${esc(coverBg(a.cover, art(i)))}"><span>${esc(a.title)}</span></button>
