@@ -11,6 +11,8 @@ import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, FONT_CSS } from './gthemes.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
+import { GREET } from './defaults.js';
+import { promoSend } from './drive.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -434,7 +436,7 @@ function home() {
     ${money() && owing.length ? `<div class="mb">${card('Who owes us', `<div class="list">${owing.slice(0, 6).map(({ b, m }) => { const c = M.clientOf(b); const wa = c ? M.wa(c, M.reminderText(b)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m" data-open="${b.id}" style="cursor:pointer"><b>${esc(c ? c.name : '')}</b><small>${esc([b.code, b.service, b.sdate && dayLabel(b.sdate)].filter(Boolean).join(' · '))}</small></div><div class="r"><b>${fmt(m.balance)}</b>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Remind</a>` : ''}</div></div>`; }).join('')}</div>`, `<small>${fmt(owed)} in total</small>`)}</div>` : ''}
     <div class="grid g2 mb">
       ${card('Follow-ups due', listOr(att.fus, fuLi, 'No follow-ups due.', 6), `<button class="more" data-go="followups">All</button>`)}
-      ${card('Special days', special.length ? `<div class="list">${special.slice(0, 6).map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client)); return `<div class="li"><span class="actv">${ic('gift')}</span><div class="m" data-open="${s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : s.days === 1 ? 'tomorrow' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.client.postday !== 'No' ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : `<p class="empty">No birthdays or anniversaries in the next ${S.specialDays} days.</p>`, `<small>next ${S.specialDays} days</small>`)}
+      ${card('Special days', special.length ? `<div class="list">${special.slice(0, 6).map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client, s.who)); return `<div class="li"><span class="actv">${ic('gift')}</span><div class="m" data-open="${s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : s.days === 1 ? 'tomorrow' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.client.postday !== 'No' ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : `<p class="empty">No birthdays or anniversaries in the next ${S.specialDays} days.</p>`, `<small>next ${S.specialDays} days</small>`)}
     </div>
     <div class="grid g2 mb">
       ${card('Appointments', listOr(M.L('appt').filter(a => a.status === 'Scheduled' && a.date >= t).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), apptLi, 'No appointments coming up.', 5), can('appt', true) ? `<button class="more" data-new="appt">Add</button>` : '')}
@@ -571,9 +573,11 @@ function clients() {
   if (g === 'owing' && money()) rows = rows.filter(x => x.s.owed > 0);
   if (g === 'leads') rows = rows.filter(x => x.s.tier === 'Lead');
   if (g === 'inactive') rows = rows.filter(x => x.c.active === 'Inactive');
-  rows.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name)));
-  return `<div class="ph"><div><h1>Clients</h1><p class="sub">${M.L('client').length} clients</p></div>${can('client', true) ? `<button class="btn pri" data-new="client">${ic('plus')}New client</button>` : ''}</div>
-    ${tabBar('cl', [['all', 'All'], ['vip', 'VIP & repeat'], money() && ['owing', 'Owing'], ['leads', 'Leads'], ['inactive', 'Inactive']].filter(Boolean), 'all')}
+  if (g === 'yes') rows = rows.filter(x => x.c.updates === 'Yes');
+  if (g === 'bmon') rows = rows.filter(x => String(x.c.bday || '').slice(5, 7) === t.slice(5, 7)).sort((a, b) => String(a.c.bday).slice(8).localeCompare(String(b.c.bday).slice(8)));
+  if (g !== 'bmon') rows.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name)));
+  return `<div class="ph"><div><h1>Clients</h1><p class="sub">${M.L('client').length} clients · ${M.L('client').filter(c => c.updates === 'Yes').length} said yes to offers</p></div><div class="row">${A() === 'admin' ? `<button class="btn" id="promob">${ic('bell')}Send a promo</button>` : ''}${can('client', true) ? `<button class="btn pri" data-new="client">${ic('plus')}New client</button>` : ''}</div></div>
+    ${tabBar('cl', [['all', 'All'], ['vip', 'VIP & repeat'], money() && ['owing', 'Owing'], ['leads', 'Leads'], ['yes', 'Said yes to offers'], ['bmon', 'Birthdays this month'], ['inactive', 'Inactive']].filter(Boolean), 'all')}
     <section class="card">${filt('cl', 'Search by name, phone, code, company…')}
     ${rows.length ? `<div class="list">${rows.map(({ c, s }) => `<button class="li" data-open="${c.id}" data-row="cl" data-find="${esc(c.phone + ' ' + c.wa + ' ' + c.email)}"><div class="av">${initials(c.name)}</div><div class="m"><b>${esc(c.name)}</b><small>${esc([c.code, c.phone, c.org, c.loc].filter(Boolean).join(' · '))}</small></div>
       <div class="r">${chip(s.tier.includes('VIP') ? 'c-purple' : s.tier === 'Repeat Client' ? 'c-blue' : s.tier === 'Lead' ? 'c-grey' : 'c-green', s.tier)}${money() && s.owed > 0 ? `<small style="color:var(--red)">${fmt(s.owed)} owed</small>` : ''}</div></button>`).join('')}</div>` : '<p class="empty">No clients here.</p>'}</section>`;
@@ -601,7 +605,7 @@ function clientView() {
     </div>
     <div class="grid g2 mb">
       ${card('Details', `<div class="det">${D('Preferred name', c.nick)}${D('Phone', c.phone)}${D('WhatsApp', c.wa)}${D('Email', c.email)}${D('Preferred contact', c.pref)}${D('Found us through', c.source)}${D('Client since', c.added && dayLabel(c.added))}
-        ${D('May share their work', c.postwork)}${D('Special-day posts', c.postday)}${D('Offers & greetings', c.updates)}${D('Status', c.active)}</div>${c.notes ? `<p class="note" style="margin-top:10px">${esc(c.notes)}</p>` : ''}`)}
+        ${D('May share their work', c.postwork)}${D('Special-day posts', c.postday)}${D('Messages agreed', c.updates)}${D('Services they may need', c.wants)}${D('Knows us as', c.knows)}${D('Known us for', c.since)}${D('Town', c.loc)}${D('Status', c.active)}</div>${c.stfnote ? `<p class="hint" style="margin-top:8px">From the Stay in Touch form: ${esc(c.stfnote)}</p>` : ''}${c.notes ? `<p class="note" style="margin-top:10px">${esc(c.notes)}</p>` : ''}`)}
       ${card('Special days', sp.length ? `<div class="list">${sp.map(x => `<div class="li"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(x.occasion)}${x.age ? ' (' + x.age + ')' : ''}</b><small>${esc(x.who)} · ${esc(dayLabel(x.date))} · in ${x.days} days</small></div><div class="r">${x.id ? `<button class="btn sm" data-edit="${x.id}">Edit</button>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No birthdays or anniversaries saved.</p>')}
     </div>
     <div class="grid g2 mb">
@@ -791,7 +795,7 @@ function followups() {
 function datesView() {
   const t = today(), sp = specialDays(M.L('client'), M.L('date'), t, 366);
   return `<div class="ph"><div><button class="more" data-go="followups">← Follow-ups</button><h1>Important dates</h1><p class="sub">Birthdays and anniversaries for the next 12 months</p></div>${can('date', true) ? `<button class="btn pri" data-new="date">${ic('plus')}Add date</button>` : ''}</div>
-    <section class="card">${filt('sd', 'Search…')}${sp.length ? `<div class="list">${sp.map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client)); return `<div class="li" data-row="sd">${dbadge(s.date)}<div class="m" data-open="${s.id || s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.days <= 7 ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No dates saved yet.</p>'}</section>`;
+    <section class="card">${filt('sd', 'Search…')}${sp.length ? `<div class="list">${sp.map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client, s.who)); return `<div class="li" data-row="sd">${dbadge(s.date)}<div class="m" data-open="${s.id || s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.days <= 7 ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No dates saved yet.</p>'}</section>`;
 }
 function apptsView() {
   const t = today(), rows = M.L('appt').sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
@@ -1784,14 +1788,89 @@ settings.after = () => {
 function autoCard() {
   const el = $('autob'); if (!el) return;
   const a = (store.settings.system || {}).auto || {};
-  const K = [['pay', 'Payments due', 'Two days before an instalment is due, on the day, and once if it is late (with the online pay link). Uses the payment plan on each booking.'], ['quote', 'Quotes not answered', 'Three days after you send a quote link, if the client has not accepted it.'], ['gallery', 'Galleries about to close', 'Three days before a gallery link stops working.'], ['sel', 'Photo selection deadline', 'Two days before the “choose by” date, if nothing was sent yet.']];
+  const K = [['pay', 'Payments due', 'Two days before an instalment is due, on the day, and once if it is late (with the online pay link). Uses the payment plan on each booking.'], ['quote', 'Quotes not answered', 'Three days after you send a quote link, if the client has not accepted it.'], ['gallery', 'Galleries about to close', 'Three days before a gallery link stops working.'], ['sel', 'Photo selection deadline', 'Two days before the “choose by” date, if nothing was sent yet.'],
+    ['greet', 'Birthday, anniversary and special-day wishes', 'On the day, to clients who said Yes to greetings: their birthday, wedding anniversary, and the dates under Important dates (children, wife, husband…).'],
+    ['bmonth', 'Birthday-month shoot offer', 'On the 1st of the month, to clients whose birthday falls that month and who said Yes to offers.'],
+    ['greetImp', 'Also send wishes to “Only important messages” clients', 'Birthday and anniversary wishes only. Offers and promos never go to them.']];
+  const t7 = today(), willGreet = specialDays(M.L('client'), M.L('date'), t7, 7).filter(x => x.client.updates === 'Yes' || (a.greetImp && x.client.updates === 'Important only'));
   const log = M.L('remlog').sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 12);
   el.innerHTML = `<p class="sub mb">Each reminder goes to the client's phone once. They need SMS set up (Arkesel, above).</p>
-    <div class="list">${K.map(([k, l, h]) => `<label class="li" style="cursor:pointer"><input type="checkbox" data-auto="${k}"${a[k] ? ' checked' : ''} style="width:auto"${A() === 'admin' ? '' : ' disabled'}><div class="m"><b>${l}</b><small>${h}</small></div></label>`).join('')}</div>
+    <div class="list">${K.map(([k, l, h]) => `<label class="li" style="cursor:pointer"><input type="checkbox" data-auto="${k}"${a[k] ? ' checked' : ''} style="width:auto"${A() === 'admin' ? '' : ' disabled'}><div class="m"><b>${l}</b><small style="white-space:normal">${h}</small></div></label>`).join('')}</div>
+    <p class="hint" style="margin-top:10px">${a.greet ? `Next 7 days: <b>${willGreet.length}</b> wish${willGreet.length === 1 ? '' : 'es'} will go out${willGreet.length ? ` (${esc(willGreet.slice(0, 4).map(x => `${x.client.nick || x.client.name} · ${x.occasion}`).join(', '))}${willGreet.length > 4 ? '…' : ''})` : ''}.` : 'Wishes are off.'} ${A() === 'admin' ? '<button class="more" id="greeted">Edit the wishes and the birthday-month offer</button>' : ''}</p>
     ${log.length ? `<h3 class="sub" style="margin:14px 0 6px">Recently sent</h3><div class="list">${log.map(r => `<div class="li"><div class="m"><b>${esc(r.what || '')}</b><small>${esc(dayLabel(String(r.at).slice(0, 10)))} · ${esc(r.to || '')}${r.error ? ` · <span style="color:var(--red)">${esc(r.error)}</span>` : ''}</small></div></div>`).join('')}</div>` : ''}`;
+  const ge = $('greeted'); if (ge) ge.onclick = greetSheet;
   el.querySelectorAll('[data-auto]').forEach(cb => cb.onchange = async () => {
     const auto = { ...((store.settings.system || {}).auto || {}), [cb.dataset.auto]: cb.checked };
     try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), auto } }); toast(cb.checked ? 'Turned on' : 'Turned off', 'ok'); } catch (e) { toast(e.message, 'error'); cb.checked = !cb.checked; }
+  });
+}
+/* Edit the day-of wishes and the birthday-month offer (saved in settings.system.greet / bmOffer). */
+function greetSheet() {
+  const cur = { ...GREET, ...((store.settings.system || {}).greet || {}) }, L = { bmonth: 'Birthday-month offer (1st of the month)' };
+  open(`<div class="sh"><h2>Wishes and birthday-month offer</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Use <b>{name}</b> for what they like to be called, <b>{who}</b> for the person (e.g. your wife Amanda), <b>{studio}</b> for your business name, <b>{offer}</b> and <b>{phone}</b> in the offer. Keep each under about 300 letters (2 SMS). Avoid emoji: they make each SMS cost more.</p>
+    <form class="form" id="grf"><label class="fld wide"><span>Offer line used in the birthday-month message</span><input name="bmOffer" value="${esc((store.settings.system || {}).bmOffer || '')}" placeholder="e.g. Get 15% off any birthday shoot booked this month."></label>
+    ${Object.keys(GREET).map(k => `<label class="fld wide"><span>${esc(L[k] || k)} <small class="hint" data-len="${esc(k)}"></small></span><textarea name="g:${esc(k)}" rows="3">${esc(cur[k])}</textarea></label>`).join('')}
+    <div class="fa"><button type="button" class="btn l" id="grdef">Use the original wording</button><button class="btn pri">Save</button></div></form>`, s => {
+    s.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('grf'), len = () => f.querySelectorAll('textarea').forEach(t => { const h = f.querySelector(`[data-len="${CSS.escape(t.name.slice(2))}"]`); if (h) h.textContent = `${t.value.length} letters`; });
+    f.oninput = len; len();
+    $('grdef').onclick = () => { Object.keys(GREET).forEach(k => { f.elements['g:' + k].value = GREET[k]; }); len(); };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const greet = {}; Object.keys(GREET).forEach(k => { const v = f.elements['g:' + k].value.trim(); if (v && v !== GREET[k]) greet[k] = v; });
+      try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), greet, bmOffer: f.elements.bmOffer.value.trim() } }); close(); toast('Wishes saved', 'ok'); } catch (er) { toast(er.message, 'error'); }
+    };
+  });
+}
+
+clients.after = () => { const p = $('promob'); if (p) p.onclick = promoSheet; };
+/* Group promo by SMS to clients who said Yes to offers (the server checks consent again). */
+function promoSheet() {
+  const yes = M.L('client').filter(c => c.updates === 'Yes' && c.active !== 'Inactive' && (c.wa || c.phone));
+  const services = [...new Set(yes.flatMap(c => String(c.wants || '').split(',').map(x => x.trim()).filter(Boolean)))].sort();
+  const towns = [...new Set(yes.map(c => String(c.loc || '').trim()).filter(Boolean).map(x => x.replace(/^bolgatanga$/i, 'Bolga')))].sort();
+  const MN3 = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  open(`<div class="sh"><h2>Send a promo by SMS</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Only clients who said <b>Yes</b> to offers can get promos (${yes.length} now). Each person gets this promo once.</p>
+    <form class="form" id="prf">
+      <label class="fld"><span>Interested in</span><select name="svc"><option value="">Any service</option>${services.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Town</span><select name="town"><option value="">Anywhere</option>${towns.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Birthday in</span><select name="mon"><option value="">Any month</option>${MN3.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select></label>
+      <label class="fld wide"><span>Message <small class="hint" id="prl"></small></span><textarea name="text" rows="4" required placeholder="Hello {name}, this December {studio} has 20% off family portraits. Call or WhatsApp 024… to book.">${esc((store.settings.system || {}).lastPromo || '')}</textarea></label>
+      <p class="hint wide">{name} becomes what they like to be called. Avoid emoji (they make each SMS cost more).</p>
+      <div class="wide" id="prp"></div>
+      <div class="fa"><button type="button" class="btn l" id="prt">Send a test to me</button><button class="btn pri" id="prs">Send</button></div></form>`, s => {
+    s.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('prf');
+    const pick = () => yes.filter(c => (!f.elements.svc.value || String(c.wants || '').includes(f.elements.svc.value)) && (!f.elements.town.value || String(c.loc || '').replace(/^bolgatanga$/i, 'Bolga').trim() === f.elements.town.value) && (!f.elements.mon.value || String(c.bday || '').slice(5, 7) === f.elements.mon.value));
+    const paint = () => {
+      const l = pick(), t = f.elements.text.value, ex = t.replace(/\{name\}/g, 'Aunty Sandra').replace(/\{studio\}/g, M.biz.name || 'jOsei Media Hub'), parts = ex.length <= 160 ? 1 : Math.ceil(ex.length / 153);
+      $('prl').textContent = `${ex.length} letters · ${parts} SMS each`;
+      $('prp').innerHTML = `<p style="margin:0 0 6px"><b>${l.length}</b> ${l.length === 1 ? 'person' : 'people'} · about <b>${l.length * parts}</b> SMS credits</p><p class="hint" style="margin:0">${esc(l.slice(0, 8).map(c => c.nick || c.name).join(', '))}${l.length > 8 ? '…' : ''}</p>`;
+      $('prs').textContent = `Send to ${l.length}`; $('prs').disabled = !l.length;
+    };
+    f.oninput = paint; f.onchange = paint; paint();
+    $('prt').onclick = async () => {
+      const to = prompt('Send a test SMS to which number?', M.biz.notifyPhone || M.biz.whatsapp || ''); if (!to) return;
+      try { await promoSend(store, { text: f.elements.text.value, camp: 'test' + Date.now().toString(36), test: to }); toast('Test sent', 'ok'); } catch (e) { toast(e.message, 'error'); }
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const l = pick(), text = f.elements.text.value.trim(); if (!l.length || text.length < 10) return;
+      if (!confirm(`Send this SMS to ${l.length} ${l.length === 1 ? 'person' : 'people'}? This uses your Arkesel credit and cannot be undone.`)) return;
+      const camp = 'p' + Date.now().toString(36), btn = $('prs'); btn.disabled = true;
+      let sent = 0, failed = 0, skipped = 0;
+      try {
+        for (let i = 0; i < l.length; i += 100) {
+          btn.textContent = `Sending ${Math.min(i + 100, l.length)} of ${l.length}…`;
+          const r = await promoSend(store, { text, camp, ids: l.slice(i, i + 100).map(c => c.id) });
+          sent += r.sent; failed += r.failed; skipped += r.skipped;
+        }
+        store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), lastPromo: text } }).catch(() => {});
+        close(); toast(`Promo sent to ${sent}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}`, failed ? 'error' : 'ok');
+      } catch (er) { btn.disabled = false; paint(); toast(er.message, 'error'); }
+    };
   });
 }
 async function payCard() {

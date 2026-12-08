@@ -77,6 +77,35 @@ Deno.serve(async req => {
       const root = await ensureRoot(token);
       return reply(200, { token, expires: cache!.exp, root });
     }
+    // Group promo by SMS. The server only sends to clients who said Yes to offers, once per campaign.
+    if (b.action === 'promo') {
+      if (!admin) return reply(403, { error: 'Only George can send promos.' });
+      const sms = await getPrivate('sms'); if (!sms?.key || !sms?.sender) return reply(400, { error: 'Set up SMS (Arkesel) in Settings first.' });
+      const text = String(b.text || '').trim().slice(0, 459), camp = String(b.camp || '');
+      if (text.length < 10) return reply(400, { error: 'Please write the message.' });
+      if (!/^[a-z0-9]{6,24}$/.test(camp)) return reply(400, { error: 'Bad request' });
+      const s = await settings(), studio = s.business?.name || 'jOsei Media Hub';
+      const callName = (c: any) => String(c.nick || '').trim() || String(c.name || '').trim().split(' ')[0] || 'there';
+      const intl = (p: string) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); if (d.length === 9) d = '233' + d; return d; };
+      const send = async (to: string, message: string) => {
+        const r = await fetch('https://sms.arkesel.com/api/v2/sms/send', { method: 'POST', headers: { 'api-key': sms.key, 'content-type': 'application/json' }, body: JSON.stringify({ sender: sms.sender, message, recipients: [to] }) });
+        const j = await r.json().catch(() => ({})); if (!r.ok || j.status !== 'success') throw new Error(j.message || 'SMS failed');
+      };
+      const msg = (c: any) => text.replace(/\{name\}/g, callName(c)).replace(/\{studio\}/g, studio);
+      if (b.test) { await send(intl(String(b.test)), msg({ nick: 'George' })); return reply(200, { ok: true, test: true }); }
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).slice(0, 200);
+      const { data: cs } = await db.from('studio_rows').select('id,data').eq('kind', 'client').eq('deleted', false).in('id', ids);
+      let sent = 0, failed = 0, skipped = 0; const seen = new Set<string>();
+      for (const r of cs || []) {
+        const c = r.data as any, to = intl(c.wa || c.phone);
+        if (c.updates !== 'Yes' || c.active === 'Inactive' || to.length < 12 || seen.has(to)) { skipped++; continue; }
+        seen.add(to);
+        const { error } = await db.from('studio_rows').insert({ id: `rl:promo:${camp}:${r.id}`, kind: 'remlog', data: { key: `promo:${camp}:${r.id}`, to, text: msg(c), what: `Promo · ${callName(c)}`, at: new Date().toISOString() }, deleted: false });
+        if (error) { skipped++; continue; }
+        try { await send(to, msg(c)); sent++; } catch (e) { failed++; await db.from('studio_rows').update({ data: { key: `promo:${camp}:${r.id}`, to, text: msg(c), what: `Promo · ${callName(c)}`, at: new Date().toISOString(), error: (e as Error).message } }).eq('id', `rl:promo:${camp}:${r.id}`); }
+      }
+      return reply(200, { ok: true, sent, failed, skipped });
+    }
     if (!admin) return reply(403, { error: 'Only an admin can change the Google Drive connection.' });
 
     if (b.action === 'config') {

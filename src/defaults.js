@@ -173,6 +173,8 @@ export const LISTS = {
   "Wedding Anniversary",
   "Company Anniversary",
   "Child's Birthday",
+  "Family Birthday",
+  "Ordination Anniversary",
   "Graduation",
   "Memorial",
   "Business Renewal",
@@ -254,6 +256,20 @@ export const LISTS = {
  ]
 };
 
+/* Day-of greetings sent by SMS at 8am (same text as in studio-public; Settings can change them). */
+export const GREET = {
+  Birthday: 'Happy birthday, {name}! From all of us at {studio}, we wish you joy, good health and many beautiful moments this year.',
+  'Wedding Anniversary': 'Happy wedding anniversary, {name}! Wishing you many more years of love and laughter. From all of us at {studio}.',
+  'Family Birthday': 'Hello {name}, please help us wish {who} a very happy birthday today! From all of us at {studio}.',
+  "Child's Birthday": 'Hello {name}, happy birthday to {who}! Wishing them joy, good health and a wonderful year ahead. From all of us at {studio}.',
+  'Company Anniversary': 'Congratulations on another great year, {name}! We are proud to work with you. From all of us at {studio}.',
+  'Ordination Anniversary': 'Happy ordination anniversary, {name}! Thank you for your service. May God continue to bless your ministry. From all of us at {studio}.',
+  Graduation: 'Congratulations on your graduation anniversary, {name}! From all of us at {studio}.',
+  Memorial: 'Dear {name}, we remember with you today. Our thoughts and prayers are with you and your family. From all of us at {studio}.',
+  Other: 'Hello {name}, we remember that today is a special day for you{what}. Wishing you a beautiful day! From all of us at {studio}.',
+  bmonth: 'Hello {name}, it is your birthday month! Celebrate it with a birthday photo shoot at {studio}. {offer} Call or WhatsApp {phone} to book your date.',
+};
+
 export const MESSAGES = {
  "Birthday": {
   "action": "Send birthday message (offer a birthday portrait session)",
@@ -270,6 +286,14 @@ export const MESSAGES = {
  "Child's Birthday": {
   "action": "Offer a child birthday shoot or party coverage",
   "text": "Hello {name}, your little one has a birthday coming up! We would love to capture the celebration or a special birthday portrait. Reply to book a date with jOsei Media Hub."
+ },
+ "Family Birthday": {
+  "action": "Wish their loved one a happy birthday (offer a family shoot)",
+  "text": "Hello {name}, please help us wish {who} a very happy birthday! From all of us at jOsei Media Hub, may the new year bring joy and good health. If you would like a birthday or family shoot, we would love to capture it."
+ },
+ "Ordination Anniversary": {
+  "action": "Congratulate on the ordination anniversary",
+  "text": "Happy ordination anniversary, {name}! Thank you for your service. May God continue to bless your ministry. From all of us at jOsei Media Hub."
  },
  "Graduation": {
   "action": "Congratulate / offer a graduation portrait session",

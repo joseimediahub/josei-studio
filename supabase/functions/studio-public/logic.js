@@ -113,7 +113,8 @@ export function specialDays(clients, dates, today, within = 30) {
     if (!okDate(date)) return;
     const next = repeat ? nextYearly(date, today) : date;
     const days = daysBetween(today, next);
-    if (days >= 0 && days <= within) out.push({ client: c, occasion, date: next, days, who, src, id, age: repeat && occasion.includes('Birthday') ? +next.slice(0, 4) - +date.slice(0, 4) : null });
+    const age = repeat && occasion.includes('Birthday') && +date.slice(0, 4) > 1900 ? +next.slice(0, 4) - +date.slice(0, 4) : null;
+    if (days >= 0 && days <= within) out.push({ client: c, occasion, date: next, days, who, src, id, age: age > 0 && age < 120 ? age : null });
   };
   for (const c of clients) {
     if (c.active === 'Inactive') continue;

@@ -23,6 +23,7 @@ export function loadGIS() {
 }
 
 /** Ask the studio-drive function. */
+export const promoSend = (store, body) => fn(store, { action: 'promo', ...body });
 async function fn(store, body) {
   const { data, error } = await store.sb.functions.invoke('studio-drive', { body });
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch { /* keep */ } throw new Error(m); }

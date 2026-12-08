@@ -25,6 +25,19 @@ async function sendSMS(to: string, message: string) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.status !== 'success') throw new Error('We could not send the SMS' + (j.message ? ` (${j.message})` : '') + '. Please check the number or WhatsApp us.');
 }
+// Day-of greetings (the studio can change them in Settings → Automatic reminders → Edit the wishes). Plain text, no emoji (keeps SMS cheap).
+const GREET: Record<string, string> = {
+  Birthday: 'Happy birthday, {name}! From all of us at {studio}, we wish you joy, good health and many beautiful moments this year.',
+  'Wedding Anniversary': 'Happy wedding anniversary, {name}! Wishing you many more years of love and laughter. From all of us at {studio}.',
+  'Family Birthday': 'Hello {name}, please help us wish {who} a very happy birthday today! From all of us at {studio}.',
+  "Child's Birthday": 'Hello {name}, happy birthday to {who}! Wishing them joy, good health and a wonderful year ahead. From all of us at {studio}.',
+  'Company Anniversary': 'Congratulations on another great year, {name}! We are proud to work with you. From all of us at {studio}.',
+  'Ordination Anniversary': 'Happy ordination anniversary, {name}! Thank you for your service. May God continue to bless your ministry. From all of us at {studio}.',
+  Graduation: 'Congratulations on your graduation anniversary, {name}! From all of us at {studio}.',
+  Memorial: 'Dear {name}, we remember with you today. Our thoughts and prayers are with you and your family. From all of us at {studio}.',
+  Other: 'Hello {name}, we remember that today is a special day for you{what}. Wishing you a beautiful day! From all of us at {studio}.',
+  bmonth: 'Hello {name}, it is your birthday month! Celebrate it with a birthday photo shoot at {studio}. {offer} Call or WhatsApp {phone} to book your date.',
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = { id: string; kind: string; data: Record<string, any>; deleted: boolean; updated_at: string };
@@ -235,12 +248,14 @@ Deno.serve(async req => {
       if (!kc?.value?.secret || clean(b.secret, 100) !== kc.value.secret) return reply(403, { error: 'no' });
       const s = await settings(), biz = s.business || {}, auto = (s.system || {}).auto || {};
       const PUB = 'https://joseimediahub.github.io/josei-studio/?p=1';
-      const t = today(), sent: string[] = [];
+      let t = today(); if (b.dry && /^\d{4}-\d\d-\d\d$/.test(String(b.dryToday || ''))) t = String(b.dryToday);
+      const sent: string[] = [];
       const clients = new Map((await rows('client')).map(c => [c.id, c.data]));
       const phoneOf = (cid: string) => { const c = clients.get(cid); return c ? String(c.wa || c.phone || '') : ''; };
       const first = (cid: string) => String(clients.get(cid)?.nick || clients.get(cid)?.name || '').trim().split(' ')[0] || 'there';
       const once = async (key: string, to: string, text: string, what: string) => {
         if (!to || String(to).replace(/\D/g, '').length < 9) return;
+        if (b.dry) { sent.push(`${what} -> ${text}`); return; } // test run: show what would go, send nothing
         const { error } = await db.from('studio_rows').insert({ id: 'rl:' + key, kind: 'remlog', data: { key, to, text, what, at: new Date().toISOString() }, deleted: false });
         if (error) return; // already sent
         try { await sendSMS(intl(to), text); sent.push(what); }
@@ -277,6 +292,44 @@ Deno.serve(async req => {
             const { data: sr } = await db.from('studio_rows').select('data').eq('id', 'gs-' + gr.id).maybeSingle();
             const anySent = Object.values((sr?.data as any)?.fav || {}).some((p: any) => p.sent);
             if (!anySent) await once(`gsel:${gr.id}:${g.selDue}`, phoneOf(g.client), `Hello ${first(g.client)}, please choose your photos in "${clean(g.title, 50)}" by ${nice(g.selDue)} so we can start: ${link}`, `Selection ${g.code || ''}`);
+          }
+        }
+      }
+      // Greetings on the day (birthdays, anniversaries, Important dates) and the birthday-month shoot offer.
+      // Only to clients who said Yes to greetings ("Important only" too for wishes, if the studio turned that on).
+      if (b.dry && b.dryAuto) Object.assign(auto, b.dryAuto);
+      if (auto.greet || auto.bmonth) {
+        const G: Record<string, string> = { ...GREET, ...((s.system || {}).greet || {}) };
+        const md = t.slice(5), y = +t.slice(0, 4), leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+        const isToday = (d: string) => { const x = /^\d{4}-\d\d-\d\d$/.test(d || '') ? d.slice(5) : ''; return !!x && (x === md || (x === '02-29' && !leap && md === '02-28')); };
+        const fillT = (txt: string, v: Record<string, string>) => txt.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+        const callName = (c: any) => String(c.nick || '').trim() || String(c.name || '').trim().split(' ')[0] || 'there';
+        const okC = (c: any, offer = false) => c && c.active !== 'Inactive' && (c.updates === 'Yes' || (!offer && auto.greetImp && c.updates === 'Important only'));
+        const phoneTxt = String(biz.whatsapp || biz.phone || '').replace(/\D/g, '').replace(/^233(\d{9})$/, '0$1');
+        const greet = (cid: string, c: any, occ: string, who: string, part: string) => {
+          const what = who && who !== 'a special day' ? ` (${who})` : '';
+          return once(`greet:${cid}:${part}:${t}`, String(c.wa || c.phone || ''), fillT(G[occ] || G.Other, { name: callName(c), who: who || 'your loved one', what, studio: name, phone: phoneTxt }).slice(0, 320), `${occ} wish · ${callName(c)}`);
+        };
+        if (auto.greet) {
+          for (const [cid, c] of clients) {
+            if (!okC(c)) continue;
+            if (isToday(c.bday)) await greet(cid, c, 'Birthday', '', 'bday');
+            if (isToday(c.wed)) await greet(cid, c, 'Wedding Anniversary', '', 'wed');
+            if (isToday(c.coann)) await greet(cid, c, 'Company Anniversary', '', 'coann');
+            if (isToday(c.chbday)) await greet(cid, c, "Child's Birthday", c.child || 'your little one', 'chbday');
+            if (isToday(c.odate)) await greet(cid, c, 'Other', c.olabel || 'a special day', 'odate');
+          }
+          for (const d of await rows('date')) {
+            const k = d.data, c = clients.get(k.client);
+            if (!okC(c) || !(k.repeat === 'No' ? k.date === t : isToday(k.date))) continue;
+            await greet(k.client, c, G[k.occasion] ? k.occasion : 'Other', clean(k.person, 60), 'd' + d.id);
+          }
+        }
+        if (auto.bmonth && t.slice(8) === '01') {
+          const offer = clean((s.system || {}).bmOffer, 160);
+          for (const [cid, c] of clients) {
+            if (!okC(c, true) || !/^\d{4}-\d\d-\d\d$/.test(c.bday || '') || c.bday.slice(5, 7) !== t.slice(5, 7)) continue;
+            await once(`bmonth:${cid}:${t.slice(0, 7)}`, String(c.wa || c.phone || ''), fillT(G.bmonth, { name: callName(c), studio: name, offer, phone: phoneTxt }).replace(/\s+/g, ' ').slice(0, 320), `Birthday-month offer · ${callName(c)}`);
           }
         }
       }

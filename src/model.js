@@ -145,9 +145,9 @@ export class Model {
 
   /* ---------- WhatsApp messages ---------- */
   sign(text) { const s = this.S.signOff; return s ? `${text}\n\n${s}` : text; }
-  msgFor(occasion, c) {
+  msgFor(occasion, c, who = '') {
     const m = this.messages[occasion] || this.messages['Other'] || { text: 'Hello {name}, ' };
-    const b = this.biz; return this.sign(fill(m.text, { name: firstName(c), momo: [b.momo, b.momoName && '(' + b.momoName + ')'].filter(Boolean).join(' ') || 'our MoMo number' }));
+    const b = this.biz; return this.sign(fill(m.text, { name: firstName(c), who: who && who !== (c.nick || c.name) ? who : 'your loved one', what: occasion, momo: [b.momo, b.momoName && '(' + b.momoName + ')'].filter(Boolean).join(' ') || 'our MoMo number' }));
   }
   wa(c, text) { return c ? waLink(c.wa || c.phone, text, this.S.countryCode) : ''; }
   reminderText(b) {
@@ -213,7 +213,8 @@ export const FORMS = {
     ['bday', 'Birthday', 'date', { hint: 'Any year is fine. It powers birthday messages.' }], ['wed', 'Wedding anniversary', 'date'], ['coann', 'Company anniversary', 'date'],
     ['child', "Child's name"], ['chbday', "Child's birthday", 'date'], ['odate', 'Other important date', 'date'], ['olabel', 'Other date is for'],
     ['pref', 'Preferred contact', 'list:Contact Methods', { def: 'WhatsApp' }], ['source', 'How they found us', 'list:Lead Sources'],
-    ['postwork', 'May we share their photos / videos?', 'yesno'], ['postday', 'May we post a special-day wish?', 'yesno'], ['updates', 'Send them offers and greetings?', 'yesno'],
+    ['postwork', 'May we share their photos / videos?', 'yesno'], ['postday', 'May we post a special-day wish?', 'yesno'], ['updates', 'Messages they agreed to', 'select', { options: [['', 'Not asked yet'], ['Yes', 'Yes: greetings, offers and updates'], ['Important only', 'Only important messages'], ['No', 'No messages']], hint: 'Automatic birthday wishes and promos only go to “Yes”' }],
+    ['wants', 'Services they may need'], ['knows', 'How they know us'], ['since', 'Known us for'],
     ['active', 'Status', 'list:Active / Inactive', { def: 'Active' }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   booking: [
