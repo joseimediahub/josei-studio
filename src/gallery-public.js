@@ -131,6 +131,7 @@ export async function galleryPage(el, slug) {
         ${d.favs ? `<button id="fo" aria-pressed="false" title="My favourites" aria-label="Show my favourites">${svg('heart')}<i id="fc">${favs.size || ''}</i></button>` : ''}
         ${d.shop ? `<button id="ct" title="Prints and frames" aria-label="Basket">${svg('cart')}<i id="cc">${cart.length || ''}</i></button>` : ''}
         ${d.slideshow !== false && all.length ? `<button id="ss" title="Slideshow" aria-label="Slideshow">${svg('play')}</button>` : ''}
+        ${d.music ? `<button id="mu" title="Music" aria-label="Music on or off" aria-pressed="false">♪</button>` : ''}
         <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
         ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
@@ -508,7 +509,17 @@ export async function galleryPage(el, slug) {
 
   /* ---------- wire up ---------- */
   const $ = id => document.getElementById(id);
-  $('vg').onclick = () => $('bar').scrollIntoView({ behavior: 'smooth' });
+  // Background music: browsers only allow sound after a tap, so it starts with "View gallery" (or the ♪ button).
+  let audio = null;
+  const music = on => {
+    if (!d.music) return;
+    if (!audio) { audio = new Audio(d.music); audio.loop = true; audio.volume = 0.35; }
+    if (on) audio.play().catch(() => {}); else audio.pause();
+    const b = $('mu'); if (b) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.style.opacity = on ? 1 : 0.55; }
+    sessionStorage.setItem('jsg-mu', on ? '1' : '0');
+  };
+  if ($('mu')) { $('mu').style.opacity = 0.55; $('mu').onclick = () => music(!(audio && !audio.paused)); }
+  $('vg').onclick = () => { $('bar').scrollIntoView({ behavior: 'smooth' }); if (sessionStorage.getItem('jsg-mu') !== '0') music(true); };
   document.querySelectorAll('#sets [data-s]').forEach(b => b.onclick = () => { st.set = +b.dataset.s; st.only = false; drawGrid(); });
   if ($('fm')) $('fm').onclick = () => modal(`<h2>Find my photos</h2><p>Take a selfie and we show the photos you are in.</p>
       <p class="cgsmall">Your selfie stays on this phone. Only a face shape (numbers, not a picture) is compared with the gallery, and it is not kept.</p>

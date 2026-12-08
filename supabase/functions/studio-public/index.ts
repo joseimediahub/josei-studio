@@ -412,7 +412,9 @@ Deno.serve(async req => {
       const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea', 'gold', 'plum', 'kente', 'blush', 'sage', 'night', 'mono', 'film'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic', 'script', 'elegant', 'bold'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry'].includes(g.grid) ? g.grid : 'justified' };
       // A sent selection stays locked unless the studio pressed "Reopen" after it was sent.
       const selSent = (p: any) => p && p.sent && !(g.reopen && g.reopen[vid] && g.reopen[vid] > p.sent) ? p.sent : '';
-      const head = { title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
+      const mus = String(g.music || '').trim(), mdrive = mus.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=download&)?id=)([\w-]{20,})/);
+      const music = mdrive ? `https://drive.google.com/uc?export=download&id=${mdrive[1]}` : /^https:\/\/\S+\.(mp3|m4a|aac|ogg|wav)(\?\S*)?$/i.test(mus) ? clean(mus, 500) : '';
+      const head = { music, title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
       // Locked until the booking is fully paid?
@@ -749,6 +751,7 @@ Deno.serve(async req => {
       const notes = (Array.isArray(k.vnotes) ? k.vnotes : []);
       const view = () => ({
         code: clean(k.code, 20), title: clean(k.title, 160), status: k.status || 'In review', cuts, dl: k.dl === 'Yes',
+        style: ['cinema', 'clean', 'review'].includes(k.vstyle) ? k.vstyle : 'cinema', msg: clean(k.vmsg, 1000),
         notes: (Array.isArray(k.vnotes) ? k.vnotes : []).slice(-500).map((n: any) => ({ cut: +n.cut || 0, t: n.t === null || n.t === undefined || n.t === '' ? null : +n.t, text: clean(n.text, 1000), name: clean(n.name, 60), at: clean(n.at, 30), done: !!n.done })),
         ok: k.ok ? { name: k.ok.name, at: k.ok.at, cut: +k.ok.cut || 0 } : null,
         studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '' },

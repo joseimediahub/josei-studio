@@ -249,6 +249,7 @@ export const FORMS = {
     ['grid', 'Grid', 'select', { options: [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['square', 'Squares']], def: 'justified' }],
     ['focus', 'Cover photo focus', 'select', { options: [['center', 'Middle'], ['top', 'Top (keeps heads in)'], ['bottom', 'Bottom'], ['left', 'Left side'], ['right', 'Right side']], def: 'center', hint: 'Which part of the cover photo stays in view on phones' }],
     ['showdate', 'Show the date on the cover?', 'yesno', { def: 'Yes' }],
+    ['music', 'Background music (link)', 'url', { wide: 1, hint: 'Optional. A Drive audio file shared “Anyone with the link”, or a direct .mp3 link. Plays softly when the client taps View gallery; they can turn it off. Use music you have the right to use.' }],
     ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
     ['s2', 'Who can view', 'sect'],
     ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
@@ -314,6 +315,8 @@ export const FORMS = {
     ['cuts', 'Cuts (one per line: name | link)', 'area', { wide: 1, req: 1, hint: 'Oldest first, newest last, e.g. Cut 1 | https://drive.google.com/file/d/… Use a Drive video shared “Anyone with the link”, a YouTube (unlisted) link or a direct .mp4 link' }],
     ['status', 'Status', 'select', { options: ['Draft', 'In review', 'Changes asked', 'Approved'], def: 'In review', hint: 'Draft = the link does not open yet' }],
     ['dl', 'Let the client download the newest cut?', 'yesno', { def: 'No' }],
+    ['vstyle', 'Page style once approved', 'select', { options: [['cinema', 'Cinema (dark, the film first)'], ['clean', 'Clean (white, simple)'], ['review', 'Keep the review page']], def: 'cinema', hint: 'After the client approves, the same link becomes a delivery page in this style' }],
+    ['vmsg', 'Message under the film (after approval)', 'area', { wide: 1, hint: 'e.g. Thank you for trusting us with your story.' }],
     ['notes', 'Team notes', 'area', { wide: 1 }],
   ],
   album: [

@@ -514,7 +514,7 @@ async function filmPage(el, id) {
   let d;
   try { d = await api({ a: 'vr', r: id }); } catch (e) { return fail(el, e); }
   document.title = `${d.title} · ${d.studio.name}`;
-  let cut = Math.max(0, d.cuts.length - 1), ytTime = null;
+  let cut = Math.max(0, d.cuts.length - 1), ytTime = null, review = false;
   const myName = () => localStorage.getItem('jsg-name') || '';
   // YouTube tells the page the current time once we ask it to (no extra script needed).
   window.onmessage = e => {
@@ -523,6 +523,21 @@ async function filmPage(el, id) {
   };
   const draw = () => {
     if (!d.cuts.length) { el.innerHTML = `${head}<div class="card"><h1 class="ptitle">${esc(d.title)}</h1><p class="sub" style="text-align:center">The film is not ready yet. We'll send you a message when it is.</p></div>`; return; }
+    if (d.ok && d.style !== 'review' && !review) { // approved: the link becomes a delivery page
+      const ac = d.cuts[d.ok.cut] || d.cuts[d.cuts.length - 1], ap = player(ac.link);
+      const dl = !d.dl ? '' : ap.kind === 'drive' ? `https://drive.google.com/uc?export=download&id=${ap.id}` : ap.kind === 'file' ? ac.link : '';
+      document.body.classList.add('vdbody', 'vd-' + d.style);
+      el.innerHTML = `<div class="vdel vd-${d.style}">
+        <p class="vdk">${esc(d.studio.name)} presents</p>
+        <div class="vrp vdp">${ap.html}</div>
+        <h1 class="vdt">${esc(d.title)}</h1>
+        ${d.msg ? `<p class="vdm">${esc(d.msg).replace(/\n/g, '<br>')}</p>` : ''}
+        <div class="vda">${dl ? `<a class="btn pri" href="${esc(dl)}" target="_blank" rel="noopener">Download the film</a>` : ''}${d.studio.whatsapp ? `<a class="btn" href="https://wa.me/${esc(String(d.studio.whatsapp).replace(/\D/g, ''))}" target="_blank" rel="noopener">Message us</a>` : ''}<button class="btn" id="vdshare">Share</button></div>
+        <p class="vdf">Approved by ${esc(d.ok.name)} · ${esc(whenSigned(d.ok.at))} · <button class="cglk" id="vdrev">See the review notes</button></p></div>`;
+      document.getElementById('vdrev').onclick = () => { review = true; document.body.classList.remove('vdbody', 'vd-' + d.style); draw(); };
+      document.getElementById('vdshare').onclick = () => { const u = location.href; if (navigator.share) navigator.share({ title: d.title, url: u }).catch(() => {}); else navigator.clipboard.writeText(u).then(() => alert('Link copied')); };
+      return;
+    }
     const c = d.cuts[cut], p = player(c.link), latest = cut === d.cuts.length - 1;
     const notes = d.notes.filter(n => n.cut === cut).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9) || a.at.localeCompare(b.at));
     const canNow = p.kind !== 'drive';

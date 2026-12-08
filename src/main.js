@@ -53,7 +53,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -157,7 +157,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY;
   $('main').innerHTML = V();
   wire($('main'));
@@ -291,6 +291,46 @@ const filt = (g, ph) => `<div class="filters"><input type="search" data-filter="
 /* ==========================================================
    Dashboard
    ========================================================== */
+/* Setup checklist (Pixsilos-style onboarding): disappears once everything is ticked or hidden. */
+function setupCard() {
+  if (A() !== 'admin' || localStorage.getItem('jsg-setup-hide')) return '';
+  const S = store.settings, biz = M.biz || {}, auto = (S.system || {}).auto || {};
+  const items = [
+    [!!(biz.name && biz.whatsapp && biz.momo), 'Business name, WhatsApp and MoMo details', 'settings'],
+    [driveOn(), 'Connect Google Drive (for galleries and uploads)', 'settings'],
+    [!!(S.drive && S.drive.calendar), 'Turn on Google Calendar sync (Connect Drive again)', 'settings'],
+    [!!(S.pay && S.pay.on), 'Turn on online payments (Paystack)', 'settings'],
+    [Object.values(auto).some(Boolean), 'Switch on automatic reminders', 'settings'],
+    [!!biz.notifyPhone, 'Phone number that gets client alerts (selections, payments)', 'settings'],
+    [M.L('client').length > 0, 'Add your first client', 'clients'],
+    [M.L('booking').length > 0, 'Add your first booking', 'bookings'],
+    [M.L('gallery').some(g => galleryFiles(g).length), 'Create a gallery with photos', 'gallery'],
+    [((S.system || {}).gpresets || []).length > 0, 'Save a gallery preset (open a gallery → Save as a preset)', 'gallery'],
+    [M.L('kit').length > 0 || M.L('drop').length > 0, 'Try a brand kit or a client upload link', 'gallery'],
+  ];
+  const done = items.filter(x => x[0]).length;
+  if (done === items.length) return '';
+  return `<div class="mb">${card(`Set up your studio <small>${done} of ${items.length} done</small>`, `<div class="setbar"><i style="width:${Math.round(done / items.length * 100)}%"></i></div><div class="list">${items.map(([ok, label, go]) => `<button class="li setli${ok ? ' ok' : ''}" data-go="${go}"><span class="setck">${ok ? '✓' : ''}</span><div class="m"><b style="font-weight:${ok ? 400 : 600}">${esc(label)}</b></div></button>`).join('')}</div>`, `<button class="more" id="sethide">Hide</button>`)}</div>`;
+}
+/* This year vs last year, month by month (money in), plus bookings won. */
+function yearCard() {
+  const y = +today().slice(0, 4), mNow = +today().slice(5, 7), dNow = today().slice(5);
+  const src = { payments: M.L('payment'), expenses: M.L('expense'), bookings: M.L('booking'), clients: M.L('client') };
+  const a = monthByMonth(y, src), b = monthByMonth(y - 1, src);
+  const ytd = totals(`${y}-01-01`, today(), src.payments, src.expenses), ly = totals(`${y - 1}-01-01`, `${y - 1}-${dNow}`, src.payments, src.expenses);
+  const won = r => r.slice(0, mNow).reduce((n, x) => n + x.won, 0), wa = won(a), wb = won(b);
+  if (!ytd.rev && !ly.rev && !wa && !wb) return '';
+  const pct = (x, z) => (z ? `${x >= z ? '▲' : '▼'} ${Math.abs(Math.round((x - z) / z * 100))}%` : x ? 'new' : '–');
+  const max = Math.max(1, ...a.map(x => x.rev), ...b.map(x => x.rev));
+  const M3 = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  return `<div class="mb">${card(`${y} vs ${y - 1}`, `<div class="yrsum">
+      <div><small>Money in, so far this year</small><b>${fmt(ytd.rev)}</b><em class="${ytd.rev >= ly.rev ? 'good' : 'bad'}">${pct(ytd.rev, ly.rev)} on the same time last year (${fmt(ly.rev)})</em></div>
+      <div><small>Profit so far</small><b>${fmt(ytd.profit)}</b><em class="${ytd.profit >= ly.profit ? 'good' : 'bad'}">${pct(ytd.profit, ly.profit)} (${fmt(ly.profit)} last year)</em></div>
+      <div><small>Bookings won so far</small><b>${wa}</b><em class="${wa >= wb ? 'good' : 'bad'}">${pct(wa, wb)} (${wb} last year)</em></div></div>
+    <div class="yrch" role="img" aria-label="Money in each month, this year against last year">${a.map((x, i) => `<div class="yrm" title="${M3[i]}: ${fmt(x.rev)} this year, ${fmt(b[i].rev)} last year"><span class="yrb ly" style="height:${b[i].rev / max * 100}%"></span><span class="yrb ty${i + 1 > mNow ? ' fut' : ''}" style="height:${x.rev / max * 100}%"></span><small>${M3[i]}</small></div>`).join('')}</div>
+    <p class="hint"><span class="yrk ty"></span> ${y} &nbsp; <span class="yrk ly"></span> ${y - 1} · money in each month</p>`)}</div>`;
+}
+home.after = () => { const h = $('sethide'); if (h) h.onclick = e => { e.stopPropagation(); localStorage.setItem('jsg-setup-hide', '1'); render(); }; };
 function home() {
   const t = today(), S = M.S, me = store.me, mon = t.slice(0, 7);
   const bks = M.L('booking'), live = bks.filter(b => LIVE.includes(b.status) || b.status === 'Awaiting Deposit');
@@ -324,6 +364,7 @@ function home() {
       ${money() ? stat('invoices', 'inv', 'i-red', 'Owed to us', fmt(owed), 'Invoices', `<em class="${owing.length ? 'bad' : ''}">${owing.length} client${owing.length === 1 ? '' : 's'}</em>`) : ''}
       ${stat('equipment', 'cam', 'i-gold', 'Equipment', `${free} of ${eq.length} free`, 'Manage equipment', `<em class="${att.cos.length ? 'bad' : ''}">${att.cos.length ? att.cos.length + ' overdue' : (eq.length - free) + ' out'}</em>`)}
     </div>
+    ${setupCard()}${money() ? yearCard() : ''}
     <div class="grid g2 mb">
       ${card('Upcoming bookings', listOr(upcoming, b => bookingLi(b), 'No shoots in the next 2 weeks.', 6), `<small>next 14 days</small>`)}
       ${card('Recent activity', activity.length ? `<div class="list">${activity.map(r => { const [a, b] = actLabel(r); return `<button class="li" data-open="${r.id}"><span class="actv">${ic(actIcon[r.kind] || 'edit')}</span><div class="m"><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`; }).join('')}</div>` : '<p class="empty">Nothing yet.</p>')}
@@ -359,7 +400,7 @@ function bookings() {
   const groups = { active: b => [...EARLY, 'Confirmed', 'Rescheduled'].includes(b.status), enq: b => EARLY.includes(b.status), conf: b => ['Confirmed', 'Rescheduled'].includes(b.status), done: b => b.status === 'Completed', lost: b => ['Cancelled', 'Lost'].includes(b.status), all: () => true, board: () => true };
   const rows = all.filter(groups[g]).sort((a, b) => g === 'done' || g === 'all' || g === 'lost' ? String(b.sdate || b.edate).localeCompare(String(a.sdate || a.edate)) : String(a.sdate || '9999').localeCompare(String(b.sdate || '9999')));
   const cnt = k => all.filter(groups[k]).length;
-  return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div>
+  return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<div class="row"><button class="btn" id="frommsg" title="Paste a client's WhatsApp message and the app fills in the booking">${ic('wa')}From a message</button><button class="btn pri" data-new="booking">${ic('plus')}New booking</button></div>` : ''}</div>
     ${tabBar('bk', [['board', 'Board'], ['active', `Active (${cnt('active')})`], ['enq', `Enquiries (${cnt('enq')})`], ['conf', `Confirmed (${cnt('conf')})`], ['done', `Completed (${cnt('done')})`], ['lost', 'Cancelled / lost'], ['all', 'All']], 'active')}
     ${g === 'board' ? boardHTML(all) : `<section class="card">${filt('bk', 'Search by client, code, service, place…')}
     ${rows.length ? `<div class="tw"><table><thead><tr><th>Client</th><th>Service</th><th>Shoot date</th><th>Status</th>${money() ? '<th class="n">Total</th><th>Payment</th>' : ''}<th>Staff</th></tr></thead><tbody>
@@ -378,7 +419,36 @@ function boardHTML(all) {
   return `<p class="hint mb">${can('booking') ? 'Drag a card to another column to move it (moving to Confirmed makes the job). On a phone, open the booking and use “Move to”.' : 'Tap a card to open it.'}</p>
     <div class="board">${cols.map(s => { const l = live.filter(b => (b.status || 'New Enquiry') === s).sort((a, b) => String(a.sdate || '9').localeCompare(String(b.sdate || '9'))); return `<section class="bcol" data-st="${esc(s)}"><h3>${esc(s)} <small>${l.length}</small></h3>${l.map(card2).join('')}</section>`; }).join('')}</div>`;
 }
+/* ---------- paste a WhatsApp enquiry → a booking ready to quote (Lenslyst-style) ---------- */
+async function fromMessage() {
+  const { readEnquiry } = await import('./parse.js');
+  const { CAT26 } = await import('./catalog.js');
+  open(`<div class="sh"><h2>Booking from a message</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">Paste the client's WhatsApp message. The app picks out the shoot, package, date, time, place, name and phone. You check it, then send the quote.</p>
+    <label class="fld wide"><textarea id="fmt" rows="7" placeholder="e.g. Hi, I'm Ama. I want photos for my son's 5th birthday on 19th December at 2pm in Bolga, the signature package. 0241234567"></textarea></label>
+    <div id="fmr" class="mb"></div><div class="fa"><button class="btn pri" id="fmgo" disabled>Make the booking</button></div>`, s => {
+    let r = null;
+    const read = () => {
+      const txt = $('fmt').value.trim(); r = txt ? readEnquiry(txt, CAT26) : null;
+      const hit = r && r.phone ? findByPhone(M.L('client'), r.phone) : null;
+      if (r) r.client = hit;
+      const row = (l, v, warn) => `<div><span>${l}</span>${v ? esc(v) : `<em style="color:var(--mute)">${warn || 'not found'}</em>`}</div>`;
+      $('fmr').innerHTML = r ? `<div class="det">${row('Shoot', r.cat ? r.cat.short : '')}${row('Package', r.pkg ? `${r.pkg} · ${fmt(r.price)}${r.guessedTier ? ' (most booked, no level named)' : ''}` : '')}${row('Extras', r.extras.map(x => x[0]).join(', '), 'none')}${row('Date', r.date && dayLabel(r.date, true))}${row('Time', r.time && timeLabel(r.time))}${row('Place', r.place)}${row('Express', r.express && `Within ${r.express.replace('h', ' hours')}`, 'standard')}${row('Client', hit ? `${hit.name} (already a client)` : [r.name, r.phone].filter(Boolean).join(' · '), 'new: you will pick or add them')}</div>` : '';
+      $('fmgo').disabled = !r;
+    };
+    $('fmt').oninput = read;
+    $('fmgo').onclick = () => {
+      let cid = r.client ? r.client.id : '';
+      if (!cid && r.phone && r.name && confirm(`Add ${r.name} (${r.phone}) as a new client?`)) cid = M.add('client', { name: r.name, phone: r.phone, ctype: 'Individual', source: 'WhatsApp', pref: 'WhatsApp', active: 'Active', added: today() });
+      const preset = { client: cid, service: r.cat ? r.cat.service : '', etype: r.cat ? r.cat.etype : '', package: r.pkg, pprice: r.price || '', sdate: r.date, stime: r.time, loc: r.place, express: r.express,
+        extras: r.extras.reduce((n, x) => n + num(x[1]), 0) || '', depp: r.cat ? r.cat.dep : '', source: 'WhatsApp', status: 'New Enquiry', notes: (r.extras.length ? 'Extras: ' + r.extras.map(x => x[0]).join(', ') + '\n' : '') + 'Message: ' + $('fmt').value.trim().slice(0, 1500) };
+      close();
+      setTimeout(() => edit('booking', null, preset, id => { if (id && confirm('Booking saved. Open the quotation to send it?')) docSheet('quotation', id); }), 150);
+    };
+  });
+}
 bookings.after = () => {
+  const fm = $('frommsg'); if (fm) fm.onclick = fromMessage;
   document.querySelectorAll('.bcard').forEach(c => {
     c.onclick = () => go('booking', c.dataset.bid);
     c.ondragstart = e => { e.dataTransfer.setData('text/plain', c.dataset.bid); c.classList.add('drag'); };
@@ -843,6 +913,87 @@ function docSheet(type, bookingId, paymentId) {
 /* ==========================================================
    Equipment & gallery
    ========================================================== */
+/* ---------- recycle bin (Pixsilos-style): anything deleted in the last 30 days can be put back ---------- */
+function trashView() {
+  if (A() !== 'admin') return `<div class="card"><h1>Not available</h1><p class="sub">The recycle bin is for the admin.</p></div>`;
+  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const hide = ['gstat', 'paylog', 'remlog', 'visitor'];
+  const l = [...store.rows.values()].filter(r => r.deleted && !hide.includes(r.kind) && KINDS[r.kind] && String(r.updated_at) >= since).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  const label = r => { const d = r.data || {}; return [d.code, r.kind === 'booking' ? cname(d.client) : d.name || d.title || d.task || d.desc || ''].filter(Boolean).join(' · ') || KINDS[r.kind][2]; };
+  return `<div class="ph"><div><h1>Recycle bin</h1><p class="sub">Things deleted in the last 30 days. Put one back and it returns exactly as it was.</p></div></div>
+    <section class="card">${l.length ? `<div class="list">${l.map(r => `<div class="li"><span class="actv">${ic('out')}</span><div class="m"><b>${esc(label(r))}</b><small>${esc(KINDS[r.kind][2])} · deleted ${ago(r.updated_at)}${r.updated_by ? ' by ' + esc(store.who(r.updated_by)) : ''}${r.kind === 'gallery' ? ' · photos in Drive stay in Drive’s own bin for 30 days' : ''}</small></div><div class="r"><button class="btn sm" data-restore="${esc(r.id)}">Put back</button></div></div>`).join('')}</div>` : '<p class="empty">The recycle bin is empty.</p>'}</section>`;
+}
+trashView.after = () => document.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => {
+  const r = store.rows.get(b.dataset.restore); if (!r) return;
+  store.put(r.kind, { ...r.data }, r.id);
+  toast(`${KINDS[r.kind][2]} put back`, 'ok');
+});
+
+/* ---------- smart photo search across every gallery (CLIP, runs on this computer) ---------- */
+let psRes = null, psQ = '', psBusy = false;
+function psearch() {
+  const gals = M.L('gallery'), total = gals.reduce((n, g) => n + galleryFiles(g).length, 0);
+  const byG = new Map(gals.map(g => [g.id, g]));
+  const res = (psRes || []).filter(r => byG.has(r.gallery));
+  return `<div class="ph"><div><h1>Photo search</h1><p class="sub">Find photos by what is in them, across all ${gals.length} galleries (${total} photos)</p></div></div>
+    <section class="card mb"><form id="psf" class="row"><input name="q" value="${esc(psQ)}" placeholder="e.g. children at a borehole, nurse holding a baby, bride laughing" style="flex:1;min-width:220px" autocomplete="off"><button class="btn pri" id="psgo">Search</button></form><p class="hint" id="psm"></p>
+      ${psRes ? (res.length ? `<div class="pgrid">${res.map(r => { const g = byG.get(r.gallery), f = galleryFiles(g).find(x => x.id === r.photo); return `<figure data-go="gal" data-arg="${g.id}" style="cursor:pointer" title="${esc((g.title || '') + ' · ' + ((f && f.n) || ''))}">${tImg(r.photo)}<figcaption>${esc(g.title || 'Gallery')}</figcaption></figure>`; }).join('')}</div>` : '<p class="empty">Nothing close. Try other words, or scan the photos below first.</p>') : ''}</section>
+    <section class="card"><h2>Photo index <small id="psc">checking…</small></h2>
+      <p class="sub mb">The app looks at each photo once, here on this computer, and saves only a list of numbers describing it. The first time it downloads the free AI model (about 150 MB), then the browser keeps it. Scan again after adding galleries.</p>
+      <button class="btn" id="psscan"${psBusy ? ' disabled' : ''}>Scan new photos</button><div class="upbar" style="margin-top:10px"><i id="psbar" style="width:0"></i></div><p class="hint" id="psp"></p></section>`;
+}
+async function clipKeys() {
+  const have = new Set();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await store.sb.from('studio_clip').select('gallery,photo').range(from, from + 999);
+    if (error) throw error;
+    data.forEach(r => have.add(r.gallery + '/' + r.photo));
+    if (data.length < 1000) return have;
+  }
+}
+psearch.after = async () => {
+  const gals = M.L('gallery'), all = gals.flatMap(g => galleryFiles(g).map(f => ({ g: g.id, id: f.id })));
+  const f = $('psf'), msg = $('psm');
+  f.onsubmit = async e => {
+    e.preventDefault(); psQ = f.q.value.trim(); if (!psQ) return;
+    $('psgo').disabled = true; msg.textContent = 'Thinking… (the first search downloads the AI model, so it takes a moment)';
+    try {
+      const { wordsVec } = await import('./clip.js');
+      const q = await wordsVec(psQ);
+      const { data, error } = await store.sb.rpc('studio_clip_search', { q: JSON.stringify(q), k: 120 });
+      if (error) throw error;
+      psRes = (data || []).filter(r => r.score > 0.18).slice(0, 80); render();
+    } catch (er) { msg.textContent = er.message; $('psgo').disabled = false; }
+  };
+  let have;
+  try { have = await clipKeys(); } catch (e) { if ($('psc')) $('psc').textContent = e.message; return; }
+  const todo = all.filter(x => !have.has(x.g + '/' + x.id));
+  if ($('psc')) $('psc').textContent = `${all.length - todo.length} of ${all.length} photos scanned`;
+  $('psscan').onclick = async () => {
+    if (!todo.length) return toast('Every photo is scanned already', 'ok');
+    psBusy = true; $('psscan').disabled = true;
+    const { photoVec } = await import('./clip.js');
+    let done = 0, fails = 0, batch = [];
+    const flush = async () => { if (!batch.length) return; const b = batch; batch = []; const { error } = await store.sb.from('studio_clip').upsert(b); if (error) throw error; };
+    try {
+      for (const x of todo) {
+        if (view !== 'psearch') break; // left the page: stop, carry on next time
+        // Small copy from Google first; when Google says "too many" (429), read the file through Drive instead.
+        let vec = null;
+        for (let t = 0; t < 4 && !vec; t++) { try { vec = await photoVec(t ? await driveBlob(store, x.id) : thumb(x.id, 384)); } catch { if (t) await new Promise(r => setTimeout(r, 1500 * t)); } }
+        if (vec) batch.push({ gallery: x.g, photo: x.id, e: JSON.stringify(vec) }); else fails++;
+        done++;
+        if (batch.length >= 20) await flush();
+        if ($('psbar')) $('psbar').style.width = Math.round(done / todo.length * 100) + '%';
+        if ($('psp')) $('psp').textContent = `Scanning ${done} of ${todo.length}…${fails ? ` (${fails} could not be read)` : ''}`;
+      }
+      await flush();
+      toast(`Scanned ${done - fails} photos`, 'ok');
+    } catch (e) { toast(e.message, 'error'); }
+    psBusy = false; if (view === 'psearch') render();
+  };
+};
+
 /* ---------- one film review: the client's time-stamped notes, tick them off as you fix them ---------- */
 function vrView() {
   tabs.gl = 'vr';
@@ -891,6 +1042,16 @@ function galShare(g) {
   const c = M.client(g.client); if (!c) return '';
   return M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your photos are ready! 🎉\n\n${g.title}\n${galLink(g)}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\nTap a photo to see it big, and the heart to mark your favourites.`));
 }
+/* Named gallery presets (Pixsilos-style): design + protection + download + selection settings, reused. */
+const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music'];
+const gPresets = () => ((store.settings.system || {}).gpresets || []).filter(p => p && p.name);
+function presetPick(then) {
+  open(`<div class="sh"><h2>Choose a preset</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="list">${gPresets().map((p, i) => `<div class="li"><button class="m" data-pp="${i}" style="text-align:left;background:none;border:0;font:inherit;cursor:pointer"><b>${esc(p.name)}</b><small>${esc(Object.keys(p.values).length + ' settings' + (p.values.sel === 'Yes' ? ' · photo selection' : '') + (p.values.theme ? ' · ' + p.values.theme : ''))}</small></button>${A() === 'admin' ? `<div class="r"><button class="btn sm del" data-pd="${i}">Delete</button></div>` : ''}</div>`).join('')}</div>`, s => {
+    s.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { const p = gPresets()[+b.dataset.pp]; close(); then(p); });
+    s.querySelectorAll('[data-pd]').forEach(b => b.onclick = async () => { const p = gPresets()[+b.dataset.pd]; if (!confirm(`Delete the preset “${p.name}”?`)) return; await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: gPresets().filter(x => x !== p) } }); close(); toast('Preset deleted'); });
+  });
+}
 function galCard(g, i) {
   const n = galleryFiles(g).length, st = gstat(g), c = M.client(g.client), wa = galShare(g);
   const bg = g.cover ? `url("${thumb(g.cover, 800)}") center/cover` : ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)'][i % 2];
@@ -903,7 +1064,7 @@ function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'all' && can('gallery', true) && gPresets().length ? `<button class="btn" id="gnewp">New from a preset</button>` : ''}${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
     ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['drop', 'Upload links'], ['kit', 'Brand kits'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
   if (g === 'drop' || g === 'kit') {
     const l = M.L(g).sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
@@ -957,6 +1118,8 @@ function gallery() {
 }
 gallery.after = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
 
+{ const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); }; }
+
 /* one gallery: sets, upload, cover, client picks */
 let galSet = 0;
 const ups = {}; // galleryId → { done, total, pct, fails, running }
@@ -977,7 +1140,7 @@ function galView() {
       <div class="stat"><div class="t"><span class="ico i-blue">${ic('eye')}</span><div><div class="l">Views</div><div class="v">${num(st.views)}</div></div></div><div class="f">${st.last ? 'Last opened ' + ago(st.last) : 'Not opened yet'}</div></div>
       <div class="stat"><div class="t"><span class="ico i-red">${ic('heart')}</span><div><div class="l">Client favourites</div><div class="v">${favCount(st)}</div></div></div><div class="f">${people.length} person${people.length === 1 ? '' : 's'}${num(st.dls) ? ` · ${num(st.dls)} downloads` : ''}</div></div>
     </div>
-    <div class="row mb">${flags.map(f => chip(/Locked/.test(f) ? 'c-red' : 'c-grey', f)).join('')}${A() === 'admin' ? `<button class="more" id="gdef" title="Save this gallery's design and settings as the starting point for new galleries">Use these settings for new galleries</button>` : ''}</div>
+    <div class="row mb">${flags.map(f => chip(/Locked/.test(f) ? 'c-red' : 'c-grey', f)).join('')}${A() === 'admin' ? `<button class="more" id="gdef" title="Save this gallery's design and settings as the starting point for new galleries">Use these settings for new galleries</button><button class="more" id="gpsave" title="Save this gallery's design and settings under a name, e.g. Wedding">Save as a preset</button>` : ''}${ed && gPresets().length ? `<button class="more" id="gpapply">Apply a preset</button>` : ''}</div>
     ${!driveOn() && ed ? `<div class="card mb note-card"><b>Google Drive is not connected yet,</b> so photos can't be uploaded. ${A() === 'admin' ? `<button class="btn sm pri" data-go="settings">Set up Drive</button>` : 'Ask George to connect it under Settings.'}</div>` : ''}
     <div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-gset="${i}" aria-pressed="${!tabs.gpick && i === galSet}">${esc(s.name)} <small>${(s.files || []).length}</small></button>`).join('')}<button data-gpick aria-pressed="${picks}">♥ Client picks <small>${favCount(st)}</small></button><button data-gpt aria-pressed="${tabs.gpick === 'pt'}">👥 Participants <small>${participants(g).length}</small></button><button data-gact aria-pressed="${tabs.gpick === 'act'}">📈 Activity</button>${g.faces === 'Yes' || ftab ? `<button data-gface aria-pressed="${ftab}">🤳 Faces</button>` : ''}${ed ? `<button data-gaddset title="Add a set">+ Set</button>` : ''}</div>
     ${ftab ? `<section class="card"><h2>Face search <small>guests take a selfie and see only their photos</small></h2>
@@ -996,7 +1159,8 @@ function galView() {
         <label class="btn pri${driveOn() ? '' : ' dis'}">${ic('up')}Add photos<input type="file" id="gfiles" multiple accept="image/*,.heic" hidden${driveOn() ? '' : ' disabled'}></label>
         <span class="hint" id="upmsg">${up ? (up.running ? `Uploading ${up.done} of ${up.total}…` : `Last upload: ${up.total - up.fails} added${up.fails ? `, <b style="color:var(--red)">${up.fails} failed</b> (try those again)` : ''}`) : 'Or drag photos here. They go straight into your Google Drive.'}</span>
         <div class="upbar"><i id="upbar" style="width:${up && up.running ? Math.round(up.pct * 100) : 0}%"></i></div></div>` : ''}
-      ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.map(f => `<figure data-ph="${f.id}"${f.id === g.cover ? ' class="cov"' : ''}>${tImg(f.id)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}</figure>`).join('')}</div>` : '<p class="empty">No photos in this set yet.</p>'}
+      ${(sets[galSet].files || []).length ? `<div class="row mb" style="gap:6px;align-items:center"><span class="hint">Team stars (only your team sees these):</span>${[0, 3, 4, 5].map(n => `<button class="chip${(+tabs.gstar || 0) === n ? ' on' : ''}" data-gstar="${n}">${n ? '★'.repeat(n) + (n < 5 ? '+' : '') : 'All'}</button>`).join('')}</div>` : ''}
+      ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.filter(f => !+tabs.gstar || ((g.stars || {})[f.id] || 0) >= +tabs.gstar).map(f => `<figure data-ph="${f.id}"${f.id === g.cover ? ' class="cov"' : ''}>${tImg(f.id)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}${(g.stars || {})[f.id] ? `<i class="tstar">${'★'.repeat(g.stars[f.id])}</i>` : ''}</figure>`).join('') || '<p class="empty">No photos with that many stars yet.</p>'}</div>` : '<p class="empty">No photos in this set yet.</p>'}
     </section>`}`;
 }
 galView.after = () => {
@@ -1005,6 +1169,14 @@ galView.after = () => {
   document.querySelectorAll('[data-gset]').forEach(b => b.onclick = () => { galSet = +b.dataset.gset; tabs.gpick = ''; render(); });
   const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'slide', 'social']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const gp = document.querySelector('[data-gpick]'); if (gp) gp.onclick = () => { tabs.gpick = 'y'; render(); };
+  document.querySelectorAll('[data-gstar]').forEach(b => b.onclick = () => { tabs.gstar = b.dataset.gstar; render(); });
+  const gps = $('gpsave'); if (gps) gps.onclick = async () => {
+    const name = (prompt('Name this preset (e.g. Wedding, NGO field trip, Graduation):') || '').trim(); if (!name) return;
+    const values = {}; PRESET_KEYS.forEach(k => { if (g[k] !== undefined && g[k] !== '') values[k] = g[k]; });
+    const list = gPresets().filter(p => p.name.toLowerCase() !== name.toLowerCase()).concat([{ name, values }]);
+    try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: list } }); toast(`Preset “${name}” saved`, 'ok'); render(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const gpa = $('gpapply'); if (gpa) gpa.onclick = () => presetPick(p => { M.save('gallery', g.id, { ...p.values }); toast(`“${p.name}” applied`, 'ok'); });
   document.querySelectorAll('[data-seldone]').forEach(b => b.onclick = () => { const g2 = M.get(g.id); M.save('gallery', g.id, { selDone: { ...(g2.selDone || {}), [b.dataset.seldone]: new Date().toISOString() } }); });
   document.querySelectorAll('[data-reopen]').forEach(b => b.onclick = () => { if (!confirm('Let this client change their selection again?')) return; const g2 = M.get(g.id); M.save('gallery', g.id, { reopen: { ...(g2.reopen || {}), [b.dataset.reopen]: new Date().toISOString() } }); });
   const gpt = document.querySelector('[data-gpt]'); if (gpt) gpt.onclick = () => { tabs.gpick = 'pt'; render(); };
@@ -1081,9 +1253,16 @@ async function faceScan(g, files, known) {
 }
 
 async function galUpload(gid, fileList) {
-  const files = [...fileList];
+  let files = [...fileList];
   if (!files.length) return;
   if (ups[gid] && ups[gid].running) return toast('Please wait for the current upload to finish.', 'error');
+  // Duplicate check: same file name already anywhere in this gallery (or picked twice).
+  const have = new Set(galleryFiles(M.get(gid)).map(f => String(f.n).toLowerCase())), seen = new Set();
+  const dupes = files.filter(f => { const k = f.name.toLowerCase(), d = have.has(k) || seen.has(k); seen.add(k); return d; });
+  if (dupes.length) {
+    const skip = confirm(`${dupes.length} of these ${dupes.length === 1 ? 'photo is' : 'photos are'} already in this gallery:\n${dupes.slice(0, 8).map(f => f.name).join('\n')}${dupes.length > 8 ? `\n…and ${dupes.length - 8} more` : ''}\n\nOK = skip them (recommended). Cancel = upload them again anyway.`);
+    if (skip) { files = files.filter(f => !dupes.includes(f)); if (!files.length) return toast('Nothing new to add — all of those are already here.'); }
+  }
   const setName = ((M.get(gid).sets || [])[galSet] || { name: 'Highlights' }).name;
   const up = ups[gid] = { done: 0, total: files.length, pct: 0, fails: 0, running: true };
   const paint = () => { const bar = $('upbar'), msg = $('upmsg'); if (bar) bar.style.width = Math.round(up.pct * 100) + '%'; if (msg && up.running) msg.textContent = `Uploading ${up.done} of ${up.total}… keep this page open`; };
@@ -1124,10 +1303,12 @@ function photoSheet(gid, fid) {
   const f = ss[si].files.find(x => x.id === fid);
   open(`<div class="sh"><h2>${esc(f.n)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <div class="ppv">${tImg(fid, 1200)}</div>
+    <div class="row" style="gap:4px;align-items:center;margin:8px 0"><span class="hint">Team stars:</span>${[1, 2, 3, 4, 5].map(n => `<button class="tsb${((g.stars || {})[fid] || 0) >= n ? ' on' : ''}" data-ts="${n}" aria-label="${n} stars">★</button>`).join('')}<button class="more" data-ts="0">Clear</button></div>
     ${ss.length > 1 ? `<label class="fld wide"><span>Set</span><select id="mvs">${ss.map((s, i) => `<option value="${i}"${i === si ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     <div class="fa"><button class="btn del l" id="prm">${ic('trash')}Remove</button><button class="btn" id="pcv"${g.cover === fid ? ' disabled' : ''}>Make cover</button><button class="btn pri" data-close>Done</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('pcv').onclick = () => { M.save('gallery', gid, { cover: fid }); close(); toast('Cover photo set', 'ok'); };
+    sh.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const n = +b.dataset.ts, stars = { ...(M.get(gid).stars || {}) }; if (n) stars[fid] = n; else delete stars[fid]; M.save('gallery', gid, { stars }); sh.querySelectorAll('.tsb').forEach(x => x.classList.toggle('on', +x.dataset.ts <= n)); });
     const mv = $('mvs'); if (mv) mv.onchange = () => { const to = +mv.value; ss[si].files = ss[si].files.filter(x => x.id !== fid); ss[to].files.push(f); ss[to].files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })); M.save('gallery', gid, { sets: ss }); close(); toast('Moved to ' + ss[to].name, 'ok'); };
     $('prm').onclick = async () => {
       if (!confirm(`Remove ${f.n} from this gallery? It goes to your Google Drive bin (you can restore it there for 30 days).`)) return;
