@@ -1071,4 +1071,17 @@ function edit(kind, id, preset = {}, after) {
 /* ---------- start ---------- */
 if (/^#(book|review|portfolio|g)\b/.test(location.hash)) publicPage($('app'));
 else boot();
-if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js');
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),
+  // then reload into it, except while photos are uploading.
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  });
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    const reload = () => (Object.values(ups).some(u => u.running) ? setTimeout(reload, 5000) : location.reload());
+    reload();
+  });
+}
