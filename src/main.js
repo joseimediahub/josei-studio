@@ -1,0 +1,897 @@
+// jOsei Studio: bookings, clients, payments & invoices, jobs, tasks, calendar, equipment,
+// reports and reminders for the team, live on every phone, tablet and laptop.
+import './styles.css';
+import { Store, getConfig } from './store.js';
+import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, canRead, canWrite, seesMoney } from './model.js';
+import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
+import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart } from './logic.js';
+import { docData, docHTML, docText, printDoc } from './docs.js';
+import { publicPage, starsHTML, reviewCard } from './book.js';
+
+/* ---------- icons (24px line icons) ---------- */
+const P = {
+  home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', book: 'M4 5h16v15H4zM8 3v4M16 3v4M4 10h16', users: 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M21 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8',
+  cal: 'M4 5h16v15H4zM8 3v4M16 3v4M4 10h16M8 14h2M14 14h2M8 17h2', work: 'M4 7h16v12H4zM9 7V5h6v2M4 12h16', team: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0',
+  cam: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8', gallery: 'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M15 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2', inv: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  set: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1',
+  money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 9v.01M18 15v.01', out: 'M12 3v12M7 10l5 5 5-5M5 21h14', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M21 21l-4.3-4.3', plus: 'M12 5v14M5 12h14',
+  more: 'M5 12h.01M12 12h.01M19 12h.01', logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', phone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z',
+  wa: 'M3 21l1.7-5A8.5 8.5 0 1 1 8 19.4z', check: 'M5 12l5 5L20 7', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 3', task: 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11',
+  gift: 'M4 11h16v9H4zM2 7h20v4H2zM12 7v13M12 7H8a2 2 0 1 1 0-4c3 0 4 4 4 4M12 7h4a2 2 0 1 0 0-4c-3 0-4 4-4 4', edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z', print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z', follow: 'M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z',
+};
+const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+
+/* ---------- state ---------- */
+const store = new Store({ onChange: () => render(), onStatus: (t, k) => setSync(t, k) });
+const M = new Model(store);
+let view = 'home', arg = '', tabs = {}, query = '';
+const today = () => todayISO();
+const A = () => store.access;
+const money = () => seesMoney(A());
+const can = (k, isNew) => canWrite(A(), k, isNew);
+const ctx = () => ({ lists: M.lists, staffNames: M.staffNames(), readOnly: false });
+const initials = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const ago = iso => { if (!iso) return 'not saved yet'; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' days ago'; };
+const cname = id => { const c = M.client(id); return c ? c.name : ''; };
+const dbadge = s => okDate(s) ? `<div class="dbadge"><b>${+s.slice(8)}</b><small>${MN[+s.slice(5, 7) - 1].slice(0, 3)}</small></div>` : '<div class="dbadge"><b>–</b><small>date</small></div>';
+
+/* ---------- theme ---------- */
+const THEME = 'josei-studio-theme';
+const applyTheme = () => { const t = localStorage.getItem(THEME) || 'light'; document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; };
+applyTheme();
+
+/* ---------- navigation ---------- */
+const NAV = [
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
+  ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['reviews', 'Reviews', 'star'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['settings', 'Settings', 'set'],
+];
+const navOK = n => n[3] !== 'money' || money();
+function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
+function fromHash() {
+  const h = location.hash.replace(/^#/, '');
+  const [v, a] = h.split('/');
+  view = v || 'home'; arg = a || '';
+  if (isOpen()) close();
+  render(); window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', fromHash);
+
+/* ---------- sync label ---------- */
+function setSync(t, k) {
+  const el = $('sync'); if (!el) return;
+  el.querySelector('span').textContent = t;
+  el.style.setProperty('--dot', { ok: '#1a8f4c', busy: '#c9a227', warn: '#b7791f', error: '#b10303' }[k] || '#9aa');
+  el.title = t;
+  if (k === 'error' && /role/.test(t)) toast("That change isn't allowed for your role, so it was undone.", 'error');
+}
+
+/* ==========================================================
+   Boot
+   ========================================================== */
+async function boot() {
+  if (!getConfig()) { $('app').innerHTML = `<div class="gate"><div class="card"><h1>Not connected</h1><p class="sub">This copy of the app was built without its database settings.</p></div></div>`; return; }
+  const ok = await store.connect();
+  store.onDenied = () => toast("That change isn't allowed for your role, so it was undone.", 'error');
+  store.sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(passwordSheet, 300); });
+  if (!ok) return signInScreen();
+  shell(); fromHash();
+  store.sync();
+  window.addEventListener('online', () => store.sync());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
+}
+
+function signInScreen(msg) {
+  $('app').innerHTML = `<div class="gate"><div class="card">
+    <img src="./letterhead.png" alt="jOsei Media">
+    <h1>Sign in to jOsei Studio</h1><p class="sub">Bookings, clients, jobs and payments for the team</p>
+    <form id="si"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" required></label>
+    <label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" required></label>
+    <button class="btn pri">Sign in</button>${msg ? `<p class="sub" style="color:var(--red)">${esc(msg)}</p>` : ''}</form>
+    <button class="lk" id="fp">Forgot password?</button></div></div>`;
+  $('si').onsubmit = async e => {
+    e.preventDefault(); const f = e.target; f.querySelector('button').disabled = true;
+    try { await store.signIn(f.email.value.trim(), f.pw.value); shell(); fromHash(); store.sync(); }
+    catch (er) { signInScreen(/invalid/i.test(er.message) ? 'Wrong email or password.' : er.message); }
+  };
+  $('fp').onclick = async () => {
+    const em = document.querySelector('#si [name=email]').value.trim();
+    if (!em) return toast('Type your email first, then tap Forgot password.');
+    try { await store.resetPassword(em); toast('Check your email for a reset link.', 'ok'); } catch (er) { toast(er.message, 'error'); }
+  };
+}
+
+function shell() {
+  $('app').innerHTML = `<div class="app">
+    <aside class="side"><div class="logo"><img src="./logo-192.png" alt=""><div>jOsei Studio<small>Studio manager</small></div></div>
+      <nav id="snav"></nav><div class="me" id="me"></div></aside>
+    <div><div class="top"><img class="mlogo" src="./logo-192.png" alt="">
+      <div class="search">${ic('search')}<input id="q" type="search" placeholder="Search clients, bookings, jobs, gear…" autocomplete="off" aria-label="Search"><div class="sres" id="sres" hidden></div></div>
+      <div class="sync" id="sync"><span>…</span></div>
+      <button class="ib" id="bell" aria-label="Needs attention">${ic('bell')}<b class="badge" id="bcount" hidden></b></button></div>
+      <main id="main"></main></div></div>
+    <nav class="bnav" id="bnav"></nav>`;
+  $('bell').onclick = attentionSheet;
+  const q = $('q');
+  q.oninput = () => { query = q.value; searchResults(); };
+  q.onfocus = () => { if (q.value) searchResults(); };
+  q.onblur = () => setTimeout(() => { $('sres').hidden = true; }, 200);
+}
+
+function chrome() {
+  if (!$('snav')) return;
+  const cur = { booking: 'bookings', client: 'clients', job: 'work', tasks: 'work', appts: 'calendar', dates: 'followups', rates: 'settings', more: 'more' }[view] || view;
+  const att = attention();
+  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}</button>`).join('');
+  const me = store.me;
+  $('me').innerHTML = me ? `<div class="av">${initials(me.name)}</div><div><b>${esc(me.name)}</b><small>${esc(me.role || me.access)}</small></div><button id="so" aria-label="Sign out" title="Sign out">${ic('logout')}</button>` : '';
+  $('bnav').innerHTML = [['home', 'Home', 'home'], ['bookings', 'Bookings', 'book'], ['+', '', 'plus'], ['work', 'Work', 'work'], ['more', 'More', 'more']]
+    .map(([v, l, i]) => v === '+' ? `<button class="plus" data-add aria-label="Add">+</button>` : `<button data-go="${v}"${cur === v || (v === 'more' && !['home', 'bookings', 'work'].includes(cur)) ? ' aria-current="page"' : ''}>${ic(i)}${l}</button>`).join('');
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  const add = document.querySelector('[data-add]'); if (add) add.onclick = addMenu;
+  const so = $('so'); if (so) so.onclick = signOut;
+  const n = att.total; $('bcount').hidden = !n; $('bcount').textContent = n > 99 ? '99+' : n;
+}
+async function signOut() { if (!confirm('Sign out of jOsei Studio on this device?')) return; await store.signOut(); signInScreen(); }
+
+/* ==========================================================
+   Render
+   ========================================================== */
+function render() {
+  if (!store.signedIn) return;
+  if (!$('main')) shell();
+  M.refresh();
+  chrome();
+  if (!store.me) {
+    $('main').innerHTML = store.staff.length || store.ver > 2 ? `<div class="card"><h1>You're signed in, but not on the team yet</h1><p class="sub">Signed in as ${esc(store.email)}. Ask George to add you under Team, then pull to refresh.</p><div class="row" style="margin-top:12px"><button class="btn" id="rs">Try again</button><button class="btn" id="so2">Sign out</button></div></div>` : '<p class="empty">Loading…</p>';
+    const rs = $('rs'); if (rs) rs.onclick = () => store.resync();
+    const so = $('so2'); if (so) so.onclick = signOut;
+    return;
+  }
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
+  const keepY = window.scrollY;
+  $('main').innerHTML = V();
+  wire($('main'));
+  if (V.after) V.after();
+  window.scrollTo(0, keepY);
+}
+
+/** Generic click wiring: data-go, data-open (record id), data-edit, data-add-kind, data-tab, data-wa etc. */
+function wire(root) {
+  root.querySelectorAll('[data-go]').forEach(b => b.onclick = e => { e.stopPropagation(); go(b.dataset.go, b.dataset.arg || ''); });
+  root.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); openRecord(b.dataset.open); });
+  root.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.stopPropagation(); const r = M.get(b.dataset.edit); if (r) edit(kindOf(b.dataset.edit), r.id); });
+  root.querySelectorAll('[data-new]').forEach(b => b.onclick = e => { e.stopPropagation(); edit(b.dataset.new, null, b.dataset.preset ? JSON.parse(b.dataset.preset) : {}); });
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { const [g, v] = b.dataset.tab.split(':'); tabs[g] = v; render(); });
+  root.querySelectorAll('[data-filter]').forEach(i => { i.oninput = () => { tabs['f_' + i.dataset.filter] = i.value; filterRows(root, i.dataset.filter, i.value); }; if (i.value) filterRows(root, i.dataset.filter, i.value); });
+  root.querySelectorAll('[data-doc]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t, bid, pid] = b.dataset.doc.split(':'); docSheet(t, bid, pid); });
+  root.querySelectorAll('[data-set]').forEach(b => b.onclick = e => { e.stopPropagation(); const [id, k, v] = b.dataset.set.split('|'); quickSet(id, k, v); });
+  root.querySelectorAll('[data-pay]').forEach(b => b.onclick = e => { e.stopPropagation(); payFor(b.dataset.pay); });
+  root.querySelectorAll('a[href^="https://wa.me"],a[href^="tel:"]').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
+}
+function filterRows(root, g, q) {
+  const s = q.trim().toLowerCase();
+  root.querySelectorAll(`[data-row="${g}"]`).forEach(r => { r.hidden = s && !r.textContent.toLowerCase().includes(s) && !(r.dataset.find || '').toLowerCase().includes(s); });
+}
+const kindOf = id => { const r = store.rows.get(id); return r ? r.kind : ''; };
+function openRecord(id) {
+  const k = kindOf(id);
+  if (k === 'booking') return go('booking', id);
+  if (k === 'client') return go('client', id);
+  if (k === 'job') return go('job', id);
+  edit(k, id);
+}
+function quickSet(id, k, v) {
+  const kind = kindOf(id); if (!can(kind)) return toast("Your role can't change that.", 'error');
+  M.save(kind, id, { [k]: v });
+  toast(`${KINDS[kind][2]} updated: ${v || 'cleared'}`, 'ok');
+}
+
+/* ---------- attention (bell) ---------- */
+function attention() {
+  const t = today(), S = M.S, mine = store.me ? store.me.name : '';
+  const jobs = M.L('job').filter(j => !JOB_DONE.includes(j.status)).map(j => ({ j, due: M.jobDue(j) })).filter(x => okDate(x.due) && daysBetween(t, x.due) <= S.dueSoon);
+  const tasks = M.L('task').filter(x => !['Completed', 'Delivered'].includes(x.status) && okDate(x.due) && x.due <= addDays(t, 1) && (!mine || !x.who || x.who === mine || A() !== 'staff'));
+  const fus = M.L('followup').filter(f => ['Open', 'Rescheduled', 'No Response'].includes(f.status) && okDate(f.due) && f.due <= t);
+  const cos = M.L('checkout').filter(c => checkoutState(c, t) === 'Overdue');
+  const appts = M.L('appt').filter(a => a.status === 'Scheduled' && (a.date === t || a.date === addDays(t, 1)));
+  return { jobs, tasks, fus, cos, appts, fu: fus.length, total: jobs.length + tasks.length + fus.length + cos.length + appts.length };
+}
+function attentionSheet() {
+  const a = attention();
+  open(`<div class="sh"><h2>Needs attention</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${a.total ? '' : '<p class="empty">All clear. Nothing due right now.</p>'}
+    ${a.appts.length ? `<h2 class="mb">Appointments</h2><div class="list mb">${a.appts.map(apptLi).join('')}</div>` : ''}
+    ${a.jobs.length ? `<h2 class="mb">Deliveries due</h2><div class="list mb">${a.jobs.map(x => jobLi(x.j)).join('')}</div>` : ''}
+    ${a.tasks.length ? `<h2 class="mb">Tasks due</h2><div class="list mb">${a.tasks.map(taskLi).join('')}</div>` : ''}
+    ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
+    ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list">${a.cos.map(coLi).join('')}</div>` : ''}`, s => wire(s));
+}
+
+/* ---------- search ---------- */
+function searchResults() {
+  const q = query.trim().toLowerCase(), box = $('sres');
+  if (q.length < 2) { box.hidden = true; return; }
+  const hit = (s) => String(s || '').toLowerCase().includes(q);
+  const ph = phoneKey(q);
+  const res = [];
+  for (const c of M.L('client')) if (hit(c.name) || hit(c.nick) || hit(c.code) || hit(c.org) || (ph && (phoneKey(c.phone) === ph || phoneKey(c.wa) === ph)) || (q.replace(/\D/g, '').length >= 4 && String(c.phone).replace(/\D/g, '').includes(q.replace(/\D/g, '')))) res.push([c.id, c.name, `Client · ${c.code} · ${c.phone || ''}`]);
+  for (const b of M.L('booking')) if (hit(b.code) || hit(cname(b.client)) || hit(b.package) || hit(b.loc)) res.push([b.id, `${b.code} · ${cname(b.client)}`, `Booking · ${[b.service, b.sdate && dayLabel(b.sdate), b.status].filter(Boolean).join(' · ')}`]);
+  for (const j of M.L('job')) { const b = M.booking(j.booking); if (hit(j.code) || (b && hit(cname(b.client)))) res.push([j.id, `${j.code} · ${b ? cname(b.client) : ''}`, `Job · ${j.status}`]); }
+  for (const e of M.L('equipment')) if (hit(e.name) || hit(e.code) || hit(e.serial)) res.push([e.id, `${e.code} · ${e.name}`, 'Equipment']);
+  box.innerHTML = res.slice(0, 12).map(([id, l, s]) => `<button data-open="${id}"><b>${esc(l)}</b><small>${esc(s)}</small></button>`).join('') || '<p class="empty" style="padding:10px 14px">Nothing found</p>';
+  box.hidden = false; wire(box);
+  box.querySelectorAll('[data-open]').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
+}
+
+/* ---------- add menu (+) ---------- */
+function addMenu() {
+  const opts = [['booking', 'New booking', 'book', 'i-purple'], ['client', 'New client', 'users', 'i-blue'], money() && ['payment', 'Record payment', 'money', 'i-green'], ['task', 'Add task', 'task', 'i-navy'],
+    ['followup', 'Follow-up', 'follow', 'i-gold'], ['appt', 'Appointment', 'clock', 'i-blue'], ['checkout', 'Check out gear', 'cam', 'i-navy'], money() && ['expense', 'Expense', 'out', 'i-red'], ['date', 'Important date', 'gift', 'i-gold']].filter(Boolean).filter(o => can(o[0], true));
+  open(`<div class="sh"><h2>Add</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="quick">${opts.map(([k, l, i, c]) => `<button data-new="${k}"><span class="ico ${c}">${ic(i)}</span>${l}</button>`).join('')}</div>`, s => wire(s));
+}
+
+/* ==========================================================
+   Lists (shared row templates)
+   ========================================================== */
+function bookingLi(b, extra = '') {
+  const m = M.money(b);
+  return `<button class="li" data-open="${b.id}" data-row="bk">${dbadge(b.sdate)}<div class="m"><b>${esc(cname(b.client) || 'No client')}</b><small>${esc([b.code, b.service, b.package, b.stime && timeLabel(b.stime), b.loc].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${chip(statusCls(b.status), b.status || 'No status')}${money() && m.total ? `<small>${m.balance > 0 ? fmt(m.balance) + ' due' : 'Paid'}</small>` : ''}${extra}</div></button>`;
+}
+function jobLi(j) {
+  const b = M.booking(j.booking), due = M.jobDue(j), st = dueState(due, JOB_DONE.includes(j.status), today(), M.S.dueSoon);
+  return `<button class="li" data-open="${j.id}" data-row="job"><span class="actv">${ic('work')}</span><div class="m"><b>${esc((b && cname(b.client)) || j.code)}</b><small>${esc([j.code, b && b.service, j.editor || j.photog].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${chip(statusCls(j.status), j.status)}${JOB_DONE.includes(j.status) ? '' : stateChip(st)}</div></button>`;
+}
+function taskLi(x) {
+  const j = M.job(x.job), b = j && M.booking(j.booking), st = dueState(x.due, ['Completed', 'Delivered'].includes(x.status), today(), M.S.dueSoon);
+  const done = ['Completed', 'Delivered'].includes(x.status);
+  return `<div class="li" data-row="task"><button class="actv" data-set="${x.id}|status|${done ? 'In Progress' : 'Completed'}" aria-label="${done ? 'Mark not done' : 'Mark done'}" title="${done ? 'Mark not done' : 'Mark done'}" style="border:0${done ? ';background:var(--greenL);color:var(--green)' : ''}">${ic(done ? 'check' : 'task')}</button>
+    <div class="m" data-open="${x.id}" style="cursor:pointer"><b>${esc(x.task)}${b ? ' · ' + esc(cname(b.client)) : ''}</b><small>${esc([x.code, x.who, x.status, x.prio !== 'Normal' ? x.prio : ''].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${stateChip(st)}</div></div>`;
+}
+function fuLi(f) {
+  const c = M.client(f.client), st = dueState(f.due, f.status === 'Done', today(), M.S.dueSoon);
+  const wa = c ? M.wa(c, M.msgFor(f.reason, c)) : '';
+  return `<div class="li" data-row="fu"><span class="actv">${ic('follow')}</span><div class="m" data-open="${f.id}" style="cursor:pointer"><b>${esc(c ? c.name : '')}</b><small>${esc([f.reason, f.related, f.who].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${stateChip(st)}<span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${f.status !== 'Done' && can('followup') ? `<button class="btn sm" data-set="${f.id}|status|Done">Done</button>` : ''}</span></div></div>`;
+}
+function apptLi(a) {
+  return `<button class="li" data-open="${a.id}" data-row="ap">${dbadge(a.date)}<div class="m"><b>${esc(a.title || a.type)}</b><small>${esc([timeLabel(a.time), a.type, cname(a.client), a.staff, a.loc].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(statusCls(a.status) || (a.status === 'Scheduled' ? 'c-blue' : ''), a.status)}</div></button>`;
+}
+function coLi(co) {
+  const e = M.get(co.equip), st = checkoutState(co, today());
+  return `<button class="li" data-open="${co.id}" data-row="co"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e ? e.name : 'Equipment')}</b><small>${esc([co.who, co.use, co.ref, 'back ' + (dayLabel(co.due) || '?')].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${chip(st === 'Overdue' ? 'c-red' : st === 'Out' ? 'c-amber' : st === 'Returned' ? 'c-green' : 'c-blue', st)}</div></button>`;
+}
+const card = (title, inner, extra = '') => `<section class="card"><h2>${title}${extra}</h2>${inner}</section>`;
+const listOr = (arr, f, empty, max) => arr.length ? `<div class="list">${arr.slice(0, max || arr.length).map(f).join('')}</div>` : `<p class="empty">${empty}</p>`;
+const tabBar = (g, opts, def) => { const cur = tabs[g] || def; return `<div class="tabs" role="group">${opts.map(([v, l]) => `<button data-tab="${g}:${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`; };
+const filt = (g, ph) => `<div class="filters"><input type="search" data-filter="${g}" placeholder="${ph}" value="${esc(tabs['f_' + g] || '')}" aria-label="${ph}"></div>`;
+
+/* ==========================================================
+   Dashboard
+   ========================================================== */
+function home() {
+  const t = today(), S = M.S, me = store.me, mon = t.slice(0, 7);
+  const bks = M.L('booking'), live = bks.filter(b => LIVE.includes(b.status) || b.status === 'Awaiting Deposit');
+  const upcoming = live.filter(b => okDate(b.sdate) && b.sdate >= t && b.sdate <= addDays(t, 14)).sort((a, b) => (a.sdate + (a.stime || '')).localeCompare(b.sdate + (b.stime || '')));
+  const week = upcoming.filter(b => b.sdate <= addDays(t, 7));
+  const enq = bks.filter(b => EARLY.includes(b.status));
+  const thisMonth = bks.filter(b => String(b.edate).slice(0, 7) === mon);
+  const tm = totals(mon + '-01', mon + '-31', M.L('payment'), M.L('expense'));
+  const owing = live.filter(b => b.status !== 'Awaiting Deposit').map(b => ({ b, m: M.money(b) })).filter(x => x.m.balance > 0).sort((a, b) => b.m.balance - a.m.balance);
+  const owed = sum(owing, x => x.m.balance);
+  const openJobs = M.L('job').filter(j => !JOB_DONE.includes(j.status));
+  const eq = M.L('equipment'), cos = M.L('checkout'), free = eq.filter(e => equipStatus(e, cos, t).free).length;
+  const att = attention();
+  const myTasks = M.L('task').filter(x => !['Completed', 'Delivered'].includes(x.status) && (A() !== 'staff' || x.who === me.name)).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
+  const special = specialDays(M.L('client'), M.L('date'), t, S.specialDays);
+  const cold = M.L('client').filter(c => c.active !== 'Inactive').map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.since !== null && x.s.since >= S.notContacted).sort((a, b) => b.s.since - a.s.since);
+  const activity = [...store.rows.values()].filter(r => r.updated_at && !r.deleted && canRead(A(), r.kind)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
+  const hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const staffLoad = M.staffNames().map(n => ({ n, jobs: openJobs.filter(j => [j.photog, j.videog, j.editor].includes(n)).length, tasks: M.L('task').filter(x => x.who === n && !['Completed', 'Delivered'].includes(x.status)).length })).filter(x => x.jobs || x.tasks);
+
+  const stat = (go2, icon, cls, label, value, foot, em) => `<button class="stat" data-go="${go2}"><div class="t"><span class="ico ${cls}">${ic(icon)}</span><div><div class="l">${label}</div><div class="v">${value}</div></div></div><div class="f">${foot}${em || ''}</div></button>`;
+  const actLabel = r => { const d = r.data || {}, k = r.kind; const who = store.who(r.updated_by) || 'Someone'; const name = k === 'booking' ? `${d.code} · ${cname(d.client)}` : k === 'client' ? d.name : k === 'payment' ? `${d.code} · ${fmt(d.amount)}` : k === 'task' ? d.task : k === 'equipment' ? d.name : d.code || d.name || d.title || ''; return [`${KINDS[k] ? KINDS[k][2] : k}: ${name}`, `${who} · ${ago(r.updated_at)}`]; };
+  const actIcon = { booking: 'book', client: 'users', payment: 'money', job: 'work', task: 'task', followup: 'follow', checkout: 'cam', equipment: 'cam', expense: 'out', appt: 'clock', date: 'gift', rate: 'inv' };
+
+  return `<div class="ph"><div><h1>${hi}, ${esc((me.name || '').split(' ')[0])}</h1><p class="sub">${esc(dayLabel(t, true))}</p></div>
+      <div class="row">${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div></div>
+    <div class="stats">
+      ${stat('bookings', 'book', 'i-purple', 'Bookings this month', thisMonth.length, 'View all bookings', `<em>${enq.length} enquir${enq.length === 1 ? 'y' : 'ies'} open</em>`)}
+      ${stat('calendar', 'cal', 'i-blue', 'Shoots in the next 7 days', week.length, 'View calendar', `<em>${week[0] ? 'Next: ' + dayLabel(week[0].sdate) : 'None booked'}</em>`)}
+      ${money() ? stat('payments', 'money', 'i-green', 'Money in this month', fmt(tm.rev), 'Payments', `<em class="${tm.profit < 0 ? 'bad' : 'good'}">Profit ${fmt(tm.profit)}</em>`) : stat('work', 'work', 'i-green', 'Jobs in progress', openJobs.length, 'Jobs & tasks', `<em>${myTasks.length} task${myTasks.length === 1 ? '' : 's'} for you</em>`)}
+      ${money() ? stat('invoices', 'inv', 'i-red', 'Owed to us', fmt(owed), 'Invoices', `<em class="${owing.length ? 'bad' : ''}">${owing.length} client${owing.length === 1 ? '' : 's'}</em>`) : ''}
+      ${stat('equipment', 'cam', 'i-gold', 'Equipment', `${free} of ${eq.length} free`, 'Manage equipment', `<em class="${att.cos.length ? 'bad' : ''}">${att.cos.length ? att.cos.length + ' overdue' : (eq.length - free) + ' out'}</em>`)}
+    </div>
+    <div class="grid g2 mb">
+      ${card('Upcoming bookings', listOr(upcoming, b => bookingLi(b), 'No shoots in the next 2 weeks.', 6), `<small>next 14 days</small>`)}
+      ${card('Recent activity', activity.length ? `<div class="list">${activity.map(r => { const [a, b] = actLabel(r); return `<button class="li" data-open="${r.id}"><span class="actv">${ic(actIcon[r.kind] || 'edit')}</span><div class="m"><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`; }).join('')}</div>` : '<p class="empty">Nothing yet.</p>')}
+    </div>
+    <div class="grid g2 mb">
+      ${card('Deliveries due', listOr(openJobs.map(j => ({ j, d: M.jobDue(j) })).filter(x => okDate(x.d)).sort((a, b) => a.d.localeCompare(b.d)).map(x => x.j), jobLi, 'No open jobs.', 6), `<button class="more" data-go="work">All jobs</button>`)}
+      ${card(A() === 'staff' ? 'My tasks' : 'Tasks', listOr(myTasks, taskLi, 'No open tasks.', 6), `<button class="more" data-go="work" data-arg="">All tasks</button>`)}
+    </div>
+    ${money() && owing.length ? `<div class="mb">${card('Who owes us', `<div class="list">${owing.slice(0, 6).map(({ b, m }) => { const c = M.clientOf(b); const wa = c ? M.wa(c, M.reminderText(b)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m" data-open="${b.id}" style="cursor:pointer"><b>${esc(c ? c.name : '')}</b><small>${esc([b.code, b.service, b.sdate && dayLabel(b.sdate)].filter(Boolean).join(' · '))}</small></div><div class="r"><b>${fmt(m.balance)}</b>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Remind</a>` : ''}</div></div>`; }).join('')}</div>`, `<small>${fmt(owed)} in total</small>`)}</div>` : ''}
+    <div class="grid g2 mb">
+      ${card('Follow-ups due', listOr(att.fus, fuLi, 'No follow-ups due.', 6), `<button class="more" data-go="followups">All</button>`)}
+      ${card('Special days', special.length ? `<div class="list">${special.slice(0, 6).map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client)); return `<div class="li"><span class="actv">${ic('gift')}</span><div class="m" data-open="${s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : s.days === 1 ? 'tomorrow' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.client.postday !== 'No' ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : `<p class="empty">No birthdays or anniversaries in the next ${S.specialDays} days.</p>`, `<small>next ${S.specialDays} days</small>`)}
+    </div>
+    <div class="grid g2 mb">
+      ${card('Appointments', listOr(M.L('appt').filter(a => a.status === 'Scheduled' && a.date >= t).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), apptLi, 'No appointments coming up.', 5), can('appt', true) ? `<button class="more" data-new="appt">Add</button>` : '')}
+      ${card('Not contacted lately', listOr(cold, ({ c, s }) => `<div class="li"><div class="av">${initials(c.name)}</div><div class="m" data-open="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><small>${s.since} days since last contact · ${esc(s.tier)}</small></div><div class="r">${M.wa(c, M.msgFor('Repeat booking', c)) ? `<a class="btn sm wa" href="${M.wa(c, M.msgFor('Repeat booking', c))}" target="_blank" rel="noopener">Say hello</a>` : ''}</div></div>`, `Everyone has heard from you in the last ${S.notContacted} days.`, 5))}
+    </div>
+    ${staffLoad.length ? `<div class="mb">${card('Team workload', `<div class="list">${staffLoad.map(x => `<div class="li"><div class="av">${initials(x.n)}</div><div class="m"><b>${esc(x.n)}</b><small>${x.jobs} open job${x.jobs === 1 ? '' : 's'} · ${x.tasks} open task${x.tasks === 1 ? '' : 's'}</small></div></div>`).join('')}</div>`)}</div>` : ''}
+    <div class="quick">
+      ${can('booking', true) ? `<button data-new="booking"><span class="ico i-purple">${ic('book')}</span>Add booking</button>` : ''}
+      ${can('client', true) ? `<button data-new="client"><span class="ico i-blue">${ic('users')}</span>New client</button>` : ''}
+      <button data-go="gallery"><span class="ico i-gold">${ic('gallery')}</span>View gallery</button>
+      ${money() ? `<button data-go="invoices"><span class="ico i-red">${ic('inv')}</span>Create invoice</button>` : `<button data-new="task"><span class="ico i-navy">${ic('task')}</span>Add task</button>`}
+    </div>`;
+}
+
+/* ==========================================================
+   Bookings
+   ========================================================== */
+function bookings() {
+  const t = today(), g = tabs.bk || 'active';
+  const all = M.L('booking').slice();
+  const groups = { active: b => [...EARLY, 'Confirmed', 'Rescheduled'].includes(b.status), enq: b => EARLY.includes(b.status), conf: b => ['Confirmed', 'Rescheduled'].includes(b.status), done: b => b.status === 'Completed', lost: b => ['Cancelled', 'Lost'].includes(b.status), all: () => true };
+  const rows = all.filter(groups[g]).sort((a, b) => g === 'done' || g === 'all' || g === 'lost' ? String(b.sdate || b.edate).localeCompare(String(a.sdate || a.edate)) : String(a.sdate || '9999').localeCompare(String(b.sdate || '9999')));
+  const cnt = k => all.filter(groups[k]).length;
+  return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<button class="btn pri" data-new="booking">${ic('plus')}New booking</button>` : ''}</div>
+    ${tabBar('bk', [['active', `Active (${cnt('active')})`], ['enq', `Enquiries (${cnt('enq')})`], ['conf', `Confirmed (${cnt('conf')})`], ['done', `Completed (${cnt('done')})`], ['lost', 'Cancelled / lost'], ['all', 'All']], 'active')}
+    <section class="card">${filt('bk', 'Search by client, code, service, place…')}
+    ${rows.length ? `<div class="tw"><table><thead><tr><th>Client</th><th>Service</th><th>Shoot date</th><th>Status</th>${money() ? '<th class="n">Total</th><th>Payment</th>' : ''}<th>Staff</th></tr></thead><tbody>
+      ${rows.map(b => { const m = M.money(b); return `<tr data-open="${b.id}" data-row="bk"><td><b>${esc(cname(b.client) || '—')}</b><small>${esc(b.code)}</small></td><td>${esc(b.service || '')}<small>${esc(b.package || '')}</small></td>
+        <td>${esc(dayLabel(b.sdate) || '—')}<small>${esc([timeLabel(b.stime), b.loc].filter(Boolean).join(' · '))}</small></td><td>${chip(statusCls(b.status), b.status || '—')}</td>
+        ${money() ? `<td class="n">${m.total ? fmt(m.total) : '—'}</td><td>${chip(statusCls(m.pstat), m.pstat)}${m.balance > 0 && m.paid ? `<small>${fmt(m.balance)} left</small>` : ''}</td>` : ''}<td>${esc(b.staff || '')}</td></tr>`; }).join('')}
+    </tbody></table></div>` : '<p class="empty">No bookings here.</p>'}</section>`;
+}
+
+function bookingView() {
+  const b = M.booking(arg);
+  if (!b) return `<p class="empty">This booking was not found. <button class="more" data-go="bookings">Back to bookings</button></p>`;
+  const c = M.clientOf(b), m = M.money(b), t = today();
+  const j = M.jobByBooking.get(b.id);
+  const pays = (M.payByBooking.get(b.id) || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)));
+  const fus = M.L('followup').filter(f => f.client === b.client && f.status !== 'Done' && f.status !== 'Cancelled');
+  const step = nextStep(b, m, t);
+  const statuses = M.lists['Booking Status'];
+  const wa = c ? M.wa(c, `Hello ${(c.nick || c.name || '').split(' ')[0]}, `) : '';
+  const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  return `<div class="ph"><div><button class="more" data-go="bookings">← Bookings</button><h1>${esc(c ? c.name : 'Booking')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(b.code)}</small></h1>
+      <p class="sub">${esc([b.service, b.etype, b.package].filter(Boolean).join(' · '))}</p></div>
+      <div class="row">${chip(statusCls(b.status), b.status || 'No status')}${can('booking') ? `<button class="btn" data-edit="${b.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    ${step ? `<div class="next">Next step: <b>${esc(step)}</b></div>` : ''}
+    ${can('booking') ? `<div class="row mb"><label class="fld" style="flex-direction:row;align-items:center;gap:8px">Move to <select id="bst" style="width:auto">${statuses.map(s => `<option${s === b.status ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      ${wa ? `<a class="btn wa sm" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c && c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}</div>` : ''}
+    <div class="grid g2 mb">
+      ${card('Details', `<div class="det">${D('Client', c ? `${c.name} (${c.code})` : '')}${D('Phone', c && c.phone)}${D('Shoot date', b.sdate && dayLabel(b.sdate, true))}${D('Time', [timeLabel(b.stime), timeLabel(b.etime)].filter(Boolean).join(' – '))}${D('Location', b.loc)}
+        ${D('Client needs it by', b.ddate && dayLabel(b.ddate))}${D('Express editing', b.express && `Within ${b.express.replace('h', ' hours')}`)}${D('Quantity', num(b.qty) > 1 ? b.qty : '')}${D('Assigned staff', b.staff)}${D('Enquiry date', b.edate && dayLabel(b.edate))}${D('Source', b.source)}</div>
+        ${b.notes ? `<p class="note" style="margin-top:10px">${esc(b.notes)}</p>` : ''}${c ? `<button class="more" data-go="client" data-arg="${c.id}">Open client →</button>` : ''}`)}
+      ${money() ? card('Money', `<dl class="kv"><dt>Package</dt><dd>${fmt(m.pprice)}</dd>${num(b.extras) ? `<dt>Extras</dt><dd>${fmt(b.extras)}</dd>` : ''}${num(b.transport) ? `<dt>Transport</dt><dd>${fmt(b.transport)}</dd>` : ''}${m.express ? `<dt>Express</dt><dd>${fmt(m.express)}</dd>` : ''}${num(b.discount) ? `<dt>Discount</dt><dd>−${fmt(b.discount)}</dd>` : ''}
+          <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
+          <div class="bar"><i style="width:${m.total ? Math.min(100, m.paid / m.total * 100) : 0}%"></i></div>${chip(statusCls(m.pstat), m.pstat)}
+          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>
+          ${m.balance > 0 && c ? `<a class="btn sm wa" href="${M.wa(c, M.reminderText(b))}" target="_blank" rel="noopener">Remind to pay</a>` : ''}</div>`) : ''}
+    </div>
+    <div class="grid g2 mb">
+      ${money() ? card('Payments', pays.length ? `<div class="list">${pays.map(p => `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.id}" style="cursor:pointer"><b>${fmt(p.amount)}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r"><button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button></div></div>`).join('')}</div>` : '<p class="empty">No payments yet.</p>') : ''}
+      ${card('Job', j ? `<div class="list">${jobLi(j)}</div>` : `<p class="empty">No job yet. A job is created when the booking is Confirmed.</p>${can('job', true) ? `<button class="btn sm" id="mkjob">Create job now</button>` : ''}`)}
+      ${fus.length ? card('Open follow-ups', `<div class="list">${fus.map(fuLi).join('')}</div>`) : ''}
+    </div>
+    <p class="sub">Last changed ${ago(b._at)}${b._by ? ' by ' + esc(store.who(b._by)) : ''}.</p>`;
+}
+bookingView.after = () => {
+  const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
+  const mk = $('mkjob'); if (mk) mk.onclick = () => { const b = M.booking(arg); const id = M.ensureJob(b); if (id) toast('Job created', 'ok'); };
+};
+
+/* ==========================================================
+   Clients
+   ========================================================== */
+function clients() {
+  const t = today(), g = tabs.cl || 'all';
+  let rows = M.L('client').map(c => ({ c, s: M.stats(c, t) }));
+  if (g === 'vip') rows = rows.filter(x => x.s.tier.includes('VIP') || x.s.tier === 'Repeat Client');
+  if (g === 'owing' && money()) rows = rows.filter(x => x.s.owed > 0);
+  if (g === 'leads') rows = rows.filter(x => x.s.tier === 'Lead');
+  if (g === 'inactive') rows = rows.filter(x => x.c.active === 'Inactive');
+  rows.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name)));
+  return `<div class="ph"><div><h1>Clients</h1><p class="sub">${M.L('client').length} clients</p></div>${can('client', true) ? `<button class="btn pri" data-new="client">${ic('plus')}New client</button>` : ''}</div>
+    ${tabBar('cl', [['all', 'All'], ['vip', 'VIP & repeat'], money() && ['owing', 'Owing'], ['leads', 'Leads'], ['inactive', 'Inactive']].filter(Boolean), 'all')}
+    <section class="card">${filt('cl', 'Search by name, phone, code, company…')}
+    ${rows.length ? `<div class="list">${rows.map(({ c, s }) => `<button class="li" data-open="${c.id}" data-row="cl" data-find="${esc(c.phone + ' ' + c.wa + ' ' + c.email)}"><div class="av">${initials(c.name)}</div><div class="m"><b>${esc(c.name)}</b><small>${esc([c.code, c.phone, c.org, c.loc].filter(Boolean).join(' · '))}</small></div>
+      <div class="r">${chip(s.tier.includes('VIP') ? 'c-purple' : s.tier === 'Repeat Client' ? 'c-blue' : s.tier === 'Lead' ? 'c-grey' : 'c-green', s.tier)}${money() && s.owed > 0 ? `<small style="color:var(--red)">${fmt(s.owed)} owed</small>` : ''}</div></button>`).join('')}</div>` : '<p class="empty">No clients here.</p>'}</section>`;
+}
+
+function clientView() {
+  const c = M.client(arg); if (!c) return `<p class="empty">Client not found. <button class="more" data-go="clients">Back</button></p>`;
+  const t = today(), s = M.stats(c, t);
+  const bks = M.L('booking').filter(b => b.client === c.id).sort((a, b) => String(b.sdate || b.edate).localeCompare(String(a.sdate || a.edate)));
+  const dates = M.L('date').filter(d => d.client === c.id);
+  const fus = M.L('followup').filter(f => f.client === c.id).sort((a, b) => String(b.due).localeCompare(String(a.due)));
+  const sp = specialDays([c], dates, t, 366);
+  const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  const wa = M.wa(c, `Hello ${(c.nick || c.name || '').split(' ')[0]}, `);
+  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button><h1>${esc(c.name)} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(c.code)}</small></h1><p class="sub">${esc([c.ctype, c.org, c.loc].filter(Boolean).join(' · '))}</p></div>
+    <div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${can('client') ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    <div class="row mb">${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}
+      ${can('booking', true) ? `<button class="btn pri" data-new="booking" data-preset='${esc(JSON.stringify({ client: c.id }))}'>${ic('plus')}New booking</button>` : ''}${can('followup', true) ? `<button class="btn" data-new="followup" data-preset='${esc(JSON.stringify({ client: c.id }))}'>Follow-up</button>` : ''}${can('date', true) ? `<button class="btn" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}'>Important date</button>` : ''}</div>
+    <div class="stats">
+      <div class="stat"><div class="t"><span class="ico i-purple">${ic('book')}</span><div><div class="l">Bookings</div><div class="v">${s.bookings}</div></div></div></div>
+      <div class="stat"><div class="t"><span class="ico i-blue">${ic('work')}</span><div><div class="l">Jobs done</div><div class="v">${s.jobs}</div></div></div></div>
+      ${money() ? `<div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Total spent</div><div class="v">${fmt(s.spent)}</div></div></div></div>
+      <div class="stat"><div class="t"><span class="ico i-red">${ic('inv')}</span><div><div class="l">Owes</div><div class="v">${fmt(s.owed)}</div></div></div></div>` : ''}
+      <div class="stat"><div class="t"><span class="ico i-gold">${ic('clock')}</span><div><div class="l">Last contact</div><div class="v" style="font-size:16px">${s.lastContact ? esc(dayLabel(s.lastContact)) : '—'}</div></div></div></div>
+    </div>
+    <div class="grid g2 mb">
+      ${card('Details', `<div class="det">${D('Preferred name', c.nick)}${D('Phone', c.phone)}${D('WhatsApp', c.wa)}${D('Email', c.email)}${D('Preferred contact', c.pref)}${D('Found us through', c.source)}${D('Client since', c.added && dayLabel(c.added))}
+        ${D('May share their work', c.postwork)}${D('Special-day posts', c.postday)}${D('Offers & greetings', c.updates)}${D('Status', c.active)}</div>${c.notes ? `<p class="note" style="margin-top:10px">${esc(c.notes)}</p>` : ''}`)}
+      ${card('Special days', sp.length ? `<div class="list">${sp.map(x => `<div class="li"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(x.occasion)}${x.age ? ' (' + x.age + ')' : ''}</b><small>${esc(x.who)} · ${esc(dayLabel(x.date))} · in ${x.days} days</small></div><div class="r">${x.id ? `<button class="btn sm" data-edit="${x.id}">Edit</button>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No birthdays or anniversaries saved.</p>')}
+    </div>
+    <div class="grid g2 mb">
+      ${card('Bookings', listOr(bks, b => bookingLi(b), 'No bookings yet.'))}
+      ${card('Follow-ups', listOr(fus, fuLi, 'No follow-ups.'))}
+    </div>`;
+}
+
+/* ==========================================================
+   Jobs & tasks ("Work")
+   ========================================================== */
+function work() {
+  const g = tabs.wk || 'jobs', me = store.me.name, t = today();
+  const head = `<div class="ph"><div><h1>Jobs & tasks</h1><p class="sub">From shoot to delivery</p></div><div class="row">${can('task', true) ? `<button class="btn" data-new="task">${ic('plus')}Task</button>` : ''}${can('job', true) ? `<button class="btn pri" data-new="job">${ic('plus')}Job</button>` : ''}</div></div>
+    ${tabBar('wk', [['jobs', 'Open jobs'], ['mine', 'My tasks'], ['tasks', 'All tasks'], ['done', 'Delivered']], 'jobs')}`;
+  if (g === 'jobs' || g === 'done') {
+    const js = M.L('job').filter(j => g === 'done' ? JOB_DONE.includes(j.status) : !JOB_DONE.includes(j.status)).map(j => ({ j, d: M.jobDue(j) })).sort((a, b) => g === 'done' ? String(b.d).localeCompare(String(a.d)) : String(a.d || '9').localeCompare(String(b.d || '9'))).map(x => x.j);
+    return head + `<section class="card">${filt('job', 'Search jobs…')}${listOr(js, jobLi, 'No jobs here.')}</section>`;
+  }
+  const ts = M.L('task').filter(x => (g === 'mine' ? x.who === me : true)).sort((a, b) => (['Completed', 'Delivered'].includes(a.status) - ['Completed', 'Delivered'].includes(b.status)) || String(a.due || '9').localeCompare(String(b.due || '9')));
+  return head + `<section class="card">${filt('task', 'Search tasks…')}${listOr(ts, taskLi, g === 'mine' ? 'Nothing assigned to you.' : 'No tasks yet.')}</section>`;
+}
+
+function jobView() {
+  const j = M.job(arg); if (!j) return `<p class="empty">Job not found. <button class="more" data-go="work">Back</button></p>`;
+  const b = M.booking(j.booking), c = M.clientOf(b), due = M.jobDue(j), st = dueState(due, JOB_DONE.includes(j.status), today(), M.S.dueSoon);
+  const ts = M.L('task').filter(x => x.job === j.id).sort((a, b2) => String(a.due || '9').localeCompare(String(b2.due || '9')));
+  const flow = M.lists['Job Status'];
+  const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  const share = c && j.link ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your ${b.service || 'photos'} ${b.service && /video/i.test(b.service) ? 'is' : 'are'} ready! 🎉\n\n${j.link}\n\nThank you for choosing ${M.biz.name || 'jOsei Media Hub'}.`)) : '';
+  return `<div class="ph"><div><button class="more" data-go="work">← Jobs</button><h1>${esc(c ? c.name : j.code)} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(j.code)}</small></h1><p class="sub">${esc([b && b.service, b && b.package].filter(Boolean).join(' · '))}</p></div>
+    <div class="row">${chip(statusCls(j.status), j.status)}${stateChip(st)}${can('job') ? `<button class="btn" data-edit="${j.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    ${can('job') ? `<div class="tabs" role="group" aria-label="Move job">${flow.map(s => `<button data-set="${j.id}|status|${esc(s)}" aria-pressed="${s === j.status}">${esc(s)}</button>`).join('')}</div>` : ''}
+    <div class="grid g2 mb">
+      ${card('Details', `<div class="det">${D('Booking', b && b.code)}${D('Shoot date', b && b.sdate && dayLabel(b.sdate, true))}${D('Delivery due', due && dayLabel(due, true))}${D('Priority', j.prio)}${D('Photographer', j.photog)}${D('Videographer', j.videog)}${D('Editor', j.editor)}</div>
+        ${j.link ? `<p style="margin-top:10px"><a href="${esc(j.link)}" target="_blank" rel="noopener">${ic('link')} Delivery link</a></p>` : ''}${j.notes ? `<p class="note">${esc(j.notes)}</p>` : ''}
+        <div class="row" style="margin-top:10px">${b ? `<button class="btn sm" data-go="booking" data-arg="${b.id}">Open booking</button>` : ''}${share ? `<a class="btn sm wa" href="${share}" target="_blank" rel="noopener">Send link to client</a>` : ''}${c && ['Delivered', 'Closed'].includes(j.status) && !M.L('review').some(r => r.job === j.id) ? `<a class="btn sm" href="${M.wa(c, M.reviewAsk(j))}" target="_blank" rel="noopener">${ic('star')}Ask for a review</a>` : ''}</div>`)}
+      ${card('Tasks', listOr(ts, taskLi, 'No tasks for this job yet.'), can('task', true) ? `<button class="more" data-new="task" data-preset='${esc(JSON.stringify({ job: j.id }))}'>+ Add task</button>` : '')}
+    </div>`;
+}
+
+/* ==========================================================
+   Calendar
+   ========================================================== */
+function calEvents(from, to) {
+  const ev = [], inR = d => okDate(d) && d >= from && d <= to;
+  for (const b of M.L('booking')) if (inR(b.sdate) && !['Cancelled', 'Lost'].includes(b.status)) ev.push({ d: b.sdate, k: 'book', t: `${timeLabel(b.stime) ? timeLabel(b.stime) + ' ' : ''}${cname(b.client)} · ${b.service || ''}`, id: b.id });
+  for (const j of M.L('job')) { const d = M.jobDue(j); if (inR(d) && !JOB_DONE.includes(j.status)) { const b = M.booking(j.booking); ev.push({ d, k: 'job', t: `Delivery: ${b ? cname(b.client) : j.code}`, id: j.id }); } }
+  for (const a of M.L('appt')) if (inR(a.date) && a.status !== 'Cancelled') ev.push({ d: a.date, k: 'appt', t: `${timeLabel(a.time) ? timeLabel(a.time) + ' ' : ''}${a.title || a.type}`, id: a.id });
+  for (const x of M.L('task')) if (inR(x.due) && !['Completed', 'Delivered'].includes(x.status)) ev.push({ d: x.due, k: 'task', t: `${x.task}${x.who ? ' · ' + x.who : ''}`, id: x.id });
+  for (const co of M.L('checkout')) if (inR(co.due) && co.returned !== 'Yes') { const e = M.get(co.equip); ev.push({ d: co.due, k: 'co', t: `Gear back: ${e ? e.name : ''}`, id: co.id }); }
+  return ev.sort((a, b) => a.t.localeCompare(b.t));
+}
+function calendar() {
+  const t = today(), ym = tabs.cal || t.slice(0, 7);
+  const [y, m] = ym.split('-').map(Number);
+  const first = `${ym}-01`, start = weekStart(first);
+  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const ev = calEvents(days[0], days[41]);
+  const by = {}; ev.forEach(e => (by[e.d] = by[e.d] || []).push(e));
+  const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`, next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  const agenda = calEvents(t, addDays(t, 13));
+  return `<div class="ph"><div><h1>Calendar</h1><p class="sub">Shoots, deliveries, appointments, tasks and gear</p></div>
+      <div class="row"><button class="btn sm" data-tab="cal:${prev}" aria-label="Previous month">‹</button><b style="min-width:140px;text-align:center">${MN[m - 1]} ${y}</b><button class="btn sm" data-tab="cal:${next}" aria-label="Next month">›</button><button class="btn sm" data-tab="cal:${t.slice(0, 7)}">Today</button>${can('appt', true) ? `<button class="btn pri sm" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div></div>
+    <section class="card mb"><div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dh">${d}</div>`).join('')}
+      ${days.map(d => `<button class="d${d.slice(0, 7) !== ym ? ' o' : ''}${d === t ? ' t' : ''}" data-day="${d}" aria-label="${esc(dayLabel(d, true))}, ${(by[d] || []).length} items"><b>${+d.slice(8)}</b>${(by[d] || []).slice(0, 4).map(e => `<span class="ev k-${e.k}">${esc(e.t)}</span>`).join('')}${(by[d] || []).length > 4 ? `<span class="ev">+${by[d].length - 4} more</span>` : ''}</button>`).join('')}</div>
+      <div class="leg"><span><i style="background:var(--brandL)"></i>Shoot</span><span><i style="background:var(--blueL)"></i>Delivery</span><span><i style="background:var(--amberL)"></i>Appointment</span><span><i style="background:var(--greenL)"></i>Task</span><span><i style="background:var(--greyL)"></i>Gear back</span></div></section>
+    ${card('Next 2 weeks', agenda.length ? `<div class="list">${agenda.map(e => `<button class="li" data-open="${e.id}">${dbadge(e.d)}<div class="m"><b>${esc(e.t)}</b><small>${{ book: 'Shoot', job: 'Delivery due', appt: 'Appointment', task: 'Task due', co: 'Gear due back' }[e.k]}</small></div></button>`).join('')}</div>` : '<p class="empty">Nothing in the next two weeks.</p>')}`;
+}
+calendar.after = () => document.querySelectorAll('[data-day]').forEach(d => d.onclick = () => {
+  const day = d.dataset.day, ev = calEvents(day, day);
+  open(`<div class="sh"><h2>${esc(dayLabel(day, true))}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${ev.length ? `<div class="list">${ev.map(e => `<button class="li" data-open="${e.id}"><div class="m"><b>${esc(e.t)}</b><small>${{ book: 'Shoot', job: 'Delivery due', appt: 'Appointment', task: 'Task due', co: 'Gear due back' }[e.k]}</small></div></button>`).join('')}</div>` : '<p class="empty">Nothing on this day.</p>'}
+    <div class="fa">${can('appt', true) ? `<button class="btn" data-new="appt" data-preset='${esc(JSON.stringify({ date: day }))}'>Add appointment</button>` : ''}${can('booking', true) ? `<button class="btn pri" data-new="booking" data-preset='${esc(JSON.stringify({ sdate: day }))}'>Book this day</button>` : ''}</div>`, s => wire(s));
+});
+
+/* ==========================================================
+   Follow-ups, dates, appointments
+   ========================================================== */
+function followups() {
+  const g = tabs.fu || 'open', t = today();
+  const all = M.L('followup');
+  const rows = all.filter(f => g === 'open' ? !['Done', 'Cancelled'].includes(f.status) : g === 'done' ? f.status === 'Done' : true).sort((a, b) => g === 'open' ? String(a.due).localeCompare(String(b.due)) : String(b.due).localeCompare(String(a.due)));
+  return `<div class="ph"><div><h1>Follow-ups</h1><p class="sub">Quotes, payments, feedback and keeping in touch</p></div><div class="row"><button class="btn" data-go="dates">Important dates</button>${can('followup', true) ? `<button class="btn pri" data-new="followup">${ic('plus')}Follow-up</button>` : ''}</div></div>
+    ${tabBar('fu', [['open', 'Open'], ['done', 'Done'], ['all', 'All']], 'open')}
+    <section class="card">${filt('fu', 'Search…')}${listOr(rows, fuLi, 'No follow-ups here.')}</section>`;
+}
+function datesView() {
+  const t = today(), sp = specialDays(M.L('client'), M.L('date'), t, 366);
+  return `<div class="ph"><div><button class="more" data-go="followups">← Follow-ups</button><h1>Important dates</h1><p class="sub">Birthdays and anniversaries for the next 12 months</p></div>${can('date', true) ? `<button class="btn pri" data-new="date">${ic('plus')}Add date</button>` : ''}</div>
+    <section class="card">${filt('sd', 'Search…')}${sp.length ? `<div class="list">${sp.map(s => { const wa = M.wa(s.client, M.msgFor(s.occasion, s.client)); return `<div class="li" data-row="sd">${dbadge(s.date)}<div class="m" data-open="${s.id || s.client.id}" style="cursor:pointer"><b>${esc(s.who)} · ${esc(s.occasion)}${s.age ? ' (' + s.age + ')' : ''}</b><small>${esc(s.client.name)} · ${s.days === 0 ? 'today' : 'in ' + s.days + ' days'}</small></div><div class="r">${wa && s.days <= 7 ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send wish</a>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No dates saved yet.</p>'}</section>`;
+}
+function apptsView() {
+  const t = today(), rows = M.L('appt').sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
+  return `<div class="ph"><h1>Appointments</h1>${can('appt', true) ? `<button class="btn pri" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div><section class="card">${listOr(rows, apptLi, 'No appointments yet.')}</section>`;
+}
+
+/* ==========================================================
+   Money: invoices, payments, expenses
+   ========================================================== */
+function invoices() {
+  if (!money()) return noAccess();
+  const g = tabs.inv || 'owing';
+  const rows = M.L('booking').filter(b => !['Cancelled', 'Lost'].includes(b.status)).map(b => ({ b, m: M.money(b) })).filter(x => x.m.total > 0)
+    .filter(x => g === 'owing' ? x.m.balance > 0 && LIVE.includes(x.b.status) : g === 'quotes' ? EARLY.includes(x.b.status) : g === 'paid' ? x.m.balance <= 0 : true)
+    .sort((a, b) => String(b.b.sdate || b.b.edate).localeCompare(String(a.b.sdate || a.b.edate)));
+  const tot = sum(rows, x => x.m.balance);
+  return `<div class="ph"><div><h1>Invoices</h1><p class="sub">Quotations, invoices and receipts on the jOsei Media letterhead</p></div></div>
+    ${tabBar('inv', [['owing', 'Owing'], ['quotes', 'Quotes to send'], ['paid', 'Paid'], ['all', 'All']], 'owing')}
+    <section class="card">${filt('inv', 'Search…')}
+    ${rows.length ? `<div class="tw"><table><thead><tr><th>Client</th><th>Booking</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th><th>Status</th><th></th></tr></thead><tbody>
+      ${rows.map(({ b, m }) => `<tr data-open="${b.id}" data-row="inv"><td><b>${esc(cname(b.client))}</b><small>${esc(dayLabel(b.sdate) || '')}</small></td><td>${esc(b.code)}<small>${esc(b.service || '')}</small></td><td class="n">${fmt(m.total)}</td><td class="n">${fmt(m.paid)}</td><td class="n"><b>${fmt(m.balance)}</b></td><td>${chip(statusCls(m.pstat), m.pstat)}</td>
+        <td class="n"><button class="btn sm" data-doc="${EARLY.includes(b.status) ? 'quotation' : 'invoice'}:${b.id}">${EARLY.includes(b.status) ? 'Quotation' : 'Invoice'}</button></td></tr>`).join('')}
+      </tbody></table></div><p class="sub" style="margin-top:10px">Balance on this list: <b>${fmt(tot)}</b></p>` : '<p class="empty">Nothing here.</p>'}</section>`;
+}
+function payments() {
+  if (!money()) return noAccess();
+  const t = today(), ym = tabs.pm || t.slice(0, 7);
+  const rows = M.L('payment').filter(p => String(p.date).slice(0, 7) === ym).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const months = [...new Set(M.L('payment').map(p => String(p.date).slice(0, 7)).filter(Boolean).concat(t.slice(0, 7)))].sort().reverse();
+  return `<div class="ph"><div><h1>Payments</h1><p class="sub">${fmt(sum(rows, p => p.amount))} received in ${MN[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</p></div>${can('payment', true) ? `<button class="btn pri" data-new="payment">${ic('plus')}Record payment</button>` : ''}</div>
+    <div class="filters"><select id="pmm" aria-label="Month">${months.map(x => `<option value="${x}"${x === ym ? ' selected' : ''}>${MN[+x.slice(5) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></div>
+    <section class="card">${rows.length ? `<div class="list">${rows.map(p => { const b = M.booking(p.booking); return `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.id}" style="cursor:pointer"><b>${fmt(p.amount)} · ${esc(b ? cname(b.client) : '')}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, b && b.code, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r">${b ? `<button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No payments this month.</p>'}</section>`;
+}
+payments.after = () => { const s = $('pmm'); if (s) s.onchange = () => { tabs.pm = s.value; render(); }; };
+function expenses() {
+  if (!money()) return noAccess();
+  const t = today(), ym = tabs.ex || t.slice(0, 7);
+  const rows = M.L('expense').filter(p => String(p.date).slice(0, 7) === ym).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const months = [...new Set(M.L('expense').map(p => String(p.date).slice(0, 7)).filter(Boolean).concat(t.slice(0, 7)))].sort().reverse();
+  const byCat = {}; rows.forEach(e => byCat[e.cat || 'Other'] = (byCat[e.cat || 'Other'] || 0) + num(e.amount));
+  return `<div class="ph"><div><h1>Expenses</h1><p class="sub">${fmt(sum(rows, e => e.amount))} spent in ${MN[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</p></div>${can('expense', true) ? `<button class="btn pri" data-new="expense">${ic('plus')}Expense</button>` : ''}</div>
+    <div class="filters"><select id="exm" aria-label="Month">${months.map(x => `<option value="${x}"${x === ym ? ' selected' : ''}>${MN[+x.slice(5) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></div>
+    <div class="grid g2"><section class="card">${rows.length ? `<div class="list">${rows.map(e => `<button class="li" data-open="${e.id}"><span class="actv">${ic('out')}</span><div class="m"><b>${fmt(e.amount)} · ${esc(e.desc || e.cat)}</b><small>${esc([e.code, dayLabel(e.date), e.cat, e.paidto, e.paidby].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>` : '<p class="empty">No expenses this month.</p>'}</section>
+    ${card('By category', Object.keys(byCat).length ? `<dl class="kv">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${fmt(v)}</dd>`).join('')}</dl>` : '<p class="empty">—</p>')}</div>`;
+}
+expenses.after = () => { const s = $('exm'); if (s) s.onchange = () => { tabs.ex = s.value; render(); }; };
+const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are for the admin and secretary.</p></div>`;
+
+function payFor(bookingId) {
+  const b = M.booking(bookingId), m = M.money(b);
+  edit('payment', null, { booking: b.id, amount: m.paid < m.depReq ? m.depReq - m.paid : Math.max(0, m.balance), recv: store.me.name }, id => {
+    setTimeout(() => { if (confirm('Payment saved. Open the receipt?')) docSheet('receipt', b.id, id); }, 200);
+  });
+}
+
+/* ---------- document sheet ---------- */
+function docSheet(type, bookingId, paymentId) {
+  if (!money()) return;
+  const d = docData(M.refresh(), type, bookingId, paymentId);
+  const html = docHTML(d), c = d.c, text = docText(d, x => M.sign(x));
+  const wa = c ? M.wa(c, text) : '';
+  const title = `${d.no} ${c ? c.name : ''}`.trim();
+  open(`<div class="sh"><h2>${{ quotation: 'Quotation', invoice: 'Invoice', receipt: 'Receipt' }[type]} ${esc(d.no)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb"><button class="btn pri" id="dp">${ic('print')}Print / save PDF</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send on WhatsApp</a>` : ''}<button class="btn" id="dc">Copy text</button>
+    ${type === 'quotation' && d.b.status === 'New Enquiry' && can('booking') ? `<button class="btn" id="qs">Mark quote sent</button>` : ''}</div>
+    ${!M.biz.momo && !M.biz.acctNo ? `<p class="next">Add your MoMo and bank details under <b>Settings → Business details</b> so they print on documents.</p>` : ''}
+    <div class="docwrap">${html}</div>`, s => {
+    s.closest('#sheet').classList.add('wide');
+    $('dp').onclick = () => printDoc(html, title);
+    $('dc').onclick = () => navigator.clipboard.writeText(text).then(() => toast('Copied', 'ok'));
+    const qs = $('qs'); if (qs) qs.onclick = () => { quickSet(bookingId, 'status', 'Quote Sent'); close(); };
+    return () => s.closest('#sheet').classList.remove('wide');
+  });
+}
+
+/* ==========================================================
+   Equipment & gallery
+   ========================================================== */
+function equipment() {
+  const t = today(), g = tabs.eq || 'gear', cos = M.L('checkout');
+  const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">${M.L('equipment').filter(e => equipStatus(e, cos, t).free).length} of ${M.L('equipment').length} available</p></div><div class="row">${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
+    ${tabBar('eq', [['gear', 'All gear'], ['out', 'Out now'], ['log', 'Check-out log']], 'gear')}`;
+  if (g === 'gear') {
+    const rows = M.L('equipment').sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    return head + `<section class="card">${filt('eq', 'Search gear…')}${rows.length ? `<div class="list">${rows.map(e => { const s = equipStatus(e, cos, t); return `<button class="li" data-open="${e.id}" data-row="eq"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.name)}</b><small>${esc([e.code, e.cat, e.serial, s.with ? 'with ' + s.with : '', s.due ? 'back ' + dayLabel(s.due) : '', s.next ? 'booked ' + dayLabel(s.next.out) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(s.state === 'free' ? 'c-green' : s.state === 'out' ? 'c-amber' : 'c-red', s.label.replace(/^\S+\s/, ''))}</div></button>`; }).join('')}</div>` : '<p class="empty">No equipment yet.</p>'}</section>`;
+  }
+  const rows = cos.filter(c => g === 'out' ? ['Out', 'Overdue', 'Booked'].includes(checkoutState(c, t)) : true).sort((a, b) => String(b.out).localeCompare(String(a.out)));
+  return head + `<section class="card">${filt('co', 'Search…')}${listOr(rows, coLi, 'Nothing checked out.')}</section>`;
+}
+function gallery() {
+  const g = tabs.gl || 'all', t = today();
+  const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
+  const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Delivery galleries (Pixo, Drive, WeTransfer) and your public portfolio</p></div>
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${can('album', true) && g === 'albums' ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : ''}</div></div>
+    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a link'], ['albums', 'Portfolio albums']], 'all')}`;
+  if (g === 'albums') {
+    const al = M.L('album').sort((a, b) => num(a.order) - num(b.order));
+    return head + (al.length ? `<div class="grid g3">${al.map((a, i) => `<article class="gcard"><button class="gimg" data-open="${a.id}" style="background:${esc(coverBg(a.cover, art(i)))}"><span>${esc(a.title)}</span></button>
+      <div class="gmeta">${chip(a.show === 'No' ? 'c-grey' : 'c-green', a.show === 'No' ? 'Hidden' : 'On portfolio')}${a.link ? `<a class="btn sm" href="${esc(a.link)}" target="_blank" rel="noopener">Open</a>` : ''}</div></article>`).join('')}</div>`
+      : `<div class="card"><p class="empty">No albums yet. Add one per category (Weddings, Kids, Funerals, NGO…) with a cover photo and a link to the Pixo collection. They show on your public portfolio page.</p></div>`);
+  }
+  if (g === 'waiting') {
+    const w = M.L('job').filter(j => !j.link && !['Cancelled', 'Closed'].includes(j.status));
+    return head + `<section class="card">${listOr(w, jobLi, 'Every job has its gallery link.')}</section>`;
+  }
+  const js = M.L('job').filter(j => j.link).map(j => ({ j, b: M.booking(j.booking) })).sort((a, b) => String((b.b && b.b.sdate) || b.j._at).localeCompare(String((a.b && a.b.sdate) || a.j._at)));
+  const revd = new Set(M.L('review').map(r => r.job));
+  return head + `${filt('gl', 'Search galleries by title or client…')}${js.length ? `<div class="grid g3">${js.map(({ j, b }, i) => {
+    const c = b && M.clientOf(b), title = j.gtitle || (c ? c.name : j.code);
+    const wa = c ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your ${(b && b.service) || 'photos'} gallery is ready 🎉\n\n${j.link}`)) : '';
+    const ask = c && !revd.has(j.id) ? M.wa(c, M.reviewAsk(j)) : '';
+    const bal = money() && b ? M.money(b).balance : 0;
+    return `<article class="gcard" data-row="gl"><a class="gimg" href="${esc(j.link)}" target="_blank" rel="noopener" style="background:${esc(coverBg(j.cover, art(i)))}"><span>${esc(title)}</span></a>
+      <div class="gmeta"><div><b>${esc(title)}</b><small>${chip('c-red', 'Delivery')} ${esc(b && b.sdate ? dayLabel(b.sdate) : '')}${j.files ? ' · ' + num(j.files) + ' files' : ''}</small>${bal > 0 ? `<small style="color:var(--red)">Balance ${fmt(bal)} unpaid</small>` : ''}</div>
+      <span class="row"><button class="btn sm" data-go="job" data-arg="${j.id}" aria-label="Open job">Job</button>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Share</a>` : ''}${ask ? `<a class="btn sm" href="${ask}" target="_blank" rel="noopener" title="Ask for a review">${ic('star')}</a>` : ''}</span></div></article>`; }).join('')}</div>`
+    : `<div class="card"><p class="empty">No gallery links yet. Paste the Pixo gallery link into a job's “Gallery / delivery link” and it shows here, ready to share.</p></div>`}`;
+}
+
+/* ---------- reviews (Pixo-style) ---------- */
+function reviews() {
+  const rs = M.L('review').sort((a, b) => String(b.date || b._at).localeCompare(String(a.date || a._at)));
+  const shown = rs.filter(r => r.show !== 'No'), avg = shown.length ? sum(shown, r => r.rating) / shown.length : 0;
+  const revd = new Set(rs.map(r => r.job));
+  const ask = M.L('job').filter(j => ['Delivered', 'Closed'].includes(j.status) && !revd.has(j.id)).slice(0, 8);
+  const projects = cid => M.L('job').filter(j => { const b = M.booking(j.booking); return b && b.client === cid; }).length;
+  const since = cid => { const c = M.client(cid); return c && c.added ? `${MN[+c.added.slice(5, 7) - 1].slice(0, 3)} ${c.added.slice(0, 4)}` : ''; };
+  return `<div class="ph"><div><h1>Reviews</h1><p class="sub">What clients say. Shown reviews appear on your public portfolio.</p></div>
+      <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}Portfolio</a>${can('review', true) ? `<button class="btn pri" data-new="review">${ic('plus')}Add review</button>` : ''}</div></div>
+    <div class="stats"><div class="stat"><div class="t"><span class="ico i-gold">${ic('star')}</span><div><div class="l">Average rating</div><div class="v">${avg ? avg.toFixed(1) : '—'} ${starsHTML(avg)}</div></div></div><div class="f">${shown.length} review${shown.length === 1 ? '' : 's'} shown<em>${rs.length - shown.length} hidden</em></div></div></div>
+    ${ask.length ? `<div class="mb">${card('Ask for a review', `<div class="list">${ask.map(j => { const b = M.booking(j.booking), c = M.clientOf(b); const wa = c ? M.wa(c, M.reviewAsk(j)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m"><b>${esc(c ? c.name : j.code)}</b><small>${esc([j.code, b && b.service, j.status].filter(Boolean).join(' · '))}</small></div><div class="r"><span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Ask on WhatsApp</a>` : ''}<button class="btn sm" data-copy="${esc(publicLink('review', j.id))}">Copy link</button></span></div></div>`; }).join('')}</div>`, '<small>delivered jobs with no review yet</small>')}</div>` : ''}
+    ${rs.length ? `<div class="grid g2">${rs.map(r => `<div class="rwrap">${reviewCard({ ...r, projects: r.client ? projects(r.client) : 0, since: r.client ? since(r.client) : '' })}
+      <div class="row" style="padding:0 16px 14px">${chip(r.show === 'No' ? 'c-grey' : 'c-green', r.show === 'No' ? 'Hidden' : 'Shown')}${can('review') ? `<button class="btn sm" data-set="${r.id}|show|${r.show === 'No' ? 'Yes' : 'No'}">${r.show === 'No' ? 'Show' : 'Hide'}</button><button class="btn sm" data-edit="${r.id}">Edit</button>` : ''}</div></div>`).join('')}</div>`
+      : `<div class="card"><p class="empty">No reviews yet. Send the review link when a job is delivered.</p></div>`}`;
+}
+reviews.after = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Review link copied', 'ok')));
+
+/* ==========================================================
+   Reports
+   ========================================================== */
+function reports() {
+  if (!money()) return noAccess();
+  const t = today(), y = +(tabs.yr || t.slice(0, 4));
+  const data = { payments: M.L('payment'), expenses: M.L('expense'), bookings: M.L('booking'), clients: M.L('client') };
+  const mm = monthByMonth(y, data), max = Math.max(1, ...mm.map(x => Math.max(x.rev, x.exp)));
+  const yr = totals(`${y}-01-01`, `${y}-12-31`, data.payments, data.expenses), mo = totals(t.slice(0, 7) + '-01', t.slice(0, 7) + '-31', data.payments, data.expenses);
+  const byCat = {}; data.expenses.filter(e => String(e.date).startsWith(y)).forEach(e => byCat[e.cat || 'Other'] = (byCat[e.cat || 'Other'] || 0) + num(e.amount));
+  const bySvc = {}; data.payments.filter(p => String(p.date).startsWith(y)).forEach(p => { const b = M.booking(p.booking); const k = (b && b.service) || 'Other'; bySvc[k] = (bySvc[k] || 0) + num(p.amount); });
+  const bySrc = {}; data.bookings.filter(b => String(b.edate).startsWith(y)).forEach(b => { bySrc[b.source || 'Not recorded'] = (bySrc[b.source || 'Not recorded'] || 0) + 1; });
+  const top = data.clients.map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.spent > 0).sort((a, b) => b.s.spent - a.s.spent).slice(0, 8);
+  const enq = sum(mm, x => x.enquiries), won = sum(mm, x => x.won);
+  const kv = o => Object.keys(o).length ? `<dl class="kv">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${typeof v === 'number' && v > 50 ? fmt(v) : v}</dd>`).join('')}</dl>` : '<p class="empty">Nothing yet.</p>';
+  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
+    <div class="stats">
+      <div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Money in ${y}</div><div class="v">${fmt(yr.rev)}</div></div></div><div class="f">This month<em>${fmt(mo.rev)}</em></div></div>
+      <div class="stat"><div class="t"><span class="ico i-red">${ic('out')}</span><div><div class="l">Spent ${y}</div><div class="v">${fmt(yr.exp)}</div></div></div><div class="f">This month<em>${fmt(mo.exp)}</em></div></div>
+      <div class="stat"><div class="t"><span class="ico i-purple">${ic('chart')}</span><div><div class="l">Profit ${y}</div><div class="v">${fmt(yr.profit)}</div></div></div><div class="f">This month<em class="${mo.profit < 0 ? 'bad' : 'good'}">${fmt(mo.profit)}</em></div></div>
+      <div class="stat"><div class="t"><span class="ico i-gold">${ic('book')}</span><div><div class="l">Enquiries won</div><div class="v">${enq ? Math.round(won / enq * 100) : 0}%</div></div></div><div class="f">${won} of ${enq} enquiries<em></em></div></div>
+    </div>
+    <section class="card mb"><h2>Month by month</h2><div class="bars" role="img" aria-label="Money in and spent per month">${mm.map(x => `<div title="${MN[x.month - 1]}: in ${fmt(x.rev)}, out ${fmt(x.exp)}"><i style="height:${x.rev / max * 100}%"></i><i class="e" style="height:${x.exp / max * 100}%"></i></div>`).join('')}</div>
+      <div class="bl">${MN.map(n => `<span>${n.slice(0, 3)}</span>`).join('')}</div><div class="leg"><span><i style="background:var(--brand)"></i>Money in</span><span><i style="background:var(--gold)"></i>Spent</span></div>
+      <div class="tw" style="margin-top:12px"><table><thead><tr><th>Month</th><th class="n">In</th><th class="n">Out</th><th class="n">Profit</th><th class="n">Enquiries</th><th class="n">Won</th><th class="n">New clients</th></tr></thead><tbody>
+      ${mm.map(x => `<tr style="cursor:auto"><td>${MN[x.month - 1]}</td><td class="n">${fmt(x.rev)}</td><td class="n">${fmt(x.exp)}</td><td class="n">${fmt(x.profit)}</td><td class="n">${x.enquiries}</td><td class="n">${x.won}</td><td class="n">${x.newClients}</td></tr>`).join('')}</tbody></table></div></section>
+    <div class="grid g3 mb">${card('Income by service', kv(bySvc))}${card('Spending by category', kv(byCat))}${card('Where enquiries came from', kv(bySrc))}</div>
+    ${card('Top clients (all time)', top.length ? `<div class="list">${top.map(({ c, s }) => `<button class="li" data-open="${c.id}"><div class="av">${initials(c.name)}</div><div class="m"><b>${esc(c.name)}</b><small>${s.jobs} jobs · ${esc(s.tier)}</small></div><div class="r"><b>${fmt(s.spent)}</b></div></button>`).join('')}</div>` : '<p class="empty">No payments yet.</p>')}`;
+}
+
+/* ==========================================================
+   Team, rates, settings, more
+   ========================================================== */
+function team() {
+  const admin = A() === 'admin';
+  return `<div class="ph"><div><h1>Team</h1><p class="sub">Who can sign in, and what they can see</p></div>${admin ? `<button class="btn pri" id="addst">${ic('plus')}Team member</button>` : ''}</div>
+    <section class="card mb"><div class="list">${store.staff.map(s => `<div class="li"><div class="av">${initials(s.name)}</div><div class="m"><b>${esc(s.name)}</b><small>${esc([s.code, s.role, s.phone, s.email].filter(Boolean).join(' · '))}</small></div>
+      <div class="r">${chip(s.access === 'admin' ? 'c-purple' : s.access === 'secretary' ? 'c-blue' : 'c-grey', s.access)}${!s.active ? chip('c-grey', 'inactive') : s.user_id ? '<small style="color:var(--green)">Can sign in</small>' : '<small>No login yet</small>'}
+      ${admin ? `<span class="row"><button class="btn sm" data-st="${s.id}">Edit</button>${!s.user_id && s.active ? `<button class="btn sm pri" data-login="${s.id}">Create login</button>` : ''}</span>` : ''}</div></div>`).join('')}</div></section>
+    ${card('What each role can do', `<dl class="kv" style="grid-template-columns:auto 1fr"><dt><b>Admin</b></dt><dd style="text-align:left">Everything, including rates, settings, the team and deleting.</dd><dt><b>Secretary</b></dt><dd style="text-align:left">Everything except changing rates, settings and the team. Sees money.</dd><dt><b>Staff</b></dt><dd style="text-align:left">Bookings, jobs, tasks, follow-ups, appointments and gear. Can add clients. Never sees payments, expenses or reports.</dd></dl>`)}`;
+}
+team.after = () => {
+  const a = $('addst'); if (a) a.onclick = () => staffSheet(null);
+  document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => staffSheet(store.staff.find(s => s.id === b.dataset.st)));
+  document.querySelectorAll('[data-login]').forEach(b => b.onclick = () => loginSheet(store.staff.find(s => s.id === b.dataset.login)));
+};
+function staffSheet(s) {
+  const L = M.lists, F = [['name', 'Full name', 'text', { req: 1 }], ['code', 'Staff ID', 'text', { def: 'ST-' + String(store.staff.length + 1).padStart(2, '0') }], ['role', 'Role', 'list:Staff Roles'], ['access', 'Access', 'select', { options: [['admin', 'Admin'], ['secretary', 'Secretary'], ['staff', 'Staff']], def: 'staff' }],
+    ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['resp', 'Responsibilities', 'area', { wide: 1 }], ['active', 'Active', 'select', { options: [['true', 'Active'], ['false', 'Inactive']], def: 'true' }]];
+  const v = s ? { ...s, active: String(s.active) } : {};
+  open(`<div class="sh"><h2>${s ? 'Edit ' + esc(s.name) : 'New team member'}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="sf">${F.map(f => field(f, v[f[0]], { lists: L, staffNames: [] })).join('')}</form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ss">Save</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('ss').onclick = async () => {
+      const d = readForm($('sf'), F); if (!d.name) return toast('Name is needed', 'error');
+      d.active = d.active !== 'false';
+      if (s) d.id = s.id;
+      if (s && s.user_id === store.user.id && d.access !== 'admin') return toast("You can't remove your own admin access.", 'error');
+      try { await store.saveStaff(d); close(); toast('Saved', 'ok'); } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+}
+function loginSheet(s) {
+  open(`<div class="sh"><h2>Create a login for ${esc(s.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">They sign in with this email and password, then can change the password under Settings. Pick a temporary password and tell them in person or by phone.</p>
+    <form class="form" id="lf"><label class="fld wide"><span>Email</span><input name="email" type="email" value="${esc(s.email || '')}" autocomplete="off"></label>
+    <label class="fld wide"><span>Temporary password (8+ characters)</span><input name="pw" type="text" autocomplete="new-password"></label></form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="lc">Create login</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('lc').onclick = async () => {
+      const f = $('lf'), em = f.email.value.trim(), pw = f.pw.value;
+      if (!em || pw.length < 8) return toast('Enter an email and a password of 8+ characters.', 'error');
+      $('lc').disabled = true;
+      try { await store.createLogin(s.id, em, pw); close(); toast(`${s.name} can now sign in.`, 'ok'); } catch (e) { $('lc').disabled = false; toast(e.message, 'error'); }
+    };
+  });
+}
+
+function rates() {
+  const rows = M.L('rate').sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name));
+  const by = {}; rows.forEach(r => (by[r.cat || 'Other'] = by[r.cat || 'Other'] || []).push(r));
+  return `<div class="ph"><div><button class="more" data-go="settings">← Settings</button><h1>Rates & packages</h1><p class="sub">The price list used for quotes and invoices</p></div>${can('rate', true) ? `<button class="btn pri" data-new="rate">${ic('plus')}Package</button>` : ''}</div>
+    ${filt('rt', 'Search packages…')}<div class="grid g2">${Object.entries(by).map(([k, rs]) => card(esc(k), `<div class="list">${rs.map(r => `<button class="li" data-open="${r.id}" data-row="rt"><div class="m"><b>${esc(r.name)}</b><small>${esc(String(r.incl || '').replace(/\n/g, ' · '))}</small></div><div class="r"><b>${fmt(r.price)}</b><small>${esc(r.unit || '')}</small></div></button>`).join('')}</div>`)).join('')}</div>`;
+}
+
+function settings() {
+  const admin = A() === 'admin', biz = M.biz, S = M.S, theme = localStorage.getItem(THEME) || 'light';
+  const BF = [['name', 'Business name', 'text', { def: 'jOsei Media Hub' }], ['tin', 'TIN'], ['phones', 'Phones (footer)'], ['email', 'Email (footer)', 'email'], ['address', 'Address (footer)', 'text', { wide: 1 }],
+    ['services', 'Services line (footer)', 'text', { wide: 1 }], ['site', 'Portfolio / Pixo link', 'url', { wide: 1 }],
+    ['whatsapp', 'WhatsApp number for clients', 'tel'], ['intro', 'Portfolio introduction', 'area', { wide: 1 }],
+    ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
+  const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'],
+    ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
+  return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
+    <div class="grid g2 mb">
+      ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
+      ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
+    </div>
+    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
+    ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
+    <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>` : ''}`;
+}
+settings.after = () => {
+  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
+  const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
+  $('cpw').onclick = passwordSheet; $('rsy').onclick = () => { store.resync(); toast('Reloading…'); }; $('so3').onclick = signOut;
+  $('bklink').onclick = () => { const u = location.origin + location.pathname + '#book'; navigator.clipboard.writeText(u).then(() => toast('Booking link copied: ' + u, 'ok'), () => prompt('Booking link', u)); };
+  const save = async (patch, msg) => { try { await store.saveSettings({ ...store.settings, ...patch }); toast(msg, 'ok'); } catch (e) { toast(e.message, 'error'); } };
+  const bs = $('bs'); if (bs) bs.onclick = () => save({ business: readForm($('bf'), BF) }, 'Business details saved');
+  const ns = $('ns'); if (ns) ns.onclick = () => { const d = readForm($('nf'), SF); Object.keys(d).forEach(k => d[k] === '' && delete d[k]); save({ system: { ...(store.settings.system || {}), ...d } }, 'Numbers saved'); };
+  const ms = $('msgs'); if (ms) ms.onclick = () => {
+    const m = M.messages;
+    open(`<div class="sh"><h2>Message templates</h2><button class="x" data-close aria-label="Close">×</button></div><p class="sub mb">{name} becomes the client's preferred first name. The sign-off is added at the end.</p>
+      <form class="form" id="mf">${Object.keys(m).map(k => `<label class="fld wide"><span>${esc(k)}</span><textarea name="${esc(k)}" rows="3">${esc(m[k].text)}</textarea></label>`).join('')}</form>
+      <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="msv">Save</button></div>`, sh => {
+      sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+      $('msv').onclick = () => { const f = $('mf'), out = {}; Object.keys(m).forEach(k => out[k] = { ...m[k], text: f.elements[k].value }); save({ messages: out }, 'Templates saved'); close(); };
+    });
+  };
+  const ls = $('lists'); if (ls) ls.onclick = () => {
+    const L = M.lists;
+    open(`<div class="sh"><h2>Drop-down lists</h2><button class="x" data-close aria-label="Close">×</button></div><p class="sub mb">One item per line. Statuses drive the automatic rules, so rename those with care.</p>
+      <form class="form" id="lf2">${Object.keys(L).map(k => `<label class="fld"><span>${esc(k)}</span><textarea name="${esc(k)}" rows="5">${esc(L[k].join('\n'))}</textarea></label>`).join('')}</form>
+      <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="lsv">Save</button></div>`, sh => {
+      sh.closest('#sheet').classList.add('wide');
+      sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+      $('lsv').onclick = () => { const f = $('lf2'), out = {}; Object.keys(L).forEach(k => out[k] = f.elements[k].value.split('\n').map(s => s.trim()).filter(Boolean)); save({ lists: out }, 'Lists saved'); close(); };
+      return () => sh.closest('#sheet').classList.remove('wide');
+    });
+  };
+};
+function passwordSheet() {
+  open(`<div class="sh"><h2>Set a new password</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="pf"><label class="fld wide"><span>New password (8+ characters)</span><input name="pw" type="password" autocomplete="new-password"></label></form>
+    <div class="fa"><button class="btn pri" id="pws">Save password</button></div>`, sh => {
+    $('pws').onclick = async () => { const pw = $('pf').pw.value; if (pw.length < 8) return toast('Use 8 or more characters.', 'error'); try { await store.setPassword(pw); close(); toast('Password changed', 'ok'); } catch (e) { toast(e.message, 'error'); } };
+  });
+}
+function more() {
+  const items = NAV.filter(navOK).filter(n => !['home', 'bookings', 'work'].includes(n[0])).concat([['dates', 'Important dates', 'gift'], ['appts', 'Appointments', 'clock']]);
+  const cols = ['i-purple', 'i-blue', 'i-green', 'i-gold', 'i-red', 'i-navy'];
+  return `<div class="ph"><h1>More</h1></div><div class="quick">${items.map((n, i) => `<button data-go="${n[0]}"><span class="ico ${cols[i % cols.length]}">${ic(n[2])}</span>${n[1]}</button>`).join('')}</div>`;
+}
+
+/* ==========================================================
+   The editor (any record) with the quick-booking extras
+   ========================================================== */
+function edit(kind, id, preset = {}, after) {
+  if (!FORMS[kind]) return;
+  const rec = id ? M.get(id) : null, isNew = !rec;
+  if (!can(kind, isNew) && !(rec && canRead(A(), kind))) return toast("Your role can't do that.", 'error');
+  const ro = !can(kind, isNew);
+  const v = { ...(rec || {}), ...preset };
+  if (isNew && kind === 'payment' && !v.date) v.date = today();
+  if (isNew && kind === 'expense' && !v.date) v.date = today();
+  if (isNew && kind === 'checkout' && !v.out) v.out = today();
+  if (isNew && kind === 'followup' && !v.due) v.due = today();
+  if (isNew && kind === 'appt' && !v.date) v.date = today();
+  if (isNew && ['booking', 'task'].includes(kind) && !v.staff && A() === 'staff') v.staff = store.me.name;
+  const fields = FORMS[kind].map(f => f[2] === 'pick' ? [f[0], f[1], f[2], { ...f[3], items: M.pickItems(f[3].items) }] : f);
+  const c = { ...ctx(), readOnly: ro };
+  const newClient = kind === 'booking' && isNew && !v.client;
+  const NC = [['c_name', 'Client name', 'text', { req: 1 }], ['c_phone', 'Phone', 'tel', { req: 1 }], ['c_ctype', 'Client type', 'list:Client Types', { def: 'Individual' }], ['c_org', 'Company / organisation'], ['c_bday', 'Birthday (optional)', 'date']];
+  const withDep = kind === 'booking' && isNew && money();
+  const DP = [['d_amount', 'Deposit received now (GH₵)', 'money', { hint: 'Leave empty if nothing was paid yet' }], ['d_method', 'Method', 'list:Payment Methods', { def: 'MoMo' }], ['d_ref', 'Reference / MoMo ID']];
+  const title = `${isNew ? 'New' : ro ? '' : 'Edit'} ${KINDS[kind][2].toLowerCase()}${rec && rec.code ? ' ' + rec.code : ''}`.trim();
+  const cap = title[0].toUpperCase() + title.slice(1);
+  open(`<div class="sh"><h2>${esc(cap)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${newClient ? `<div class="seg mb" role="group" aria-label="Client"><button type="button" data-cm="old" aria-pressed="true">Existing client</button><button type="button" data-cm="new" aria-pressed="false">New client</button></div>` : ''}
+    <form class="form" id="ef" novalidate>
+      ${newClient ? `<div class="form" id="ncf" hidden style="grid-column:1/-1">${NC.map(f => field(f, '', c)).join('')}<p class="hint" id="pmatch" style="grid-column:1/-1"></p></div>` : ''}
+      ${fields.map(f => field(f, v[f[0]], c)).join('')}
+      ${kind === 'booking' && money() ? '<div class="calc" id="calc"></div>' : ''}
+      ${withDep ? `<div class="sect">Payment</div>${DP.map(f => field(f, '', c)).join('')}` : ''}
+      ${kind === 'checkout' ? '<p class="hint" id="clash" style="grid-column:1/-1"></p>' : ''}
+    </form>
+    <div class="fa">${rec && ['admin', 'secretary'].includes(A()) ? `<button class="btn del l" id="del">Delete</button>` : ''}${rec && rec._at ? `<span class="hint l" style="align-self:center">Changed ${ago(rec._at)}${rec._by ? ' by ' + esc(store.who(rec._by)) : ''}</span>` : ''}
+      <button class="btn" data-close>Cancel</button>${ro ? '' : `<button class="btn pri" id="sv">Save</button>`}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const form = $('ef');
+    let mode = 'old';
+    const calc = () => {
+      const el = $('calc'); if (!el) return;
+      const d = readForm(form, FORMS.booking), m = bookingMoney(d, { rates: M.L('rate'), payments: [], S: M.S });
+      el.innerHTML = `Total <b>${fmt(m.total)}</b> · deposit ${Math.round(m.depp * 100)}% = <b>${fmt(m.depReq)}</b>${m.pprice && !String(d.pprice) ? ` · package ${fmt(m.pprice)} from the rate list` : ''}`;
+    };
+    wirePicks(sh, k => (fields.find(f => f[0] === k) || [])[3].items, (k, x) => {
+      if (kind === 'booking' && k === 'package') { const r = M.L('rate').find(r2 => r2.name === x.id); if (r && !form.service.value) { const s = M.lists.Services.find(s2 => r.cat.toLowerCase().includes(s2.toLowerCase().split(' ')[0])); if (s) form.service.value = s; } }
+      if (kind === 'payment' && k === 'booking' && !form.amount.value) { const b = M.booking(x.id); if (b) { const m = M.money(b); form.amount.value = Math.max(0, m.balance) || ''; } }
+      calc();
+    });
+    if (newClient) {
+      sh.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => {
+        mode = b.dataset.cm; sh.querySelectorAll('[data-cm]').forEach(x => x.setAttribute('aria-pressed', x === b));
+        $('ncf').hidden = mode !== 'new'; form.querySelector('[data-f=client]').hidden = mode === 'new';
+      });
+      form.c_phone.oninput = () => { const hit = findByPhone(M.L('client'), form.c_phone.value); $('pmatch').innerHTML = hit ? `That number belongs to <b>${esc(hit.name)}</b> (${esc(hit.code)}). The booking will go to them.` : ''; };
+    }
+    form.addEventListener('input', calc); calc();
+    if (kind === 'checkout') {
+      const chk = () => { const d = readForm(form, FORMS.checkout); const cl = d.equip ? clashes({ ...d, id: id || '__new' }, M.L('checkout')) : []; const e = M.get(d.equip); $('clash').innerHTML = (cl.length ? `⚠️ Already booked: ${cl.map(x => `${esc(x.who || '')} ${esc(dayLabel(x.out))} → ${esc(dayLabel(x.due))}`).join('; ')}. ` : '') + (d.use === 'Rental to Client' && e ? `Rental charge: <b>${fmt(rentalCharge(d, e))}</b>` : ''); };
+      form.addEventListener('input', chk); form.addEventListener('change', chk); sh.addEventListener('click', () => setTimeout(chk, 50)); chk();
+    }
+    const del = $('del'); if (del) del.onclick = () => { if (!confirm(`Delete this ${KINDS[kind][2].toLowerCase()}? It disappears for everyone.`)) return; M.remove(id); close(); toast('Deleted'); if (['booking', 'client', 'job'].includes(kind) && arg === id) go(kind === 'job' ? 'work' : kind + 's'); };
+    const sv = $('sv'); if (sv) sv.onclick = () => {
+      const d = readForm(form, FORMS[kind]);
+      let clientId = d.client;
+      if (newClient && mode === 'new') {
+        const nc = { name: form.c_name.value.trim(), phone: form.c_phone.value.trim(), ctype: form.c_ctype.value, org: form.c_org.value.trim(), bday: form.c_bday.value };
+        if (!nc.name || !nc.phone) return toast('Client name and phone are needed.', 'error');
+        const hit = findByPhone(M.L('client'), nc.phone);
+        clientId = hit ? hit.id : M.add('client', { ...nc, source: d.source || '', active: 'Active', pref: 'WhatsApp' });
+        d.client = clientId;
+      }
+      const miss = FORMS[kind].filter(f => f[3] && f[3].req && (d[f[0]] === '' || d[f[0]] === undefined)).map(f => f[1]);
+      if (miss.length) return toast('Please fill in: ' + miss.join(', '), 'error');
+      if (kind === 'client' && isNew) { const hit = findByPhone(M.L('client'), d.phone); if (hit && !confirm(`${hit.name} (${hit.code}) already has this number. Add another client anyway?`)) return; }
+      let newId;
+      if (isNew) newId = M.add(kind, d); else M.save(kind, id, d);
+      if (withDep && num(form.d_amount.value) > 0) M.add('payment', { booking: newId, amount: num(form.d_amount.value), method: form.d_method.value, ref: form.d_ref.value.trim(), recv: store.me.name, date: today() });
+      close(); toast(isNew ? `${KINDS[kind][2]} added` : 'Saved', 'ok');
+      if (after) after(newId || id);
+      else if (isNew && kind === 'booking') go('booking', newId);
+      else if (isNew && kind === 'client' && view !== 'client') go('client', newId);
+    };
+  });
+}
+
+/* ---------- start ---------- */
+if (/^#(book|review|portfolio)\b/.test(location.hash)) publicPage($('app'));
+else boot();
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js');

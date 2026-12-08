@@ -1,0 +1,237 @@
+// What each record looks like, who may change it, and the studio's automatic rules
+// (the same ones the Apps Script ran: job created on Confirmed, quote follow-up after 3 days,
+// feedback and balance follow-ups on delivery, done dates filled in, and so on).
+import { LISTS, MESSAGES, SYSTEM } from './defaults.js';
+import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate } from './logic.js';
+
+export const KINDS = {
+  client: ['CL-', 4, 'Client'], booking: ['BK-', 4, 'Booking'], job: ['JB-', 4, 'Job'], payment: ['RC-', 4, 'Payment'],
+  expense: ['EX-', 4, 'Expense'], task: ['TK-', 4, 'Task'], followup: ['FU-', 4, 'Follow-up'], date: ['CD-', 4, 'Important date'],
+  equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
+  review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'],
+};
+/** Tags clients can tick on a review (same idea as Pixo's review chips). */
+export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
+
+/* ---------- who can do what (the database checks this too) ---------- */
+export function canRead(access, kind) {
+  if (!access) return false;
+  if (kind === 'report') return access !== 'staff';
+  return access !== 'staff' || !['payment', 'expense'].includes(kind);
+}
+export function canWrite(access, kind, isNew) {
+  if (access === 'admin') return true;
+  if (access === 'secretary') return kind !== 'rate';
+  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt'].includes(kind) || (kind === 'client' && isNew);
+  return false;
+}
+export const seesMoney = access => access === 'admin' || access === 'secretary';
+
+/* ---------- the data, with everything worked out ---------- */
+export class Model {
+  constructor(store) { this.s = store; this.v = -1; }
+  get S() { return { ...SYSTEM, ...(this.s.settings.system || {}) }; }
+  get lists() { return { ...LISTS, ...(this.s.settings.lists || {}) }; }
+  get messages() { return { ...MESSAGES, ...(this.s.settings.messages || {}) }; }
+  get biz() { return this.s.settings.business || {}; }
+  get access() { return this.s.access; }
+  L(kind) { return this.s.list(kind); }
+  get(id) { return this.s.get(id); }
+  refresh() {
+    if (this.v === this.s.ver) return this;
+    this.v = this.s.ver;
+    const by = k => new Map(this.L(k).map(x => [x.id, x]));
+    this.clients = by('client'); this.bookings = by('booking'); this.jobs = by('job'); this.equip = by('equipment');
+    this.payByBooking = new Map();
+    for (const p of this.L('payment')) { const a = this.payByBooking.get(p.booking) || []; a.push(p); this.payByBooking.set(p.booking, a); }
+    this.jobByBooking = new Map(this.L('job').map(j => [j.booking, j]));
+    this._money = new Map(); this._stats = new Map();
+    return this;
+  }
+  money(b) {
+    this.refresh();
+    if (!this._money.has(b.id)) this._money.set(b.id, bookingMoney(b, { rates: this.L('rate'), payments: this.payByBooking.get(b.id) || [], S: this.S }));
+    return this._money.get(b.id);
+  }
+  stats(c, today = todayISO()) {
+    this.refresh();
+    if (!this._stats.has(c.id)) this._stats.set(c.id, clientStats(c, { bookings: this.L('booking'), jobs: this.L('job'), payments: this.L('payment'), followups: this.L('followup'), rates: this.L('rate'), S: this.S }, today));
+    return this._stats.get(c.id);
+  }
+  client(id) { this.refresh(); return this.clients.get(id) || null; }
+  booking(id) { this.refresh(); return this.bookings.get(id) || null; }
+  job(id) { this.refresh(); return this.jobs.get(id) || null; }
+  clientOf(b) { return b ? this.client(b.client) : null; }
+  jobDue(j) { return jobDue(j, this.booking(j.booking), this.S); }
+  staffNames() { return this.s.staff.filter(s => s.active).map(s => s.name); }
+
+  /** Pickers: "CL-0001 · Client name" with phone to search on. */
+  pickItems(kind) {
+    this.refresh();
+    if (kind === 'client') return this.L('client').sort((a, b) => b.code.localeCompare(a.code)).map(c => ({ id: c.id, label: `${c.name}`, sub: `${c.code} · ${c.phone || ''}${c.org ? ' · ' + c.org : ''}`, find: c.code + ' ' + c.phone + ' ' + c.wa }));
+    if (kind === 'booking') return this.L('booking').sort((a, b) => b.code.localeCompare(a.code)).map(b => { const c = this.clientOf(b); return { id: b.id, label: `${b.code} · ${c ? c.name : ''}`, sub: [b.service, b.package, b.sdate].filter(Boolean).join(' · ') }; });
+    if (kind === 'job') return this.L('job').sort((a, b) => b.code.localeCompare(a.code)).map(j => { const b = this.booking(j.booking), c = this.clientOf(b); return { id: j.id, label: `${j.code} · ${c ? c.name : ''}`, sub: [b && b.service, j.status].filter(Boolean).join(' · ') }; });
+    if (kind === 'ref') return [...this.pickItems('booking'), ...this.pickItems('job')];
+    if (kind === 'equipment') return this.L('equipment').sort((a, b) => a.code.localeCompare(b.code)).map(e => ({ id: e.id, label: `${e.code} · ${e.name}`, sub: e.cat }));
+    if (kind === 'rate') return this.L('rate').sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name)).map(r => ({ id: r.name, label: r.name, sub: `GH₵ ${r.price}${r.unit ? ' ' + r.unit : ''} · ${r.cat}` }));
+    return [];
+  }
+
+  /* ---------- saving, with the automatic rules ---------- */
+  code(kind) { const [p, w] = KINDS[kind]; return nextCode(this.L(kind), p, w); }
+  add(kind, data) {
+    const today = todayISO();
+    const d = { ...data, code: data.code || this.code(kind) };
+    if (kind === 'client' && !d.added) d.added = today;
+    if (kind === 'booking' && !d.edate) d.edate = today;
+    if (kind === 'followup' && !d.created) d.created = today;
+    if (kind === 'payment' && !d.date) d.date = today;
+    if (kind === 'expense' && !d.date) d.date = today;
+    const id = this.s.put(kind, d);
+    this.rules(kind, { ...d, id }, null);
+    return id;
+  }
+  save(kind, id, data) {
+    const prev = this.get(id);
+    const d = { ...prev, ...data };
+    this.s.put(kind, d, id);
+    this.rules(kind, { ...d, id }, prev);
+    return id;
+  }
+  remove(id) { this.s.remove(id); }
+
+  rules(kind, x, prev) {
+    const today = todayISO(), changed = k => !prev || prev[k] !== x[k];
+    if (kind === 'booking' && changed('status')) {
+      if (x.status === 'Confirmed') this.ensureJob(x);
+      if (x.status === 'Quote Sent') this.addFollowUp(x.client, 'Quote follow-up', 3, x.code);
+      if (x.client) this.touchClient(x.client);
+    }
+    if (kind === 'job' && changed('status') && x.status === 'Delivered') {
+      const b = this.booking(x.booking);
+      if (b) {
+        this.addFollowUp(b.client, 'Feedback / Review request', 3, x.code);
+        if (this.money(b).balance > 0) this.addFollowUp(b.client, 'Payment follow-up', 0, b.code);
+      }
+    }
+    if (kind === 'task' && ['Completed', 'Delivered'].includes(x.status) && !x.done) this.s.put('task', { ...x, done: today }, x.id);
+    if (kind === 'followup' && x.status === 'Done' && changed('status')) {
+      if (!x.done) this.s.put('followup', { ...x, done: today }, x.id);
+      if (x.client) this.touchClient(x.client);
+    }
+    if (kind === 'checkout' && x.returned === 'Yes' && !x.retdate) this.s.put('checkout', { ...x, retdate: today }, x.id);
+    if (kind === 'payment' && x.booking) { const b = this.booking(x.booking); if (b && b.client) this.touchClient(b.client); }
+  }
+  touchClient(id) { const c = this.client(id); if (c && c.lastc !== todayISO()) this.s.put('client', { ...c, lastc: todayISO() }, id); }
+  ensureJob(b) {
+    this.refresh();
+    if (this.L('job').some(j => j.booking === b.id)) return null;
+    const id = this.add('job', { booking: b.id, status: 'Confirmed', prio: 'Normal', photog: b.staff || '' });
+    return id;
+  }
+  addFollowUp(clientId, reason, days, related) {
+    if (!clientId) return;
+    const dup = this.L('followup').some(f => String(f.related) === String(related) && f.reason === reason && !['Done', 'Cancelled'].includes(f.status));
+    if (dup) return;
+    this.add('followup', { client: clientId, reason, due: addDays(todayISO(), days), related: related || '', status: 'Open' });
+  }
+
+  /* ---------- WhatsApp messages ---------- */
+  sign(text) { const s = this.S.signOff; return s ? `${text}\n\n${s}` : text; }
+  msgFor(occasion, c) {
+    const m = this.messages[occasion] || this.messages['Other'] || { text: 'Hello {name}, ' };
+    const b = this.biz; return this.sign(fill(m.text, { name: firstName(c), momo: [b.momo, b.momoName && '(' + b.momoName + ')'].filter(Boolean).join(' ') || 'our MoMo number' }));
+  }
+  wa(c, text) { return c ? waLink(c.wa || c.phone, text, this.S.countryCode) : ''; }
+  reminderText(b) {
+    const c = this.clientOf(b), m = this.money(b);
+    return this.sign(`Hello ${firstName(c)}, this is a gentle reminder from ${this.biz.name || 'jOsei Media Hub'} about your ${b.service || 'booking'} (${b.code}). Total GH₵ ${m.total}, paid GH₵ ${m.paid}, balance GH₵ ${m.balance}.${this.biz.momo ? ` MoMo: ${this.biz.momo}${this.biz.momoName ? ' (' + this.biz.momoName + ')' : ''}.` : ''} Thank you!`);
+  }
+}
+
+export const publicLink = (page, id) => location.origin + location.pathname + '#' + page + (id ? '/' + id : '');
+Model.prototype.reviewAsk = function (j) {
+  const b = this.booking(j.booking), c = this.clientOf(b);
+  return this.sign(`Hello ${firstName(c)}, thank you for choosing ${this.biz.name || 'jOsei Media Hub'}! 🙏 Please take a minute to rate your ${(b && b.service) || 'session'} and tell us how we did:\n\n${publicLink('review', j.id)}`);
+};
+
+/* ---------- the forms ---------- */
+export const FORMS = {
+  client: [
+    ['name', 'Full name', 'text', { req: 1, hint: 'For companies, NGOs and churches: the contact person' }], ['nick', 'Preferred name', 'text', { hint: 'Used in messages, e.g. Auntie Judy' }],
+    ['phone', 'Phone', 'tel', { req: 1 }], ['wa', 'WhatsApp (if different)', 'tel'], ['email', 'Email', 'email'],
+    ['ctype', 'Client type', 'list:Client Types', { def: 'Individual' }], ['org', 'Company / organisation'], ['loc', 'Town / location'],
+    ['bday', 'Birthday', 'date', { hint: 'Any year is fine. It powers birthday messages.' }], ['wed', 'Wedding anniversary', 'date'], ['coann', 'Company anniversary', 'date'],
+    ['child', "Child's name"], ['chbday', "Child's birthday", 'date'], ['odate', 'Other important date', 'date'], ['olabel', 'Other date is for'],
+    ['pref', 'Preferred contact', 'list:Contact Methods', { def: 'WhatsApp' }], ['source', 'How they found us', 'list:Lead Sources'],
+    ['postwork', 'May we share their photos / videos?', 'yesno'], ['postday', 'May we post a special-day wish?', 'yesno'], ['updates', 'Send them offers and greetings?', 'yesno'],
+    ['active', 'Status', 'list:Active / Inactive', { def: 'Active' }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  booking: [
+    ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['service', 'Service', 'list:Services', { req: 1 }], ['etype', 'Event type', 'list:Event Types'],
+    ['package', 'Package', 'pick', { items: 'rate', wide: 1, ph: 'Search packages…' }], ['qty', 'Qty / hours / days', 'num', { def: 1 }],
+    ['sdate', 'Shoot / event date', 'date'], ['stime', 'Start time', 'time'], ['etime', 'End time', 'time'], ['loc', 'Location'],
+    ['ddate', 'Client needs it by (optional)', 'date'], ['express', 'Express editing', 'select', { options: [['', 'Standard'], ['48h', 'Within 48 hours'], ['24h', 'Within 24 hours']] }],
+    ['extras', 'Extras / custom (GH₵)', 'money'], ['transport', 'Transport (GH₵)', 'money'], ['discount', 'Discount (GH₵)', 'money'],
+    ['pprice', 'Package price (leave empty to use the rate)', 'money'], ['depp', 'Deposit %', 'pct', { hint: 'Empty = the usual deposit' }],
+    ['status', 'Booking status', 'list:Booking Status', { def: 'New Enquiry' }], ['staff', 'Assigned staff', 'staff'], ['source', 'Enquiry source', 'list:Lead Sources'],
+    ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  job: [
+    ['booking', 'Booking', 'pick', { req: 1, items: 'booking', wide: 1 }], ['status', 'Job status', 'list:Job Status', { def: 'Confirmed' }], ['prio', 'Priority', 'list:Priority', { def: 'Normal' }],
+    ['photog', 'Photographer', 'staff'], ['videog', 'Videographer', 'staff'], ['editor', 'Editor', 'staff'],
+    ['dset', 'Delivery date (leave empty: shoot + turnaround)', 'date'], ['link', 'Gallery link (Google Drive folder, Pixo…)', 'url', { wide: 1, hint: 'In Drive: Share → Anyone with the link → Copy link' }],
+    ['gtitle', 'Gallery title', 'text', { hint: 'Shown on the gallery card, e.g. Baby Zayn' }], ['cover', 'Cover photo (Drive photo link)', 'url', { hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['files', 'Number of files', 'num'],
+    ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  review: [
+    ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['name', 'Name shown', 'text', { req: 1 }],
+    ['rating', 'Stars (1 to 5)', 'select', { options: ['5', '4', '3', '2', '1'], def: '5', req: 1 }], ['date', 'Date', 'date'], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
+    ['tags', 'Tags (comma separated)', 'text', { wide: 1 }], ['text', 'What they said', 'area', { wide: 1 }],
+  ],
+  album: [
+    ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],
+    ['order', 'Order', 'num', { def: 1 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }], ['desc', 'Short description', 'area', { wide: 1 }],
+  ],
+  payment: [
+    ['booking', 'Booking', 'pick', { req: 1, items: 'booking', wide: 1 }], ['date', 'Payment date', 'date', { req: 1 }], ['amount', 'Amount (GH₵)', 'money', { req: 1 }],
+    ['method', 'Payment method', 'list:Payment Methods', { def: 'MoMo' }], ['ref', 'Reference / MoMo ID'], ['recv', 'Received by', 'staff'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  expense: [
+    ['date', 'Date', 'date', { req: 1 }], ['amount', 'Amount (GH₵)', 'money', { req: 1 }], ['cat', 'Category', 'list:Expense Categories', { req: 1 }], ['desc', 'Description', 'text', { req: 1 }],
+    ['ref', 'For booking / job (optional)', 'pick', { items: 'ref', wide: 1 }], ['paidto', 'Paid to'], ['paidby', 'Paid by', 'staff'], ['method', 'Method', 'list:Payment Methods', { def: 'MoMo' }],
+    ['receipt', 'Receipt kept?', 'yesno'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  task: [
+    ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['task', 'Task', 'list:Task Types', { req: 1 }], ['who', 'Assigned to', 'staff'], ['due', 'Due date', 'date'],
+    ['status', 'Status', 'list:Task Status', { def: 'Not Started' }], ['prio', 'Priority', 'list:Priority', { def: 'Normal' }],
+    ['storage', 'Drive / hard drive'], ['link', 'File / delivery link', 'url'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  followup: [
+    ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['reason', 'Reason', 'list:Follow-up Reasons', { req: 1 }], ['due', 'Due date', 'date', { req: 1 }],
+    ['who', 'Assigned to', 'staff'], ['status', 'Status', 'list:Follow-up Status', { def: 'Open' }], ['related', 'Related booking / job'], ['outcome', 'Outcome / notes', 'area', { wide: 1 }],
+  ],
+  date: [
+    ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['occasion', 'Occasion', 'list:Occasions', { req: 1 }], ['person', 'For whom / details'],
+    ['date', 'Date', 'date', { req: 1 }], ['repeat', 'Repeats every year?', 'yesno', { def: 'Yes' }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  equipment: [
+    ['name', 'Equipment name', 'text', { req: 1 }], ['cat', 'Category', 'list:Equipment Categories'], ['serial', 'Serial no.'], ['cond', 'Condition', 'list:Condition', { def: 'Good' }],
+    ['rate', 'Rental rate per day (GH₵)', 'money'], ['owned', 'Owned or rented-in', 'select', { options: ['Owned', 'Rented-in'], def: 'Owned' }],
+    ['pdate', 'Purchase date', 'date'], ['pcost', 'Purchase cost (GH₵)', 'money'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  checkout: [
+    ['equip', 'Equipment', 'pick', { req: 1, items: 'equipment', wide: 1 }], ['use', 'Used for', 'list:Equipment Use', { def: 'Job' }], ['ref', 'Booking / job / renter details'],
+    ['who', 'With (staff)', 'staff'], ['out', 'Out date', 'date', { req: 1 }], ['due', 'Due back', 'date', { req: 1 }],
+    ['returned', 'Returned?', 'yesno', { def: 'No' }], ['retdate', 'Actual return', 'date'], ['retcond', 'Condition on return', 'list:Condition'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  appt: [
+    ['date', 'Date', 'date', { req: 1 }], ['time', 'Time', 'time'], ['type', 'Type', 'list:Appointment Types', { def: 'Client Meeting' }], ['title', 'Title / purpose', 'text', { req: 1 }],
+    ['client', 'Client (optional)', 'pick', { items: 'client', wide: 1 }], ['staff', 'Staff', 'staff'], ['loc', 'Location'], ['status', 'Status', 'list:Appointment Status', { def: 'Scheduled' }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  rate: [
+    ['cat', 'Category', 'text', { req: 1 }], ['name', 'Package name (shown in the list)', 'text', { req: 1 }], ['price', 'Price (GH₵)', 'money', { req: 1 }], ['unit', 'Unit', 'text', { def: 'per session' }],
+    ['incl', "What's included", 'area', { wide: 1 }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+};
+export const isDate = okDate;

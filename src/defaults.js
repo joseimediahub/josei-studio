@@ -1,0 +1,347 @@
+// Lists, message wording and system numbers copied from the jOsei Management System sheet (Settings tab).
+// The live copy is kept in the database (Settings in the app); these are the starting values.
+export const LISTS = {
+ "Services": [
+  "Photography",
+  "Videography",
+  "Reels / Content",
+  "Wedding",
+  "Family",
+  "Portrait",
+  "Studio",
+  "Baptism / Christening / Naming",
+  "Islamic / Suuna Ceremony",
+  "Event Coverage",
+  "NGO Documentation",
+  "Corporate",
+  "Drone",
+  "Live Streaming",
+  "Graphic Design",
+  "Motion Graphics",
+  "Photo Framing",
+  "Social Media Management",
+  "Product Shoot",
+  "Training / Media Academy",
+  "Equipment Rental",
+  "Other"
+ ],
+ "Event Types": [
+  "Wedding",
+  "Engagement",
+  "Birthday",
+  "Baptism / Christening",
+  "Naming Ceremony",
+  "Suuna Ceremony",
+  "Funeral / Memorial",
+  "Graduation",
+  "Conference / Workshop",
+  "Meeting",
+  "Church Event",
+  "NGO Field Visit",
+  "Corporate Event",
+  "Studio Session",
+  "Outdoor Session",
+  "Product / Content Shoot",
+  "Training Class",
+  "Other"
+ ],
+ "Booking Status": [
+  "New Enquiry",
+  "Quote Sent",
+  "Awaiting Deposit",
+  "Confirmed",
+  "Rescheduled",
+  "Completed",
+  "Cancelled",
+  "Lost"
+ ],
+ "Job Status": [
+  "New Booking",
+  "Confirmed",
+  "Shoot Scheduled",
+  "In Production",
+  "Editing",
+  "Ready for Delivery",
+  "Delivered",
+  "Closed",
+  "Cancelled"
+ ],
+ "Task Types": [
+  "Photo Backup",
+  "Photo Selection",
+  "Photo Editing",
+  "Photo Retouching",
+  "Video Backup",
+  "Video Editing",
+  "Reel Editing",
+  "Graphic Design",
+  "Client Review",
+  "Final Export",
+  "Upload to Drive",
+  "Delivery",
+  "Frame Production",
+  "Photobook Production",
+  "Other"
+ ],
+ "Task Status": [
+  "Not Started",
+  "In Progress",
+  "Waiting",
+  "Completed",
+  "Delivered"
+ ],
+ "Priority": [
+  "Low",
+  "Normal",
+  "High",
+  "Urgent"
+ ],
+ "Payment Methods": [
+  "MoMo",
+  "Bank Transfer",
+  "Cash",
+  "Card",
+  "Other"
+ ],
+ "Expense Categories": [
+  "Transport",
+  "Fuel",
+  "Accommodation",
+  "Food",
+  "Printing",
+  "Data / Internet",
+  "Equipment",
+  "Freelance",
+  "Staff",
+  "Frames",
+  "Photobooks",
+  "Props",
+  "Other"
+ ],
+ "Client Types": [
+  "Individual",
+  "Corporate",
+  "NGO",
+  "Church",
+  "School",
+  "Event",
+  "Government",
+  "Other"
+ ],
+ "Contact Methods": [
+  "WhatsApp",
+  "Phone Call",
+  "SMS",
+  "Email",
+  "In Person"
+ ],
+ "Lead Sources": [
+  "Referral",
+  "Repeat Client",
+  "Walk-in",
+  "WhatsApp",
+  "Facebook",
+  "Instagram",
+  "TikTok",
+  "Google",
+  "Website",
+  "Radio / Flyer",
+  "Other"
+ ],
+ "Follow-up Reasons": [
+  "Quote follow-up",
+  "Payment follow-up",
+  "Delivery follow-up",
+  "Feedback / Review request",
+  "Birthday message",
+  "Anniversary message",
+  "New service promotion",
+  "Repeat booking",
+  "Corporate follow-up",
+  "NGO follow-up",
+  "Other"
+ ],
+ "Follow-up Status": [
+  "Open",
+  "Done",
+  "No Response",
+  "Rescheduled",
+  "Cancelled"
+ ],
+ "Occasions": [
+  "Birthday",
+  "Wedding Anniversary",
+  "Company Anniversary",
+  "Child's Birthday",
+  "Graduation",
+  "Memorial",
+  "Business Renewal",
+  "Other"
+ ],
+ "Equipment Categories": [
+  "Camera",
+  "Lens",
+  "Audio",
+  "Lighting",
+  "Tripod",
+  "Monitor",
+  "Battery",
+  "Drone",
+  "Computer",
+  "Storage",
+  "Other"
+ ],
+ "Condition": [
+  "Excellent",
+  "Good",
+  "Fair",
+  "Needs Repair",
+  "Out of Service"
+ ],
+ "Equipment Use": [
+  "Job",
+  "Rental to Client",
+  "Staff Use",
+  "Repair / Service"
+ ],
+ "Staff Roles": [
+  "Creative Director",
+  "Studio Manager",
+  "Photographer",
+  "Videographer",
+  "Drone Pilot",
+  "Editor",
+  "Graphic Designer",
+  "Social Media Manager",
+  "Assistant",
+  "Intern",
+  "Finance/Admin",
+  "Secretary"
+ ],
+ "Access Levels": [
+  "Admin",
+  "Secretary",
+  "Staff"
+ ],
+ "Yes / No": [
+  "Yes",
+  "No"
+ ],
+ "Active / Inactive": [
+  "Active",
+  "Inactive"
+ ],
+ "Appointment Types": [
+  "Client Meeting",
+  "Consultation",
+  "Studio Session",
+  "Site Visit",
+  "Staff Meeting",
+  "Academy Class",
+  "Equipment Pickup",
+  "Other"
+ ],
+ "Appointment Status": [
+  "Scheduled",
+  "Done",
+  "Cancelled",
+  "Rescheduled"
+ ],
+ "Document Types": [
+  "Quotation",
+  "Invoice",
+  "Receipt"
+ ]
+};
+
+export const MESSAGES = {
+ "Birthday": {
+  "action": "Send birthday message (offer a birthday portrait session)",
+  "text": "Happy Birthday {name}! From all of us at jOsei Media Hub, we wish you a wonderful year full of joy, good health and beautiful moments. Thank you for being part of our story."
+ },
+ "Wedding Anniversary": {
+  "action": "Send anniversary message / offer an anniversary shoot",
+  "text": "Happy Anniversary {name}! It was an honour to be part of your special day. We wish you many more years of love. If you would like an anniversary or family shoot, we would love to capture this new chapter."
+ },
+ "Company Anniversary": {
+  "action": "Congratulate / offer anniversary event coverage",
+  "text": "Congratulations {name} on another great year! jOsei Media Hub is proud to work with you. We are available for your celebrations, documentation, photography and video."
+ },
+ "Child's Birthday": {
+  "action": "Offer a child birthday shoot or party coverage",
+  "text": "Hello {name}, your little one has a birthday coming up! We would love to capture the celebration or a special birthday portrait. Reply to book a date with jOsei Media Hub."
+ },
+ "Graduation": {
+  "action": "Congratulate / offer a graduation portrait session",
+  "text": "Congratulations {name} on the graduation! Let jOsei Media Hub capture this proud moment with a graduation portrait session."
+ },
+ "Memorial": {
+  "action": "Send a thoughtful remembrance message (no selling)",
+  "text": "Dear {name}, we remember with you today. Our thoughts and prayers are with you and your family. From all of us at jOsei Media Hub."
+ },
+ "Business Renewal": {
+  "action": "Remind about renewal / offer support",
+  "text": "Hello {name}, a quick reminder from jOsei Media Hub that your renewal date is coming up. Let us know how we can support you."
+ },
+ "Quote follow-up": {
+  "action": "Follow up on the quote",
+  "text": "Hello {name}, this is jOsei Media Hub following up on the quote we sent you. Do you have any questions, or shall we go ahead and reserve your date?"
+ },
+ "Payment follow-up": {
+  "action": "Remind about the balance",
+  "text": "Hello {name}, this is a gentle reminder from jOsei Media Hub about the balance on your booking. You can pay by MoMo to {momo}. Thank you!"
+ },
+ "Delivery follow-up": {
+  "action": "Confirm the client received everything",
+  "text": "Hello {name}, your files from jOsei Media Hub are ready. Please confirm you have received everything and let us know if you need anything else."
+ },
+ "Feedback / Review request": {
+  "action": "Ask for feedback or a review",
+  "text": "Hello {name}, thank you for choosing jOsei Media Hub! We would really appreciate a short review or feedback on your experience. It helps us serve you better."
+ },
+ "Birthday message": {
+  "action": "Send birthday message",
+  "text": "Happy Birthday {name}! From all of us at jOsei Media Hub, we wish you a wonderful year full of joy and beautiful moments."
+ },
+ "Anniversary message": {
+  "action": "Send anniversary message",
+  "text": "Happy Anniversary {name}! Wishing you many more years of love and happiness. From all of us at jOsei Media Hub."
+ },
+ "New service promotion": {
+  "action": "Share a new package or offer",
+  "text": "Hello {name}, jOsei Media Hub has something new for you! Reply to hear about our latest packages and offers."
+ },
+ "Repeat booking": {
+  "action": "Invite them back",
+  "text": "Hello {name}, it has been a while! We would love to work with you again. Do you have any event, family moment or project coming up that we can capture?"
+ },
+ "Corporate follow-up": {
+  "action": "Offer event coverage, documentation, annual report photos, video",
+  "text": "Hello {name}, jOsei Media Hub is available for your upcoming events, documentation, annual report photography and video production. Can we schedule a quick chat?"
+ },
+ "NGO follow-up": {
+  "action": "Offer field documentation, photos, video and reports",
+  "text": "Hello {name}, jOsei Media Hub would love to support your next project with field documentation, photography, video and reports. Do you have activities coming up?"
+ },
+ "Other": {
+  "action": "Send a friendly message",
+  "text": "Hello {name}, warm greetings from jOsei Media Hub."
+ },
+ "General": {
+  "action": "Send a friendly check-in",
+  "text": "Hello {name}, warm greetings from jOsei Media Hub. How can we help you today?"
+ }
+};
+
+export const SYSTEM = {
+  depositPct: 0.7,        // default deposit
+  countryCode: '233',     // WhatsApp country code
+  specialDays: 30,        // birthdays / anniversaries shown this many days ahead
+  notContacted: 90,       // 'not contacted' after this many days
+  vipAt: 5000,            // VIP when total paid reaches (GHS)
+  dueSoon: 3,             // 'due soon' warning (days)
+  turnaround: 14,         // default delivery turnaround (days)
+  express48: 100,         // express editing add-on (GHS)
+  express24: 200,
+  signOff: 'From the jOsei Media Team',
+};
