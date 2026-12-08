@@ -4,6 +4,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
+import { bookingMoney } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -96,6 +97,79 @@ Deno.serve(async req => {
       } else {
         await insert('review', { ...data, code: nextCode(await rows('review'), 'RV-') });
       }
+      return reply(200, { ok: true });
+    }
+
+    /* ----- client gallery: #g/<slug> ----- */
+    if (['gallery', 'fav', 'grate', 'gdl'].includes(b.a)) {
+      const GONE = 'This gallery link is not valid. Please ask us for a new one.';
+      const slug = clean(b.s, 24);
+      if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
+      const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', slug).limit(1).maybeSingle();
+      if (!gr) return reply(404, { error: GONE });
+      const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      const head = { title: clean(g.title, 120), date: clean(g.date, 10), biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
+      if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
+      if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
+      // Locked until the booking is fully paid?
+      if (g.lock === 'Yes' && g.job) {
+        const { data: job } = await db.from('studio_rows').select('data').eq('id', g.job).maybeSingle();
+        const { data: bk } = job ? await db.from('studio_rows').select('id,data').eq('id', job.data.booking).maybeSingle() : { data: null };
+        if (bk) {
+          const pays = (await rows('payment')).filter(p => p.data.booking === bk.id).map(p => p.data);
+          const rates = (await rows('rate')).map(r => r.data);
+          const m = bookingMoney({ ...bk.data, id: bk.id }, { rates, payments: pays, S: s.system || {} });
+          if (m.balance > 0) return reply(200, { ...head, cover: clean(g.cover, 80), locked: true, balance: m.balance });
+        }
+      }
+      const files = (g.sets || []).flatMap((x: any) => x.files || []);
+      const has = new Set(files.map((f: any) => f.id));
+      const stId = 'gs-' + gr.id;
+      const { data: sr } = await db.from('studio_rows').select('data').eq('id', stId).maybeSingle();
+      const st = (sr?.data || { views: 0, fav: {} }) as Record<string, any>;
+      st.fav = st.fav || {};
+      const saveSt = async () => { const { error } = await db.from('studio_rows').upsert({ id: stId, kind: 'gstat', data: st, deleted: false }); if (error) throw error; };
+      const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      const reviewed = async () => {
+        const q = db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false);
+        const { data } = await (g.job ? q.eq('data->>job', g.job) : q.eq('data->>gallery', gr.id)).limit(1).maybeSingle();
+        return data as Row | null;
+      };
+
+      if (b.a === 'gallery') {
+        if (b.count) { st.views = (+st.views || 0) + 1; st.last = new Date().toISOString(); await saveSt(); }
+        const dl = g.dl !== 'No';
+        return reply(200, {
+          ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
+          sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
+          dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await reviewed()), job: g.ask !== 'No' ? clean(g.job, 40) : '',
+          mine: vid && st.fav[vid] ? st.fav[vid].ids || [] : [], name: vid && st.fav[vid] ? st.fav[vid].name || '' : '',
+        });
+      }
+      if (b.a === 'fav') {
+        if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
+        if (!st.fav[vid] && Object.keys(st.fav).length >= 300) return reply(429, { error: 'Too many people have saved favourites here.' });
+        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => has.has(x)))].slice(0, 3000);
+        st.fav[vid] = { name: clean(b.name, 60) || st.fav[vid]?.name || 'Client', ids, at: new Date().toISOString() };
+        await saveSt();
+        return reply(200, { ok: true });
+      }
+      if (b.a === 'gdl') {
+        if (g.dl === 'No') return reply(403, { error: 'Downloads are off for this gallery.' });
+        if (g.dpin && clean(b.dpin, 20) !== String(g.dpin).trim()) return reply(403, { error: 'That download PIN is not right.' });
+        st.dls = (+st.dls || 0) + (b.all ? 0 : 1); await saveSt();
+        return reply(200, { ok: true, folder: clean(g.folder, 80) });
+      }
+      // grate: a star rating (and maybe words) from inside the gallery
+      const rating = Math.round(+b.rating);
+      if (!(rating >= 1 && rating <= 5)) return reply(400, { error: 'Please choose 1 to 5 stars.' });
+      let cid = clean(g.client, 40), cname = '';
+      if (cid) { const { data: cl } = await db.from('studio_rows').select('data').eq('id', cid).maybeSingle(); cname = cl?.data?.name || ''; }
+      const prev = await reviewed();
+      const data: Record<string, unknown> = { client: cid, job: clean(g.job, 40), gallery: gr.id, name: clean(b.name, 80) || prev?.data?.name || cname || 'Client', rating: String(rating), date: today(), show: rating >= 4 ? 'Yes' : 'No', source: 'Gallery' };
+      const text = clean(b.text, 1000); if (text) data.text = text;
+      if (prev) await db.from('studio_rows').update({ data: { ...prev.data, ...data, code: prev.data.code } }).eq('id', prev.id);
+      else await insert('review', { ...data, code: nextCode(await rows('review'), 'RV-') });
       return reply(200, { ok: true });
     }
 

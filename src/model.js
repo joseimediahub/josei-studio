@@ -9,6 +9,7 @@ export const KINDS = {
   expense: ['EX-', 4, 'Expense'], task: ['TK-', 4, 'Task'], followup: ['FU-', 4, 'Follow-up'], date: ['CD-', 4, 'Important date'],
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'],
+  gallery: ['GL-', 4, 'Gallery'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -22,7 +23,7 @@ export function canRead(access, kind) {
 export function canWrite(access, kind, isNew) {
   if (access === 'admin') return true;
   if (access === 'secretary') return kind !== 'rate';
-  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt'].includes(kind) || (kind === 'client' && isNew);
+  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery'].includes(kind) || (kind === 'client' && isNew);
   return false;
 }
 export const seesMoney = access => access === 'admin' || access === 'secretary';
@@ -87,6 +88,7 @@ export class Model {
     if (kind === 'followup' && !d.created) d.created = today;
     if (kind === 'payment' && !d.date) d.date = today;
     if (kind === 'expense' && !d.date) d.date = today;
+    if (kind === 'gallery') { if (!d.slug) d.slug = newSlug(); if (!d.sets) d.sets = [{ name: 'Highlights', files: [] }]; }
     const id = this.s.put(kind, d);
     this.rules(kind, { ...d, id }, null);
     return id;
@@ -149,6 +151,9 @@ export class Model {
   }
 }
 
+/** A short, hard-to-guess code for a client gallery link. */
+export const newSlug = () => { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(8)); return [...r].map(x => a[x % a.length]).join(''); };
+export const galleryFiles = g => (g.sets || []).flatMap(s => s.files || []);
 export const publicLink = (page, id) => location.origin + location.pathname + '#' + page + (id ? '/' + id : '');
 Model.prototype.reviewAsk = function (j) {
   const b = this.booking(j.booking), c = this.clientOf(b);
@@ -188,6 +193,15 @@ export const FORMS = {
     ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['name', 'Name shown', 'text', { req: 1 }],
     ['rating', 'Stars (1 to 5)', 'select', { options: ['5', '4', '3', '2', '1'], def: '5', req: 1 }], ['date', 'Date', 'date'], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
     ['tags', 'Tags (comma separated)', 'text', { wide: 1 }], ['text', 'What they said', 'area', { wide: 1 }],
+  ],
+  gallery: [
+    ['title', 'Gallery title', 'text', { req: 1, wide: 1, hint: 'Shown big on the cover, e.g. Baby Zayn' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],
+    ['date', 'Shoot date', 'date'], ['expire', 'Link stops working after (optional)', 'date'],
+    ['dl', 'Allow downloads?', 'yesno', { def: 'Yes' }],
+    ['dpin', 'Download PIN (optional)', 'text', { hint: '4 digits. Clients can look, but need the PIN to download' }], ['pin', 'Gallery password (optional)', 'text', { hint: 'Leave empty: anyone with the link can view' }],
+    ['lock', 'Lock until the balance is paid?', 'yesno', { def: 'No', hint: 'Client sees the cover and a "balance due" note until it is paid' }],
+    ['favs', 'Let clients heart favourites?', 'yesno', { def: 'Yes' }], ['ask', 'Ask for a rating?', 'yesno', { def: 'Yes' }],
+    ['notes', 'Notes (only the team sees)', 'area', { wide: 1 }],
   ],
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],

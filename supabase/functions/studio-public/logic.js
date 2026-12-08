@@ -1,0 +1,194 @@
+// The studio's rules: prices, balances, due dates, reminders, client tiers, gear clashes, reports.
+// These replace the formulas in the jOsei Management System sheet. Pure functions (no screen,
+// no database) so they can be tested: see tests/logic.test.js.
+
+const pad = n => String(n).padStart(2, '0');
+export const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const todayISO = () => iso(new Date());
+export const okDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '');
+export const addDays = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return iso(d); };
+export const daysBetween = (a, b) => Math.round((Date.parse(b + 'T12:00') - Date.parse(a + 'T12:00')) / 864e5);
+export const num = v => { const n = parseFloat(String(v ?? '').replace(/[,\s₵]|gh[sc]?/gi, '')); return isFinite(n) ? n : 0; };
+export const money = n => Math.round(num(n) * 100) / 100;
+export const sum = (a, f) => a.reduce((s, x) => s + num(f ? f(x) : x), 0);
+export const weekStart = s => addDays(s, -((new Date(s + 'T12:00').getDay() + 6) % 7));
+
+/* ---------- people & messages ---------- */
+export const phoneKey = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+export const waNum = (p, cc = '233') => { const k = phoneKey(p); return k ? cc + k : ''; };
+export const waLink = (p, text, cc) => { const n = waNum(p, cc); return n ? `https://wa.me/${n}?text=${encodeURIComponent(text || '')}` : ''; };
+export const fill = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? '')).replace(/[ \t]+/g, ' ').trim();
+export const firstName = c => String((c && (c.nick || c.name)) || '').trim();
+
+/** CL-0007 → CL-0008 */
+export function nextCode(items, prefix, width = 4) {
+  let max = 0;
+  for (const x of items) {
+    const c = String(x.code || '');
+    if (c.startsWith(prefix)) { const n = parseInt(c.slice(prefix.length), 10); if (n > max) max = n; }
+  }
+  return prefix + String(max + 1).padStart(width, '0');
+}
+
+/* ---------- bookings & money ---------- */
+export const LIVE = ['Confirmed', 'Rescheduled', 'Completed'];
+export const EARLY = ['New Enquiry', 'Quote Sent', 'Awaiting Deposit'];
+
+export function ratePrice(rates, name) {
+  const r = rates.find(x => x.name === name);
+  return r ? num(r.price) : 0;
+}
+export const pct = v => { const n = num(v); return n > 1 ? n / 100 : n; };
+
+/**
+ * Quote, deposit and balance for a booking.
+ * pprice: package price × qty (or a typed price), plus extras, transport and express editing, less discount.
+ */
+export function bookingMoney(b, { rates = [], payments = [], S = {} } = {}) {
+  const typed = b.pprice !== undefined && b.pprice !== null && String(b.pprice) !== '';
+  const pprice = typed ? num(b.pprice) : ratePrice(rates, b.package) * (num(b.qty) || 1);
+  const express = b.express === '24h' ? num(S.express24) : b.express === '48h' ? num(S.express48) : 0;
+  const total = money(pprice + num(b.extras) + num(b.transport) + express - num(b.discount));
+  const depp = b.depp !== undefined && String(b.depp) !== '' ? pct(b.depp) : pct(S.depositPct ?? 0.7);
+  const depReq = money(total * depp);
+  const paid = money(sum(payments.filter(p => p.booking === b.id), p => p.amount));
+  const balance = money(total - paid);
+  const pstat = total === 0 ? 'No Quote' : paid >= total ? 'Paid in Full' : paid >= depReq && paid > 0 ? 'Deposit Paid' : paid > 0 ? 'Part Paid' : 'Unpaid';
+  return { pprice: money(pprice), express, total, depp, depReq, paid, balance, pstat };
+}
+
+export function nextStep(b, m, today) {
+  const open = b.edate ? daysBetween(b.edate, today) : 0;
+  switch (b.status) {
+    case 'New Enquiry': return 'Send the quote';
+    case 'Quote Sent': return open > 3 ? 'Follow up the quote' : 'Wait for the client to reply';
+    case 'Awaiting Deposit': return 'Collect the deposit';
+    case 'Confirmed': case 'Rescheduled':
+      if (m.total && m.paid < m.depReq) return 'Collect the deposit';
+      if (!b.sdate) return 'Set the shoot date';
+      return b.sdate < today ? 'Shoot done? Move the job on' : 'Prepare for the shoot';
+    case 'Completed': return m.balance > 0 ? 'Collect the balance' : 'All done';
+    case 'Cancelled': case 'Lost': return '';
+    default: return 'Set a booking status';
+  }
+}
+
+/* ---------- due dates ---------- */
+/** ['overdue'|'today'|'soon'|'ok'|'none'|'done', label, days left] */
+export function dueState(due, done, today, soon = 3) {
+  if (done) return ['done', 'Done', null];
+  if (!okDate(due)) return ['none', 'No due date', null];
+  const d = daysBetween(today, due);
+  if (d < 0) return ['overdue', d === -1 ? 'Overdue by 1 day' : `Overdue by ${-d} days`, d];
+  if (d === 0) return ['today', 'Due today', 0];
+  if (d <= soon) return ['soon', d === 1 ? 'Due tomorrow' : `Due in ${d} days`, d];
+  return ['ok', `Due in ${d} days`, d];
+}
+
+export const JOB_DONE = ['Delivered', 'Closed', 'Cancelled'];
+export function jobDue(j, booking, S = {}) {
+  if (okDate(j.dset)) return j.dset;
+  if (booking && okDate(booking.ddate)) return booking.ddate;
+  if (booking && okDate(booking.sdate)) {
+    const ex = booking.express === '24h' ? 1 : booking.express === '48h' ? 2 : num(S.turnaround ?? 14);
+    return addDays(booking.sdate, ex);
+  }
+  return '';
+}
+
+/* ---------- special days ---------- */
+/** Next time a yearly date comes round, on or after today (29 Feb → 28 Feb in other years). */
+export function nextYearly(date, today) {
+  if (!okDate(date)) return '';
+  const [, m, d] = date.split('-').map(Number), y = +today.slice(0, 4);
+  const at = yy => { const last = new Date(yy, m, 0).getDate(); return `${yy}-${pad(m)}-${pad(Math.min(d, last))}`; };
+  const t = at(y);
+  return t >= today ? t : at(y + 1);
+}
+
+/** Birthdays, anniversaries and Client Calendar dates coming up within `within` days. */
+export function specialDays(clients, dates, today, within = 30) {
+  const out = [];
+  const add = (c, occasion, date, who, repeat = true, src = 'client', id = '') => {
+    if (!okDate(date)) return;
+    const next = repeat ? nextYearly(date, today) : date;
+    const days = daysBetween(today, next);
+    if (days >= 0 && days <= within) out.push({ client: c, occasion, date: next, days, who, src, id, age: repeat && occasion.includes('Birthday') ? +next.slice(0, 4) - +date.slice(0, 4) : null });
+  };
+  for (const c of clients) {
+    if (c.active === 'Inactive') continue;
+    add(c, 'Birthday', c.bday, c.nick || c.name);
+    add(c, 'Wedding Anniversary', c.wed, c.nick || c.name);
+    add(c, 'Company Anniversary', c.coann, c.org || c.name);
+    add(c, "Child's Birthday", c.chbday, c.child || 'their child');
+    add(c, c.olabel || 'Important day', c.odate, c.nick || c.name);
+  }
+  const byId = new Map(clients.map(c => [c.id, c]));
+  for (const d of dates) {
+    const c = byId.get(d.client);
+    if (!c || c.active === 'Inactive') continue;
+    add(c, d.occasion || 'Important day', d.date, d.person || c.nick || c.name, d.repeat !== 'No', 'date', d.id);
+  }
+  return out.sort((a, b) => a.days - b.days);
+}
+
+/* ---------- clients ---------- */
+export function clientStats(c, { bookings = [], jobs = [], payments = [], followups = [], rates = [], S = {} }, today) {
+  const bks = bookings.filter(b => b.client === c.id);
+  const ids = new Set(bks.map(b => b.id));
+  const js = jobs.filter(j => ids.has(j.booking) && j.status !== 'Cancelled');
+  const spent = money(sum(payments.filter(p => ids.has(p.booking)), p => p.amount));
+  const owed = money(sum(bks.filter(b => LIVE.includes(b.status)), b => Math.max(0, bookingMoney(b, { rates, payments, S }).balance)));
+  const past = bks.filter(b => okDate(b.sdate) && b.sdate <= today && !['Cancelled', 'Lost'].includes(b.status)).map(b => b.sdate).sort();
+  const lastJob = past[past.length - 1] || '';
+  const fu = followups.filter(f => f.client === c.id && okDate(f.done)).map(f => f.done);
+  const contact = [c.lastc, c.added, lastJob, ...fu, ...bks.map(b => b.edate)].filter(okDate).sort().pop() || '';
+  const tier = spent >= num(S.vipAt ?? 5000) ? '⭐ VIP' : js.length >= 2 ? 'Repeat Client' : js.length === 1 ? 'New Client' : 'Lead';
+  return { bookings: bks.length, jobs: js.length, spent, owed, lastJob, lastContact: contact, since: contact ? daysBetween(contact, today) : null, tier };
+}
+
+/** Same person? Match on the last 9 digits of the phone number. */
+export const findByPhone = (clients, phone) => { const k = phoneKey(phone); return k ? clients.find(c => phoneKey(c.phone) === k || phoneKey(c.wa) === k) : undefined; };
+
+/* ---------- equipment ---------- */
+export function checkoutState(co, today) {
+  if (co.returned === 'Yes') return 'Returned';
+  if (!okDate(co.out) || today < co.out) return 'Booked';
+  if (okDate(co.due) && today > co.due) return 'Overdue';
+  return 'Out';
+}
+/** Other bookings of the same gear whose dates overlap this one. */
+export function clashes(co, all) {
+  if (!okDate(co.out)) return [];
+  const end = okDate(co.due) ? co.due : co.out;
+  return all.filter(o => o.id !== co.id && o.equip === co.equip && o.returned !== 'Yes' && okDate(o.out)
+    && o.out <= end && (okDate(o.due) ? o.due : o.out) >= co.out);
+}
+export const checkoutDays = co => (okDate(co.out) && okDate(co.due) ? Math.max(1, daysBetween(co.out, co.due)) : 0);
+export const rentalCharge = (co, eq) => (co.use === 'Rental to Client' ? checkoutDays(co) * num(eq && eq.rate) : 0);
+
+export function equipStatus(eq, checkouts, today) {
+  if (['Needs Repair', 'Out of Service'].includes(eq.cond)) return { state: 'repair', label: '🔧 ' + eq.cond, free: false };
+  const mine = checkouts.filter(c => c.equip === eq.id && c.returned !== 'Yes');
+  const now = mine.find(c => ['Out', 'Overdue'].includes(checkoutState(c, today)));
+  const next = mine.filter(c => checkoutState(c, today) === 'Booked' && okDate(c.out)).sort((a, b) => a.out.localeCompare(b.out))[0];
+  if (now) { const st = checkoutState(now, today); return { state: st === 'Overdue' ? 'overdue' : 'out', label: st === 'Overdue' ? '🔴 Overdue' : '🟠 Out', free: false, with: now.who, due: now.due, co: now, next }; }
+  return { state: 'free', label: '🟢 Available', free: true, next };
+}
+
+/* ---------- reports ---------- */
+export function totals(from, to, payments, expenses) {
+  const inR = x => okDate(x.date) && x.date >= from && x.date <= to;
+  const rev = money(sum(payments.filter(inR), p => p.amount)), exp = money(sum(expenses.filter(inR), e => e.amount));
+  return { rev, exp, profit: money(rev - exp) };
+}
+export function monthByMonth(year, { payments = [], expenses = [], bookings = [], clients = [] }) {
+  const out = [];
+  for (let m = 1; m <= 12; m++) {
+    const p = `${year}-${pad(m)}`, from = p + '-01', to = p + '-31', inM = d => okDate(d) && d.slice(0, 7) === p;
+    const t = totals(from, to, payments, expenses);
+    const enq = bookings.filter(b => inM(b.edate)), won = enq.filter(b => LIVE.includes(b.status));
+    out.push({ month: m, ...t, enquiries: enq.length, won: won.length, conversion: enq.length ? won.length / enq.length : 0, newClients: clients.filter(c => inM(c.added)).length });
+  }
+  return out;
+}

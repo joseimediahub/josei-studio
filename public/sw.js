@@ -1,6 +1,6 @@
 // Offline support: the app opens without internet; what you add is saved on the
 // device and syncs when you're back online. Bump VERSION to force an update.
-const VERSION = 'js-v1';
+const VERSION = 'js-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png', './letterhead.png', './logo-192.png'];
 
 self.addEventListener('install', e => {
@@ -14,6 +14,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return; // never cache live data
+  if (/(^|\.)(google|googleapis|googleusercontent|gstatic)\.com$/.test(url.hostname) && !url.hostname.startsWith('fonts.')) return; // gallery photos and Drive: straight from Google
   if (req.mode === 'navigate') {
     // Network first for the page, so updates arrive; fall back to the cached copy offline.
     e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); return r; })
