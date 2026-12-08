@@ -339,12 +339,51 @@ function yearCard() {
     <p class="hint"><span class="yrk ty"></span> ${y} &nbsp; <span class="yrk ly"></span> ${y - 1} · money in each month</p>`)}</div>`;
 }
 home.after = () => { const h = $('sethide'); if (h) h.onclick = e => { e.stopPropagation(); localStorage.setItem('jsg-setup-hide', '1'); render(); }; };
-/* Pictures for the dashboard banner: recent gallery covers and portfolio photos. */
-function heroPics() {
-  const out = [];
-  M.L('gallery').filter(g => g.cover).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 4).forEach(g => out.push({ src: thumb(g.cover, 1600), cap: g.title || '' }));
-  M.L('pf').sort((a, b) => num(a.order) - num(b.order)).forEach(x => String(x.photos || '').split('\n').slice(0, 1).forEach(l => { const [u, c] = l.split('|').map(z => (z || '').trim()); if (/^https:\/\//.test(u) && out.length < 8) out.push({ src: u.replace('/canvas/t/', '/canvas/'), cap: c || x.title || '' }); }));
-  return out.slice(0, 8);
+/* Pictures for the dashboard banner: the studio's own (Settings → Dashboard pictures), or simple camera/studio photos (free Unsplash licence). */
+const UNS = id => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1600&q=70`;
+const CAMERA_PICS = [['1471341971476-ae15ff5dd4ea', 'Studio set-up'], ['1612548403247-aa2873e9422d', 'Camera and microphone'], ['1607276159787-9ef4db5c0d0b', 'Camera on a tripod'], ['1527011046414-4781f1f94f8c', 'Softbox light'],
+  ['1518930259200-3e5b29f42096', 'Video camera'], ['1545242640-7c9e9cc07d23', 'Photo shoot set'], ['1485846234645-a62644f84728', 'Clapperboard'], ['1554941829-202a0b2403b8', 'Studio backdrop']].map(([id, cap]) => ({ src: UNS(id), cap: cap + ' · Unsplash' }));
+const myPics = () => ((store.settings.system || {}).heroPics || []).filter(p => p && p.url);
+function heroPics() { const mine = myPics(); return mine.length ? mine.map(p => ({ src: p.url, cap: p.cap || '' })) : CAMERA_PICS; }
+function heroPicsCard() {
+  const mine = myPics(), ed = A() === 'admin';
+  return card('Dashboard pictures', `<p class="sub" style="margin:0 0 10px">These fade one after another in the banner at the top of the Dashboard. Add your own (studio, gear, team, behind the scenes). With none added, the app shows simple camera and studio pictures.</p>
+    ${mine.length ? `<div class="hpics">${mine.map((p, i) => `<figure><img src="${esc(p.url)}" alt="" loading="lazy">${ed ? `<div><button data-hpl="${i}" aria-label="Move left"${i ? '' : ' disabled'}>←</button><button data-hpr="${i}" aria-label="Move right"${i < mine.length - 1 ? '' : ' disabled'}>→</button><button data-hpx="${i}" aria-label="Remove">×</button></div>` : ''}</figure>`).join('')}</div>`
+      : `<p class="hint" style="margin:0 0 6px">Showing the camera pictures now:</p><div class="hpics dim">${CAMERA_PICS.map(p => `<figure><img src="${esc(p.src.replace('w=1600', 'w=300'))}" alt="" loading="lazy"></figure>`).join('')}</div>`}
+    ${ed ? `<div class="row" style="margin-top:12px"><label class="btn pri">${ic('up')}Add pictures<input type="file" id="hpup" multiple accept="image/*" hidden></label>${mine.length ? '<button class="btn" id="hpreset">Go back to the camera pictures</button>' : ''}<span class="hint" id="hpmsg">Wide (landscape) pictures look best.</span></div>` : '<p class="hint">Only George can change these.</p>'}`);
+}
+async function saveHeroPics(list) { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), heroPics: list } }); render(); }
+function wireHeroPics() {
+  const up = $('hpup'); if (!up) return;
+  const bucket = () => store.sb.storage.from('portfolio');
+  up.onchange = async () => {
+    const files = [...up.files]; if (!files.length) return;
+    const msg = $('hpmsg'), added = [];
+    for (const [i, f] of files.entries()) {
+      msg.textContent = `Uploading ${i + 1} of ${files.length}…`;
+      try {
+        const bmp = await createImageBitmap(f), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.84));
+        const path = `app/hero/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const { error } = await bucket().upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' }); if (error) throw error;
+        added.push({ url: bucket().getPublicUrl(path).data.publicUrl, path });
+      } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
+    }
+    if (added.length) { await saveHeroPics([...myPics(), ...added]); toast(`${added.length} picture${added.length === 1 ? '' : 's'} added to the Dashboard`, 'ok'); }
+    else msg.textContent = '';
+  };
+  const move = (i, d) => { const l = myPics(); [l[i], l[i + d]] = [l[i + d], l[i]]; saveHeroPics(l); };
+  document.querySelectorAll('[data-hpl]').forEach(b => b.onclick = () => move(+b.dataset.hpl, -1));
+  document.querySelectorAll('[data-hpr]').forEach(b => b.onclick = () => move(+b.dataset.hpr, 1));
+  document.querySelectorAll('[data-hpx]').forEach(b => b.onclick = async () => {
+    const l = myPics(), p = l[+b.dataset.hpx]; if (!confirm('Remove this picture from the Dashboard?')) return;
+    await saveHeroPics(l.filter(x => x !== p)); if (p.path) bucket().remove([p.path]).catch(() => {});
+  });
+  const rs = $('hpreset'); if (rs) rs.onclick = async () => {
+    if (!confirm('Remove all your Dashboard pictures and show the camera pictures again?')) return;
+    const l = myPics(); await saveHeroPics([]); const paths = l.map(p => p.path).filter(Boolean); if (paths.length) bucket().remove(paths).catch(() => {});
+  };
 }
 function home() {
   const t = today(), S = M.S, me = store.me, mon = t.slice(0, 7);
@@ -1690,6 +1729,7 @@ function settings() {
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
   return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
     <div class="grid g2 mb">
+      ${heroPicsCard()}
       ${card('Colour theme', `<p class="sub" style="margin:0 0 10px">Pick a look for the app. Each person's choice is saved on their own phone or computer. “Classic” is the plain look from before.</p>${skinButtons()}`)}
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
@@ -1714,7 +1754,7 @@ settings.after = () => {
   const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
-  wireSkins($('main'));
+  wireSkins($('main')); wireHeroPics();
   $('cpw').onclick = passwordSheet; $('rsy').onclick = () => { store.resync(); toast('Reloading…'); }; $('so3').onclick = signOut;
   $('bklink').onclick = () => { const u = location.origin + location.pathname + '#book'; navigator.clipboard.writeText(u).then(() => toast('Booking link copied: ' + u, 'ok'), () => prompt('Booking link', u)); };
   const save = async (patch, msg) => { try { await store.saveSettings({ ...store.settings, ...patch }); toast(msg, 'ok'); } catch (e) { toast(e.message, 'error'); } };
