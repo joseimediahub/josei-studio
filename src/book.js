@@ -56,6 +56,8 @@ export function publicPage(root) {
     if (p === 'quote') return quotePage(el, id);
     if (p === 'v') return filmPage(el, id);
     if (p === 'pay') return payPage(el, id);
+    if (p === 'up') return uploadPage(el, id);
+    if (p === 'kit') return kitPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
     return booking(el);
   };
@@ -269,7 +271,7 @@ function booking(el) {
         <label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
         <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" type="tel" inputmode="tel" required autocomplete="tel"></label>
         <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
-        <label class="fld"><span>Preferred date <b class="req">*</b></span><input name="date" type="date" min="${addDays(todayISO(), 1)}" required></label>
+        <label class="fld"><span>Preferred date <b class="req">*</b></span><input name="date" type="date" min="${addDays(todayISO(), 1)}" required><small class="hint" id="busy"></small></label>
         <label class="fld"><span>Time of day</span><select name="slot">${SLOTS.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>
         <label class="fld"><span>Location</span><input name="loc" placeholder="Studio, home, venue…"></label>
         ${c.express ? `<label class="fld"><span>Need it fast?</span><select name="express"><option value="">Standard delivery</option><option value="48h">Within 48 hours (+ fee)</option><option value="24h">Within 24 hours (+ fee)</option></select></label>` : ''}
@@ -297,6 +299,13 @@ function booking(el) {
         st.form = keepForm(); st.cp = { code: code.toUpperCase(), off: r.off, msg: r.msg, base: sub }; draw();
       } catch (er) { document.getElementById('cpm').textContent = er.message; cpb.disabled = false; }
     };
+    // Busy days (Pixsilos-style availability): warn when the studio is already fully booked that day.
+    if (f && f.elements.date) {
+      const show = () => { const b = document.getElementById('busy'), dv = f.elements.date.value; if (b) b.textContent = dv && (busyDays || []).includes(dv) ? '⚠ We are already fully booked that day. Please choose another date, or send it anyway and we will check.' : ''; };
+      f.elements.date.addEventListener('change', show);
+      if (!busyDays) api({ a: 'busy' }).then(r => { busyDays = r.days || []; show(); }).catch(() => { busyDays = []; });
+      else show();
+    }
     if (f) f.onsubmit = async e => {
       e.preventDefault();
       const v = k => (f.elements[k] ? f.elements[k].value.trim() : '');
@@ -349,6 +358,7 @@ const paras = t => String(t || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace
 const whenSigned = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /* ---------- contract: read and e-sign ---------- */
+let busyDays = null;
 const longDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const waLink = (n, text) => n ? `https://wa.me/${String(n).replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
 
@@ -389,6 +399,83 @@ async function quotePage(el, id) {
     };
   };
   draw();
+}
+
+/* ---------- a password gate shared by the upload and brand kit pages ---------- */
+function pinGate(el, d, retry) {
+  el.innerHTML = `${head}<div class="card qt"><h1 class="ptitle" style="font-size:22px">${esc(d.title || '')}</h1><form class="qtf" id="pg"><label class="fld"><span>Password</span><input name="p" type="password" autocomplete="off" required></label><button class="btn pri">Open</button>${d.wrong ? '<p class="hint" style="color:var(--red)">That password is not right.</p>' : ''}</form></div>`;
+  document.getElementById('pg').onsubmit = e => { e.preventDefault(); retry(e.target.p.value.trim()); };
+}
+const lines = t => String(t || '').split('\n').map(s => s.trim()).filter(Boolean).map(l => { const p = l.split('|').map(x => x.trim()); return p; });
+
+/* ---------- #up/<id>: clients send files straight into the studio's Drive (Playbook-style drop link) ---------- */
+async function uploadPage(el, id, pin = sessionStorage.getItem('jsu-' + id) || '') {
+  let d;
+  try { d = await api({ a: 'drop', id, pin }); } catch (e) { return fail(el, e); }
+  if (d.need === 'pin') return pinGate(el, d, p => { sessionStorage.setItem('jsu-' + id, p); uploadPage(el, id, p); });
+  document.title = `Send files · ${d.studio.name}`;
+  el.innerHTML = `${head}<div class="card qt">
+    <p class="qtk">${esc(d.studio.name)} · Send us your files</p>
+    <h1 class="ptitle" style="font-size:24px;text-align:left">${esc(d.title)}</h1>
+    ${d.note ? `<p>${esc(d.note).replace(/\n/g, '<br>')}</p>` : ''}
+    <form class="qtf" id="uf"><label class="fld"><span>Your name</span><input name="name" autocomplete="name" value="${esc(localStorage.getItem('jsg-name') || '')}" required></label>
+      <label class="updrop" id="upd"><input type="file" multiple id="upf" hidden><b>Tap to choose files</b><small>or drop them here · photos, videos, documents · up to 5 GB each</small></label></form>
+    <div id="upl" class="upl"></div><p class="hint" id="upm"></p></div>`;
+  const f = document.getElementById('uf'), list = document.getElementById('upl'), msg = document.getElementById('upm');
+  const kb = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+  const send = async files => {
+    const who = f.elements.name.value.trim();
+    if (who.length < 2) { msg.textContent = 'Please type your name first.'; f.elements.name.focus(); return; }
+    localStorage.setItem('jsg-name', who); msg.textContent = '';
+    let ok = 0;
+    for (const file of files) {
+      const row = document.createElement('div'); row.className = 'upr';
+      row.innerHTML = `<span>${esc(file.name)} <small>${kb(file.size)}</small></span><i><b></b></i><em>Waiting…</em>`;
+      list.prepend(row);
+      const bar = row.querySelector('b'), st = row.querySelector('em');
+      try {
+        const { url } = await api({ a: 'upinit', id, pin, name: who, name2: file.name, size: file.size, type: file.type });
+        st.textContent = 'Sending…';
+        const fid = await new Promise((res, rej) => {
+          const x = new XMLHttpRequest(); x.open('PUT', url);
+          x.upload.onprogress = e => { if (e.lengthComputable) bar.style.width = Math.round(e.loaded / e.total * 100) + '%'; };
+          x.onload = () => x.status < 300 ? res((JSON.parse(x.responseText || '{}')).id || '') : rej(new Error('Google said ' + x.status));
+          x.onerror = () => rej(new Error('The internet dropped. Please try again.'));
+          x.send(file);
+        });
+        await api({ a: 'updone', id, pin, name: who, name2: file.name, size: file.size, fid });
+        bar.style.width = '100%'; st.textContent = '✓ Sent'; row.classList.add('ok'); ok++;
+      } catch (e) { st.textContent = e.message; row.classList.add('bad'); }
+    }
+    msg.textContent = ok ? `${ok} file${ok === 1 ? '' : 's'} sent. Thank you! You can add more.` : '';
+  };
+  document.getElementById('upf').onchange = e => { send([...e.target.files]); e.target.value = ''; };
+  const dz = document.getElementById('upd');
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add('on'); };
+  dz.ondragleave = () => dz.classList.remove('on');
+  dz.ondrop = e => { e.preventDefault(); dz.classList.remove('on'); send([...e.dataTransfer.files]); };
+}
+
+/* ---------- #kit/<id>: a client's brand kit (logos, colours, fonts, approved photos, documents) ---------- */
+async function kitPage(el, id, pin = sessionStorage.getItem('jsk-' + id) || '') {
+  let d;
+  try { d = await api({ a: 'kit', id, pin }); } catch (e) { return fail(el, e); }
+  if (d.need === 'pin') return pinGate(el, d, p => { sessionStorage.setItem('jsk-' + id, p); kitPage(el, id, p); });
+  document.title = `${d.title} brand kit`;
+  const dl = u => { const m = String(u).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/); return m ? `https://drive.google.com/uc?export=download&id=${m[1]}` : u; };
+  const logos = lines(d.logos), cols = lines(d.colours), fonts = lines(d.fonts), photos = lines(d.photos), docs = lines(d.docs);
+  el.innerHTML = `${head}<div class="card kit">
+    <p class="qtk">Brand kit · prepared by ${esc(d.studio.name)}</p>
+    <h1 class="ptitle" style="font-size:28px;text-align:left">${esc(d.title)}</h1>
+    ${d.intro ? `<p>${esc(d.intro).replace(/\n/g, '<br>')}</p>` : ''}
+    ${logos.length ? `<h2 class="qth">Logos</h2><div class="kitg">${logos.map(([n, u]) => `<figure><div class="kitl" style="background-image:url('${esc(imgSrc(u || n))}')"></div><figcaption>${esc(u ? n : 'Logo')}<a href="${esc(dl(u || n))}" target="_blank" rel="noopener">Download</a></figcaption></figure>`).join('')}</div>` : ''}
+    ${cols.length ? `<h2 class="qth">Colours</h2><div class="kitc">${cols.map(([n, hex, ...o]) => { const h = /^#?[0-9a-f]{3,8}$/i.test(hex || '') ? (hex[0] === '#' ? hex : '#' + hex) : '#ccc'; return `<button data-copy="${esc(h)}" title="Copy ${esc(h)}"><i style="background:${esc(h)}"></i><b>${esc(n)}</b><small>${esc([h.toUpperCase(), ...o].join(' · '))}</small></button>`; }).join('')}</div><p class="hint">Tap a colour to copy its code.</p>` : ''}
+    ${fonts.length ? `<h2 class="qth">Fonts</h2><ul class="qti">${fonts.map(([n, u]) => `<li><b>${esc(n)}</b>${u ? ` · <a href="${esc(u)}" target="_blank" rel="noopener">get it</a>` : ''}</li>`).join('')}</ul>` : ''}
+    ${photos.length ? `<h2 class="qth">Approved photos</h2><div class="kitp">${photos.map(([u, cap]) => `<figure><a href="${esc(dl(u))}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(imgSrc(u))}" alt="${esc(cap || '')}"></a>${cap ? `<figcaption>${esc(cap)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+    ${docs.length ? `<h2 class="qth">Documents</h2><div class="list">${docs.map(([n, u]) => `<a class="btn" style="margin:0 8px 8px 0" href="${esc(u || n)}" target="_blank" rel="noopener">📄 ${esc(u ? n : 'Document')}</a>`).join('')}</div>` : ''}
+    ${d.rules ? `<h2 class="qth">How to use the brand</h2><p>${esc(d.rules).replace(/\n/g, '<br>')}</p>` : ''}
+  </div>`;
+  el.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => { const s = b.querySelector('small'), t = s.textContent; s.textContent = 'Copied!'; setTimeout(() => { s.textContent = t; }, 1200); }));
 }
 
 /* ---------- #pay/<booking id>: pay the deposit or balance online (OurPixo / Pixsilos-style) ---------- */

@@ -3,7 +3,7 @@
 import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
-import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
+import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
@@ -30,6 +30,9 @@ const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 /* ---------- state ---------- */
 const store = new Store({ onChange: () => render(), onStatus: (t, k) => setSync(t, k) });
 const M = new Model(store);
+// Google Calendar: keep each booking's event up to date (only when Calendar is connected).
+const calInfo = b => { const c = M.client(b.client); return { id: b.id, code: b.code, client: c ? c.name : '', phone: c ? c.phone || '' : '', service: [b.service, b.etype].filter(Boolean).join(' · '), package: b.package || '', sdate: b.sdate || '', stime: b.stime || '', etime: b.etime || '', loc: b.loc || '', status: b.status || '', staff: b.staff || '', link: location.origin + location.pathname + '#booking/' + b.id }; };
+M.onBooking = b => { if (!((store.settings.drive || {}).calendar)) return; setTimeout(() => calSync(store, calInfo(M.get(b.id) || b)).catch(e => toast(e.message, 'error')), 800); };
 let view = 'home', arg = '', tabs = {}, query = '';
 const today = () => todayISO();
 const A = () => store.access;
@@ -900,8 +903,19 @@ function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
-    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['drop', 'Upload links'], ['kit', 'Brand kits'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
+  if (g === 'drop' || g === 'kit') {
+    const l = M.L(g).sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
+    const kb = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+    const intro = g === 'drop' ? '<b>Let clients send you files.</b> <span class="sub">Logos, briefs, old photos or videos go straight into your Google Drive, in a folder called “Uploads · …”. Nobody needs an account.</span>'
+      : '<b>One page with a client’s brand.</b> <span class="sub">Logos to download, colour codes to copy, fonts, approved photos and documents. Great for NGO partners and their designers.</span>';
+    return head + `<div class="card mb note-card">${intro}</div><section class="card">${l.length ? `<div class="list">${l.map(x => { const link = publicLink(g === 'drop' ? 'up' : 'kit', x.id), c = M.clients.get(x.client), files = x.files || [];
+      const wa = c ? M.wa(c, M.sign(g === 'drop' ? `Hello ${(c.nick || c.name || '').split(' ')[0]}, please send your files for ${x.title} here (no account needed):\n\n${link}${x.pin ? `\n\nPassword: ${x.pin}` : ''}` : `Hello ${(c.nick || c.name || '').split(' ')[0]}, here is the ${x.title} brand kit (logos, colours, fonts and approved photos):\n\n${link}${x.pin ? `\n\nPassword: ${x.pin}` : ''}`)) : '';
+      return `<div class="li" style="flex-wrap:wrap"><span class="actv">${ic(g === 'drop' ? 'up' : 'gallery')}</span><div class="m"><b>${esc(x.title || x.code)}</b><small>${esc([x.code, c && c.name, g === 'drop' && `${files.length} file${files.length === 1 ? '' : 's'} received`, g === 'drop' && x.last && 'last ' + ago(x.last), x.status === 'Closed' && 'Closed'].filter(Boolean).join(' · '))}</small></div>
+        <div class="r row">${x.folder ? `<a class="btn sm" href="${folderUrl(x.folder)}" target="_blank" rel="noopener">Drive</a>` : ''}<button class="btn sm" data-copy="${esc(link)}">${ic('link')}</button><a class="btn sm" href="${link}" target="_blank" rel="noopener">Open</a>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send</a>` : ''}${can(g) ? `<button class="btn sm" data-edit="${x.id}">${ic('edit')}</button>` : ''}</div>
+        ${files.length ? `<details style="flex-basis:100%;margin:6px 0 0 44px"><summary class="sub">See the files</summary><div class="list">${files.slice().reverse().slice(0, 100).map(f => `<div class="li"><div class="m"><b style="font-weight:500">${esc(f.name)}</b><small>${esc([f.by, kb(f.size || 0), f.at && ago(f.at)].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div></details>` : ''}</div>`; }).join('')}</div>` : `<p class="empty">Nothing here yet.</p>`}</section>`;
+  }
   if (g === 'vr') {
     const l = M.L('vr').sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
     const cls = { Draft: 'c-grey', 'In review': 'c-blue', 'Changes asked': 'c-amber', Approved: 'c-green' };
@@ -1472,7 +1486,7 @@ function settings() {
     ['services', 'Services line (footer)', 'text', { wide: 1 }], ['site', 'Portfolio / Pixo link', 'url', { wide: 1 }],
     ['whatsapp', 'WhatsApp number for clients', 'tel'], ['intro', 'Portfolio introduction', 'area', { wide: 1 }], ['pdf', 'Portfolio PDF link (shows a Download PDF button)', 'url', { wide: 1 }], ['notifyPhone', 'Text me on this number when a client sends a selection or pays (needs SMS set up)', 'tel'],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
-  const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'],
+  const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'],
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
   return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
     <div class="grid g2 mb">
@@ -1484,12 +1498,14 @@ function settings() {
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="autoc"><h2>Automatic reminders <small>sent by SMS every morning at 8</small></h2><div id="autob"></div></section>
     <section class="card mb" id="payc"><h2>Online payments <small>clients pay by MoMo or card (Paystack)</small></h2><div id="payb"><p class="empty">Checking…</p></div></section>` : ''}`;
 }
 settings.after = () => {
   if ($('drv')) driveCard();
   if ($('smsc')) smsCard();
   if ($('payc')) payCard();
+  if ($('autoc')) autoCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
@@ -1523,6 +1539,19 @@ settings.after = () => {
     });
   };
 };
+function autoCard() {
+  const el = $('autob'); if (!el) return;
+  const a = (store.settings.system || {}).auto || {};
+  const K = [['pay', 'Payments due', 'Two days before an instalment is due, on the day, and once if it is late (with the online pay link). Uses the payment plan on each booking.'], ['quote', 'Quotes not answered', 'Three days after you send a quote link, if the client has not accepted it.'], ['gallery', 'Galleries about to close', 'Three days before a gallery link stops working.'], ['sel', 'Photo selection deadline', 'Two days before the “choose by” date, if nothing was sent yet.']];
+  const log = M.L('remlog').sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 12);
+  el.innerHTML = `<p class="sub mb">Each reminder goes to the client's phone once. They need SMS set up (Arkesel, above).</p>
+    <div class="list">${K.map(([k, l, h]) => `<label class="li" style="cursor:pointer"><input type="checkbox" data-auto="${k}"${a[k] ? ' checked' : ''} style="width:auto"${A() === 'admin' ? '' : ' disabled'}><div class="m"><b>${l}</b><small>${h}</small></div></label>`).join('')}</div>
+    ${log.length ? `<h3 class="sub" style="margin:14px 0 6px">Recently sent</h3><div class="list">${log.map(r => `<div class="li"><div class="m"><b>${esc(r.what || '')}</b><small>${esc(dayLabel(String(r.at).slice(0, 10)))} · ${esc(r.to || '')}${r.error ? ` · <span style="color:var(--red)">${esc(r.error)}</span>` : ''}</small></div></div>`).join('')}</div>` : ''}`;
+  el.querySelectorAll('[data-auto]').forEach(cb => cb.onchange = async () => {
+    const auto = { ...((store.settings.system || {}).auto || {}), [cb.dataset.auto]: cb.checked };
+    try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), auto } }); toast(cb.checked ? 'Turned on' : 'Turned off', 'ok'); } catch (e) { toast(e.message, 'error'); cb.checked = !cb.checked; }
+  });
+}
 async function payCard() {
   const el = $('payb'); if (!el) return;
   let st; try { st = (await driveStatus(store)).pay || {}; } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
@@ -1633,6 +1662,8 @@ async function driveCard() {
   const origin = location.origin;
   el.innerHTML = st.connected
     ? `<p>${chip('c-green', 'Connected')} Uploads go to <b>${esc(st.email || 'your Google Drive')}</b>, folder <b>jOsei Studio Galleries</b>${st.root ? ` · <a href="${folderUrl(st.root)}" target="_blank" rel="noopener">open it</a>` : ''}.</p>
+       ${st.calendar ? `<p style="margin-top:8px">${chip('c-green', 'Calendar on')} Bookings that are Awaiting Deposit, Confirmed, Rescheduled or Completed appear on your Google Calendar by themselves. <button class="more" id="calall">Put all upcoming bookings on it now</button></p>`
+         : `<div class="next" style="margin-top:8px"><b>Add Google Calendar</b> (bookings appear on your phone's calendar): in Google Cloud turn on the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a>, add the scope <code>…/auth/calendar.events</code> under Data access, then press <b>Connect again</b> and allow Calendar.</div>`}
        <div class="row" style="margin-top:10px"><button class="btn" id="dcon">Connect again</button><button class="btn del" id="ddis">Disconnect</button></div>`
     : `<ol class="steps">
         <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> with your Google account and make a project called <b>jOsei Studio</b>.</li>
@@ -1645,6 +1676,12 @@ async function driveCard() {
         <label class="fld wide"><span>Client secret ${st.configured ? '<small class="hint">(saved; type again only to change it)</small>' : ''}</span><input name="sec" type="password" autocomplete="off"></label></form>
       <div class="fa"><button class="btn" id="dsv">Save</button><button class="btn pri" id="dcon"${st.configured ? '' : ' disabled'}>Connect Google Drive</button></div>`;
   loadGIS().catch(() => {});
+  const ca = $('calall'); if (ca) ca.onclick = async () => {
+    const t = today(), l = M.L('booking').filter(b => ['Awaiting Deposit', 'Confirmed', 'Rescheduled'].includes(b.status) && b.sdate >= t);
+    ca.disabled = true; let n = 0;
+    for (const b of l) { try { await calSync(store, calInfo(b)); n++; ca.textContent = `Adding… ${n} of ${l.length}`; } catch (e) { toast(e.message, 'error'); break; } }
+    toast(`${n} booking${n === 1 ? '' : 's'} on your calendar`, 'ok'); ca.textContent = 'Done';
+  };
   const con = $('dcon'); if (con) con.onclick = async () => {
     con.disabled = true;
     try { const r = await driveConnect(store, st.clientId || ($('dcf') && $('dcf').cid.value.trim())); await store.resync(); toast('Google Drive connected: ' + (r.email || ''), 'ok'); render(); }
@@ -1779,7 +1816,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|g|sign|q|quote|v|pay)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { bookingMoney, couponCheck, findCoupon } from './logic.js';
+import { bookingMoney, couponCheck, findCoupon, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -48,6 +48,20 @@ async function settings() {
   return (data?.data ?? {}) as Record<string, any>;
 }
 const monYear = (d: string) => (/^\d{4}-\d\d/.test(d || '') ? new Date(d.slice(0, 7) + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
+
+/* ---------- Google Drive from the server (same connection George made under Settings) ---------- */
+let gTok: { token: string; exp: number } | null = null;
+async function driveToken() {
+  if (gTok && Date.now() < gTok.exp - 120_000) return gTok.token;
+  const [{ data: g }, { data: c }] = await Promise.all([db.from('studio_private').select('value').eq('key', 'google').maybeSingle(), db.from('studio_private').select('value').eq('key', 'drive').maybeSingle()]);
+  const cfg = (g?.value || {}) as any, conn = (c?.value || {}) as any;
+  if (!cfg.clientId || !cfg.secret || !conn.refresh) throw new Error('Uploads are not set up yet. Please WhatsApp us.');
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: cfg.clientId, client_secret: cfg.secret, refresh_token: conn.refresh, grant_type: 'refresh_token' }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error('Uploads are not available right now. Please WhatsApp us.');
+  gTok = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return gTok.token;
+}
 
 /* ---------- online payments through Paystack (MoMo and card, GH₵) ----------
    George saves his Paystack secret key under Settings (it stays in studio_private).
@@ -155,6 +169,120 @@ Deno.serve(async req => {
   try { b = JSON.parse(raw); } catch { return reply(400, { error: 'Bad request' }); }
 
   try {
+    /* ----- client upload link: #up/<id> (Playbook-style drop link). Files go straight to George's Drive ----- */
+    if (b.a === 'drop' || b.a === 'upinit' || b.a === 'updone') {
+      const GONE = 'This upload link is not valid. Please ask us for a new one.';
+      const id = clean(b.id, 40);
+      if (!UUID.test(id)) return reply(404, { error: GONE });
+      const { data: dr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'drop').eq('deleted', false).maybeSingle();
+      if (!dr || dr.data.status === 'Closed') return reply(404, { error: GONE });
+      const k = dr.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      if (k.expire && k.expire < today()) return reply(410, { error: 'This upload link has ended. Please WhatsApp us for a new one.' });
+      if (k.pin && clean(b.pin, 40) !== String(k.pin).trim()) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
+      const files = Array.isArray(k.files) ? k.files : [];
+      if (b.a === 'drop') return reply(200, { title: clean(k.title, 120), note: keepLines(k.note, 1000), count: files.length, studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '' } });
+      const who = clean(b.name, 60);
+      if (who.length < 2) return reply(400, { error: 'Please type your name first.' });
+      if (b.a === 'upinit') {
+        if (files.length >= 1000) return reply(429, { error: 'This link has received the most files it can. Please WhatsApp us.' });
+        const size = Math.round(+b.size || 0), name = clean(b.name2, 200) || 'file';
+        if (!(size > 0) || size > 5 * 1024 ** 3) return reply(400, { error: `${name} is too big (5 GB is the most).` });
+        const origin = clean(req.headers.get('origin'), 200);
+        if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        const tok = await driveToken();
+        let folder = k.folder;
+        if (!folder) {
+          const root = (s.drive || {}).root;
+          const f = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ name: `Uploads · ${clean(k.title, 80) || k.code}`, mimeType: 'application/vnd.google-apps.folder', ...(root ? { parents: [root] } : {}) }) });
+          folder = (await f.json()).id;
+          if (!folder) throw new Error('Could not make the upload folder.');
+          k.folder = folder;
+          await db.from('studio_rows').update({ data: { ...k } }).eq('id', id);
+        }
+        // A resumable upload session for this one file; the browser sends the bytes straight to Google.
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size', {
+          method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': clean(b.type, 100) || 'application/octet-stream', origin },
+          body: JSON.stringify({ name: `${who} - ${name}`, parents: [folder], description: `Sent by ${who} through ${k.code || 'an upload link'}` }),
+        });
+        if (!r.ok) throw new Error('Google Drive did not accept the file. Please try again.');
+        return reply(200, { url: r.headers.get('location') });
+      }
+      // updone: note what arrived, for the list in the app
+      const f = { name: clean(b.name2, 200), size: Math.round(+b.size || 0), by: who, fid: clean(b.fid, 80), at: new Date().toISOString() };
+      const { data: fresh } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
+      const d2 = (fresh?.data || k) as Record<string, any>;
+      await db.from('studio_rows').update({ data: { ...d2, files: [...(Array.isArray(d2.files) ? d2.files : []), f].slice(-1000), last: f.at } }).eq('id', id);
+      return reply(200, { ok: true });
+    }
+
+    /* ----- brand kit: #kit/<id> (one page with a client's logos, colours, fonts and approved photos) ----- */
+    if (b.a === 'kit') {
+      const id = clean(b.id, 40);
+      if (!UUID.test(id)) return reply(404, { error: 'This page was not found.' });
+      const { data: kr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'kit').eq('deleted', false).maybeSingle();
+      if (!kr || kr.data.show === 'No') return reply(404, { error: 'This page was not found.' });
+      const k = kr.data as Record<string, any>, s = await settings();
+      if (k.pin && clean(b.pin, 40) !== String(k.pin).trim()) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
+      const o: Record<string, string> = {};
+      for (const [f, n] of [['title', 160], ['intro', 2000], ['logos', 4000], ['colours', 3000], ['fonts', 2000], ['photos', 12000], ['docs', 3000], ['rules', 4000]] as [string, number][]) if (k[f]) o[f] = keepLines(k[f], n);
+      return reply(200, { ...o, studio: { name: s.business?.name || 'jOsei Media Hub', whatsapp: s.business?.whatsapp || '' } });
+    }
+
+    /* ----- automatic reminders (Pixsilos-style), run every morning by pg_cron -----
+       Each reminder goes out once (row 'rl:<key>'). George switches each kind on under Settings. */
+    if (b.a === 'cron') {
+      const { data: kc } = await db.from('studio_private').select('value').eq('key', 'cron').maybeSingle();
+      if (!kc?.value?.secret || clean(b.secret, 100) !== kc.value.secret) return reply(403, { error: 'no' });
+      const s = await settings(), biz = s.business || {}, auto = (s.system || {}).auto || {};
+      const PUB = 'https://joseimediahub.github.io/josei-studio/?p=1';
+      const t = today(), sent: string[] = [];
+      const clients = new Map((await rows('client')).map(c => [c.id, c.data]));
+      const phoneOf = (cid: string) => { const c = clients.get(cid); return c ? String(c.wa || c.phone || '') : ''; };
+      const first = (cid: string) => String(clients.get(cid)?.nick || clients.get(cid)?.name || '').trim().split(' ')[0] || 'there';
+      const once = async (key: string, to: string, text: string, what: string) => {
+        if (!to || String(to).replace(/\D/g, '').length < 9) return;
+        const { error } = await db.from('studio_rows').insert({ id: 'rl:' + key, kind: 'remlog', data: { key, to, text, what, at: new Date().toISOString() }, deleted: false });
+        if (error) return; // already sent
+        try { await sendSMS(intl(to), text); sent.push(what); }
+        catch (e) { await db.from('studio_rows').update({ data: { key, to, text, what, at: new Date().toISOString(), error: (e as Error).message } }).eq('id', 'rl:' + key); }
+      };
+      const name = biz.name || 'jOsei Media Hub';
+      const days = (a: string, z: string) => Math.round((Date.parse(z) - Date.parse(a)) / 864e5);
+      const nice = (d: string) => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      if (auto.pay || auto.quote) {
+        const pays = await rows('payment'), rates = (await rows('rate')).map(r => r.data);
+        for (const bk of await rows('booking')) {
+          const k = bk.data;
+          if (['Cancelled', 'Lost', 'Completed'].includes(k.status)) continue;
+          if (auto.pay && Array.isArray(k.sched) && k.sched.length) {
+            const m = bookingMoney({ ...k, id: bk.id }, { rates, payments: pays.filter(p => p.data.booking === bk.id).map(p => p.data), S: s.system || {} });
+            for (const r of scheduleState(k.sched, m.paid, t, 2)) {
+              if (!['overdue', 'today', 'soon'].includes(r.state) || !r.due) continue;
+              const late = r.state === 'overdue';
+              if (late && days(r.due, t) > 21) continue;
+              await once(`pay:${bk.id}:${r.due}:${late ? 'late' : 'due'}`, phoneOf(k.client),
+                `Hello ${first(k.client)}, a reminder from ${name}: GH₵ ${r.owe} for ${k.code} (${r.label}) ${late ? `was due on ${nice(r.due)}` : r.state === 'today' ? 'is due today' : `is due on ${nice(r.due)}`}. Pay by MoMo or card: ${PUB}#pay/${bk.id} Thank you!`, `Payment ${k.code}`);
+            }
+          }
+          if (auto.quote && k.qsent && !k.qacc && ['New Enquiry', 'Quote Sent'].includes(k.status) && days(String(k.qsent).slice(0, 10), t) >= 3)
+            await once(`quote:${bk.id}:${String(k.qsent).slice(0, 10)}`, phoneOf(k.client), `Hello ${first(k.client)}, did you see your quotation from ${name}? You can accept it here: ${PUB}#quote/${bk.id} Or reply on WhatsApp with any changes.`, `Quote ${k.code}`);
+        }
+      }
+      if (auto.gallery || auto.sel) {
+        for (const gr of await rows('gallery')) {
+          const g = gr.data, link = `${PUB}#g/${g.slug}`;
+          if (auto.gallery && g.expire && g.client && days(t, g.expire) === 3)
+            await once(`gexp:${gr.id}:${g.expire}`, phoneOf(g.client), `Hello ${first(g.client)}, your gallery "${clean(g.title, 50)}" from ${name} closes on ${nice(g.expire)}. Please download your photos before then: ${link}`, `Gallery ${g.code || ''}`);
+          if (auto.sel && g.sel === 'Yes' && g.selDue && g.client && days(t, g.selDue) === 2) {
+            const { data: sr } = await db.from('studio_rows').select('data').eq('id', 'gs-' + gr.id).maybeSingle();
+            const anySent = Object.values((sr?.data as any)?.fav || {}).some((p: any) => p.sent);
+            if (!anySent) await once(`gsel:${gr.id}:${g.selDue}`, phoneOf(g.client), `Hello ${first(g.client)}, please choose your photos in "${clean(g.title, 50)}" by ${nice(g.selDue)} so we can start: ${link}`, `Selection ${g.code || ''}`);
+          }
+        }
+      }
+      return reply(200, { ok: true, sent });
+    }
+
     /* ----- online payment: start (returns Paystack's page) and confirm when the client comes back ----- */
     if (b.a === 'pay') {
       const p = await payable(b);
@@ -178,6 +306,15 @@ Deno.serve(async req => {
       if (tx.status !== 'success') return reply(200, { ok: false, status: tx.status, msg: tx.gateway_response || '' });
       const r = await recordPay(tx);
       return reply(200, { ok: true, amount: r.amount, label: tx.metadata?.label || '' });
+    }
+
+    /* ----- days already fully booked (only the dates, nothing about who) ----- */
+    if (b.a === 'busy') {
+      const s = await settings(), max = Math.max(0, +(s.system || {}).maxPerDay || 0);
+      if (!max) return reply(200, { days: [] });
+      const n: Record<string, number> = {};
+      for (const x of await rows('booking')) if (['Awaiting Deposit', 'Confirmed', 'Rescheduled'].includes(x.data.status) && /^\d{4}-\d\d-\d\d$/.test(x.data.sdate || '') && x.data.sdate >= today()) n[x.data.sdate] = (n[x.data.sdate] || 0) + 1;
+      return reply(200, { days: Object.keys(n).filter(d => n[d] >= max) });
     }
 
     /* ----- booking pay page: #pay/<booking id> ----- */

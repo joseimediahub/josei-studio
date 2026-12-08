@@ -33,6 +33,8 @@ export const driveConfig = (store, clientId, secret) => fn(store, { action: 'con
 export const driveDisconnect = store => fn(store, { action: 'disconnect' });
 export const smsSave = (store, key, sender, test) => fn(store, { action: 'sms', key, sender, test });
 export const smsOff = store => fn(store, { action: 'off-sms' });
+/** Put a booking on George's Google Calendar (or take it off when cancelled). */
+export const calSync = (store, b) => fn(store, { action: 'cal', b });
 export const paySave = (store, secret) => fn(store, { action: 'paystack', secret });
 export const payOff = store => fn(store, { action: 'off-paystack' });
 
@@ -41,7 +43,7 @@ export async function driveConnect(store, clientId) {
   const google = await loadGIS();
   const code = await new Promise((res, rej) => {
     const c = google.accounts.oauth2.initCodeClient({
-      client_id: clientId, scope: 'https://www.googleapis.com/auth/drive.file', ux_mode: 'popup',
+      client_id: clientId, scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events', ux_mode: 'popup',
       callback: r => (r.error ? rej(new Error(r.error_description || r.error)) : res(r.code)),
       error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'The Google window was closed.' : (e && e.message) || 'Google sign-in failed')),
     });

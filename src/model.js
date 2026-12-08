@@ -11,7 +11,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -108,6 +108,7 @@ export class Model {
 
   rules(kind, x, prev) {
     const today = todayISO(), changed = k => !prev || prev[k] !== x[k];
+    if (kind === 'booking' && this.onBooking && ['status', 'sdate', 'stime', 'etime', 'loc', 'service', 'client', 'staff'].some(changed)) this.onBooking(x);
     if (kind === 'booking' && changed('status')) {
       if (x.status === 'Confirmed') this.ensureJob(x);
       if (x.status === 'Quote Sent') this.addFollowUp(x.client, 'Quote follow-up', 3, x.code);
@@ -291,6 +292,22 @@ export const FORMS = {
     ['logo', 'Logo (link)', 'url', { wide: 1 }], ['link', 'Watch / open link (Drive, YouTube…)', 'url', { wide: 1 }],
     ['about', 'Second heading (intro only)', 'text', { wide: 1 }],
     ['order', 'Order', 'num', { def: 500 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
+  ],
+  drop: [
+    ['title', 'What is this for?', 'text', { req: 1, wide: 1, hint: 'e.g. WaterAid logos and briefs, or Family photos for the memorial video' }], ['client', 'Client (optional)', 'pick', { items: 'client', wide: 1 }],
+    ['note', 'Message shown on the upload page', 'area', { wide: 1, ph: 'Please send your logo files, the brief and any photos you want us to use.' }],
+    ['expire', 'Link stops working after (optional)', 'date'], ['pin', 'Password (optional)', 'text'], ['status', 'Status', 'select', { options: ['Open', 'Closed'], def: 'Open' }],
+  ],
+  kit: [
+    ['title', 'Brand name', 'text', { req: 1, wide: 1, hint: 'e.g. WaterAid Ghana' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }],
+    ['intro', 'Short introduction', 'area', { wide: 1 }],
+    ['logos', 'Logos (one per line: name | Drive or image link)', 'area', { wide: 1, hint: 'e.g. Main logo | https://drive.google.com/file/d/…' }],
+    ['colours', 'Colours (one per line: name | #hex | other codes)', 'area', { wide: 1, hint: 'e.g. WaterAid Blue | #00a3e0 | Pantone 299 C' }],
+    ['fonts', 'Fonts (one per line: name | where to get it)', 'area', { wide: 1 }],
+    ['photos', 'Approved photos (one per line: link | caption)', 'area', { wide: 1 }],
+    ['docs', 'Documents (one per line: name | link)', 'area', { wide: 1, hint: 'Brand guide PDF, templates…' }],
+    ['rules', 'How to use the brand (dos and don’ts)', 'area', { wide: 1 }],
+    ['pin', 'Password (optional)', 'text'], ['show', 'Page is open?', 'yesno', { def: 'Yes' }],
   ],
   vr: [
     ['title', 'Film title', 'text', { req: 1, wide: 1, hint: 'e.g. Safeguarding documentary' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],

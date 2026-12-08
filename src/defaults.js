@@ -341,6 +341,7 @@ export const SYSTEM = {
   vipAt: 5000,            // VIP when total paid reaches (GHS)
   dueSoon: 3,             // 'due soon' warning (days)
   quoteDays: 14,          // how long a quote link stays open to accept (days)
+  maxPerDay: 0,           // shoots per day before the booking page says "fully booked" (0 = never)
   turnaround: 14,         // default delivery turnaround (days)
   express48: 100,         // express editing add-on (GHS)
   express24: 200,

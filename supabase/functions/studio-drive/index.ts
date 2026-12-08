@@ -70,7 +70,7 @@ Deno.serve(async req => {
   try {
     if (b.action === 'status') {
       const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack');
-      return reply(200, { pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '' });
+      return reply(200, { pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -102,6 +102,7 @@ Deno.serve(async req => {
       let email = '';
       try { const u = await (await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { authorization: 'Bearer ' + j.access_token } })).json(); email = u.user?.emailAddress || ''; } catch { /* optional */ }
       await setPrivate('drive', { refresh, email });
+      await saveDriveSettings({ calendar: String(j.scope || '').includes('calendar') });
       cache = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
       const root = await ensureRoot(j.access_token);
       await saveDriveSettings({ connected: true, email });
@@ -118,6 +119,36 @@ Deno.serve(async req => {
         if (!r.ok || j.status !== 'success') return reply(400, { error: 'Arkesel said: ' + (j.message || r.status) });
       }
       await setPrivate('sms', { provider: 'arkesel', key, sender });
+      return reply(200, { ok: true });
+    }
+    // Google Calendar: one event per booking, id taken from the booking id so it is updated, never doubled.
+    if (b.action === 'cal') {
+      const k = b.b || {}, s = await settings();
+      if (!s.drive?.calendar) return reply(200, { ok: false, off: true });
+      const bid = String(k.id || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+      if (bid.length < 16) return reply(400, { error: 'Bad booking' });
+      const eid = 'jos' + bid, token = await accessToken();
+      const url = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+      const H = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+      if (!['Awaiting Deposit', 'Confirmed', 'Rescheduled', 'Completed'].includes(k.status) || !/^\d{4}-\d\d-\d\d$/.test(k.sdate || '')) {
+        await fetch(`${url}/${eid}`, { method: 'DELETE', headers: H });
+        return reply(200, { ok: true, removed: true });
+      }
+      const tz = 'Africa/Accra', t1 = /^\d\d:\d\d/.test(k.stime || '') ? k.stime.slice(0, 5) : '', t2 = /^\d\d:\d\d/.test(k.etime || '') ? k.etime.slice(0, 5) : '';
+      const plus = (t: string, h: number) => { const [a, m] = t.split(':').map(Number); const x = Math.min(23 * 60 + 59, a * 60 + m + h * 60); return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+      const nextDay = (d: string) => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+      const ev = {
+        summary: `📷 ${String(k.client || '').slice(0, 60)} · ${String(k.service || 'Booking').slice(0, 60)}`.trim(),
+        location: String(k.loc || '').slice(0, 200),
+        description: [`${k.code || ''} · ${k.status || ''}`, k.package ? 'Package: ' + k.package : '', k.staff ? 'Staff: ' + k.staff : '', k.phone ? 'Phone: ' + k.phone : '', k.link ? k.link : ''].filter(Boolean).join('\n').slice(0, 2000),
+        start: t1 ? { dateTime: `${k.sdate}T${t1}:00`, timeZone: tz } : { date: k.sdate },
+        end: t1 ? { dateTime: `${k.sdate}T${t2 && t2 > t1 ? t2 : plus(t1, 3)}:00`, timeZone: tz } : { date: nextDay(k.sdate) },
+        colorId: k.status === 'Confirmed' || k.status === 'Rescheduled' ? '3' : k.status === 'Completed' ? '8' : '5',
+      };
+      let r = await fetch(`${url}/${eid}`, { method: 'PUT', headers: H, body: JSON.stringify(ev) });
+      if (r.status === 404) r = await fetch(url, { method: 'POST', headers: H, body: JSON.stringify({ ...ev, id: eid }) });
+      if (r.status === 403) return reply(400, { error: 'Google Calendar needs permission. Under Settings → Google Drive press “Connect” again and tick Calendar.' });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); return reply(400, { error: 'Google Calendar said: ' + (j.error?.message || r.status) }); }
       return reply(200, { ok: true });
     }
     if (b.action === 'off-sms') { await setPrivate('sms', {}); return reply(200, { ok: true }); }
