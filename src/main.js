@@ -645,17 +645,17 @@ function gallery() {
 
 /* ---------- reviews (Pixo-style) ---------- */
 function reviews() {
-  const rs = M.L('review').sort((a, b) => String(b.date || b._at).localeCompare(String(a.date || a._at)));
-  const shown = rs.filter(r => r.show !== 'No'), avg = shown.length ? sum(shown, r => r.rating) / shown.length : 0;
+  const rs = M.L('review').sort((a, b) => String(b.date || b._at).localeCompare(String(a.date || a._at)) || num(b.seq) - num(a.seq));
+  const shown = rs.filter(r => r.show !== 'No'), avg = rs.length ? sum(rs, r => Math.min(5, num(r.rating))) / rs.length : 0;
   const revd = new Set(rs.map(r => r.job));
   const ask = M.L('job').filter(j => ['Delivered', 'Closed'].includes(j.status) && !revd.has(j.id)).slice(0, 8);
   const projects = cid => M.L('job').filter(j => { const b = M.booking(j.booking); return b && b.client === cid; }).length;
   const since = cid => { const c = M.client(cid); return c && c.added ? `${MN[+c.added.slice(5, 7) - 1].slice(0, 3)} ${c.added.slice(0, 4)}` : ''; };
   return `<div class="ph"><div><h1>Reviews</h1><p class="sub">What clients say. Shown reviews appear on your public portfolio.</p></div>
       <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}Portfolio</a>${can('review', true) ? `<button class="btn pri" data-new="review">${ic('plus')}Add review</button>` : ''}</div></div>
-    <div class="stats"><div class="stat"><div class="t"><span class="ico i-gold">${ic('star')}</span><div><div class="l">Average rating</div><div class="v">${avg ? avg.toFixed(1) : '—'} ${starsHTML(avg)}</div></div></div><div class="f">${shown.length} review${shown.length === 1 ? '' : 's'} shown<em>${rs.length - shown.length} hidden</em></div></div></div>
+    <div class="stats"><div class="stat"><div class="t"><span class="ico i-gold">${ic('star')}</span><div><div class="l">Average rating</div><div class="v">${avg ? avg.toFixed(1) : '—'} ${starsHTML(avg)}</div></div></div><div class="f">${rs.length} review${rs.length === 1 ? '' : 's'}<em>${rs.length - shown.length} hidden from the portfolio</em></div></div></div>
     ${ask.length ? `<div class="mb">${card('Ask for a review', `<div class="list">${ask.map(j => { const b = M.booking(j.booking), c = M.clientOf(b); const wa = c ? M.wa(c, M.reviewAsk(j)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m"><b>${esc(c ? c.name : j.code)}</b><small>${esc([j.code, b && b.service, j.status].filter(Boolean).join(' · '))}</small></div><div class="r"><span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Ask on WhatsApp</a>` : ''}<button class="btn sm" data-copy="${esc(publicLink('review', j.id))}">Copy link</button></span></div></div>`; }).join('')}</div>`, '<small>delivered jobs with no review yet</small>')}</div>` : ''}
-    ${rs.length ? `<div class="grid g2">${rs.map(r => `<div class="rwrap">${reviewCard({ ...r, projects: r.client ? projects(r.client) : 0, since: r.client ? since(r.client) : '' })}
+    ${rs.length ? `<div class="grid g2">${rs.map(r => `<div class="rwrap">${reviewCard({ ...r, projects: r.client ? projects(r.client) : num(r.projects), since: r.client ? since(r.client) : r.since || '' })}
       <div class="row" style="padding:0 16px 14px">${chip(r.show === 'No' ? 'c-grey' : 'c-green', r.show === 'No' ? 'Hidden' : 'Shown')}${can('review') ? `<button class="btn sm" data-set="${r.id}|show|${r.show === 'No' ? 'Yes' : 'No'}">${r.show === 'No' ? 'Show' : 'Hide'}</button><button class="btn sm" data-edit="${r.id}">Edit</button>` : ''}</div></div>`).join('')}</div>`
       : `<div class="card"><p class="empty">No reviews yet. Send the review link when a job is delivered.</p></div>`}`;
 }

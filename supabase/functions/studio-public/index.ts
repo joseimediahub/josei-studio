@@ -50,16 +50,24 @@ Deno.serve(async req => {
       const bookingClient = new Map(bookings.map(x => [x.id, x.data.client]));
       const projects = (cid: string) => jobs.filter(j => bookingClient.get(j.data.booking) === cid && j.data.status !== 'Cancelled').length;
       const cmap = new Map(clients.map(c => [c.id, c.data]));
-      const out = shown.sort((x, y) => String(y.data.date || y.updated_at).localeCompare(String(x.data.date || x.updated_at))).slice(0, 60).map(r => ({
+      // Newest first (reviews copied from Pixo keep Pixo's order in `seq`), one card per client like Pixo,
+      // preferring their newest review that has words. The average counts every review, hidden ones too.
+      const newest = (x: Row, y: Row) => String(y.data.date || y.updated_at).localeCompare(String(x.data.date || x.updated_at)) || (+y.data.seq || 0) - (+x.data.seq || 0);
+      const who = (r: Row) => r.data.client || String(r.data.name || '').trim().toLowerCase();
+      const cards = new Map<string, Row>();
+      for (const r of shown.sort(newest)) { const k = who(r), had = cards.get(k); if (!had || (!had.data.text && r.data.text)) cards.set(k, r); }
+      const out = [...cards.values()].sort(newest).slice(0, 60).map(r => ({
         name: clean(r.data.name, 80), rating: Math.min(5, Math.max(1, +r.data.rating || 5)), text: clean(r.data.text, 600),
         tags: String(r.data.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 8),
-        projects: r.data.client ? projects(r.data.client) : 0, since: r.data.client ? monYear(cmap.get(r.data.client)?.added || '') : '',
+        projects: r.data.client ? projects(r.data.client) : Math.max(0, +r.data.projects || 0),
+        since: r.data.client ? monYear(cmap.get(r.data.client)?.added || '') : clean(r.data.since, 20),
       }));
-      const avg = out.length ? out.reduce((s2, r) => s2 + r.rating, 0) / out.length : 0;
+      const rated = reviews.filter(r => +r.data.rating >= 1);
+      const avg = rated.length ? rated.reduce((s2, r) => s2 + Math.min(5, +r.data.rating), 0) / rated.length : 0;
       return reply(200, {
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName },
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: clean(a.data.desc, 300) })),
-        reviews: out, avg, count: out.length, projects: jobs.filter(j => ['Delivered', 'Closed'].includes(j.data.status)).length,
+        reviews: out, avg, count: rated.length, projects: jobs.filter(j => ['Delivered', 'Closed'].includes(j.data.status)).length,
       });
     }
 
