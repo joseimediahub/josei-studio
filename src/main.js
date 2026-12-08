@@ -2,11 +2,11 @@
 // reports and reminders for the team, live on every phone, tablet and laptop.
 import './styles.css';
 import { Store, getConfig } from './store.js';
-import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, canRead, canWrite, seesMoney } from './model.js';
+import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
 import { thumb, folderUrl, driveStatus, driveConfig, driveConnect, driveDisconnect, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
-import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart } from './logic.js';
-import { docData, docHTML, docText, printDoc } from './docs.js';
+import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
+import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
 
@@ -48,8 +48,8 @@ applyTheme();
 /* ---------- navigation ---------- */
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
-  ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['settings', 'Settings', 'set'],
+  ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -127,7 +127,7 @@ function chrome() {
   if (!$('snav')) return;
   const cur = { booking: 'bookings', client: 'clients', job: 'work', tasks: 'work', appts: 'calendar', dates: 'followups', rates: 'settings', more: 'more' }[view] || view;
   const att = attention();
-  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}</button>`).join('');
+  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}${v === 'reminders' && att.inst.length ? `<span class="cnt">${att.inst.length}</span>` : ''}</button>`).join('');
   const me = store.me;
   $('me').innerHTML = me ? `<div class="av">${initials(me.name)}</div><div><b>${esc(me.name)}</b><small>${esc(me.role || me.access)}</small></div><button id="so" aria-label="Sign out" title="Sign out">${ic('logout')}</button>` : '';
   $('bnav').innerHTML = [['home', 'Home', 'home'], ['bookings', 'Bookings', 'book'], ['+', '', 'plus'], ['work', 'Work', 'work'], ['more', 'More', 'more']]
@@ -153,7 +153,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView }[view] || home;
   const keepY = window.scrollY;
   $('main').innerHTML = V();
   wire($('main'));
@@ -186,6 +186,8 @@ function openRecord(id) {
   if (k === 'job') return go('job', id);
   if (k === 'gallery') return go('gal', id);
   if (k === 'order') return orderSheet(id);
+  if (k === 'contract') return contractSheet(id);
+  if (k === 'quest') return questSheet(id);
   edit(k, id);
 }
 function quickSet(id, k, v) {
@@ -203,7 +205,8 @@ function attention() {
   const cos = M.L('checkout').filter(c => checkoutState(c, t) === 'Overdue');
   const appts = M.L('appt').filter(a => a.status === 'Scheduled' && (a.date === t || a.date === addDays(t, 1)));
   const ord = M.L('order').filter(o => o.status === 'New').length;
-  return { jobs, tasks, fus, cos, appts, fu: fus.length, ord, total: ord + jobs.length + tasks.length + fus.length + cos.length + appts.length };
+  const inst = money() ? M.dueInstalments(t).filter(x => ['overdue', 'today'].includes(x.r.state)) : [];
+  return { jobs, tasks, fus, cos, appts, inst, fu: fus.length, ord, total: ord + jobs.length + tasks.length + fus.length + cos.length + appts.length + inst.length };
 }
 function attentionSheet() {
   const a = attention();
@@ -212,6 +215,7 @@ function attentionSheet() {
     ${a.appts.length ? `<h2 class="mb">Appointments</h2><div class="list mb">${a.appts.map(apptLi).join('')}</div>` : ''}
     ${a.jobs.length ? `<h2 class="mb">Deliveries due</h2><div class="list mb">${a.jobs.map(x => jobLi(x.j)).join('')}</div>` : ''}
     ${a.tasks.length ? `<h2 class="mb">Tasks due</h2><div class="list mb">${a.tasks.map(taskLi).join('')}</div>` : ''}
+    ${a.inst.length ? `<h2 class="mb">Payments due</h2><div class="list mb">${a.inst.map(instLi).join('')}</div>` : ''}
     ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
     ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list">${a.cos.map(coLi).join('')}</div>` : ''}`, s => wire(s));
 }
@@ -381,10 +385,11 @@ function bookingView() {
       ${card('Details', `<div class="det">${D('Client', c ? `${c.name} (${c.code})` : '')}${D('Phone', c && c.phone)}${D('Shoot date', b.sdate && dayLabel(b.sdate, true))}${D('Time', [timeLabel(b.stime), timeLabel(b.etime)].filter(Boolean).join(' – '))}${D('Location', b.loc)}
         ${D('Client needs it by', b.ddate && dayLabel(b.ddate))}${D('Express editing', b.express && `Within ${b.express.replace('h', ' hours')}`)}${D('Quantity', num(b.qty) > 1 ? b.qty : '')}${D('Assigned staff', b.staff)}${D('Enquiry date', b.edate && dayLabel(b.edate))}${D('Source', b.source)}</div>
         ${b.notes ? `<p class="note" style="margin-top:10px">${esc(b.notes)}</p>` : ''}${c ? `<button class="more" data-go="client" data-arg="${c.id}">Open client →</button>` : ''}`)}
-      ${money() ? card('Money', `<dl class="kv"><dt>Package</dt><dd>${fmt(m.pprice)}</dd>${num(b.extras) ? `<dt>Extras</dt><dd>${fmt(b.extras)}</dd>` : ''}${num(b.transport) ? `<dt>Transport</dt><dd>${fmt(b.transport)}</dd>` : ''}${m.express ? `<dt>Express</dt><dd>${fmt(m.express)}</dd>` : ''}${num(b.discount) ? `<dt>Discount</dt><dd>−${fmt(b.discount)}</dd>` : ''}
+      ${money() ? card('Money', `<dl class="kv"><dt>Package</dt><dd>${fmt(m.pprice)}</dd>${num(b.extras) ? `<dt>Extras</dt><dd>${fmt(b.extras)}</dd>` : ''}${num(b.transport) ? `<dt>Transport</dt><dd>${fmt(b.transport)}</dd>` : ''}${m.express ? `<dt>Express</dt><dd>${fmt(m.express)}</dd>` : ''}${num(b.discount) ? `<dt>Discount${b.coupon ? ' (' + esc(b.coupon) + ')' : ''}</dt><dd>−${fmt(b.discount)}</dd>` : ''}
           <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
           <div class="bar"><i style="width:${m.total ? Math.min(100, m.paid / m.total * 100) : 0}%"></i></div>${chip(statusCls(m.pstat), m.pstat)}
-          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>
+          ${schedRows(b)}
+          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
           ${m.balance > 0 && c ? `<a class="btn sm wa" href="${M.wa(c, M.reminderText(b))}" target="_blank" rel="noopener">Remind to pay</a>` : ''}</div>`) : ''}
     </div>
     <div class="grid g2 mb">
@@ -396,6 +401,7 @@ function bookingView() {
 }
 bookingView.after = () => {
   const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
+  const sb = $('schb'); if (sb) sb.onclick = () => schedSheet(arg);
   const mk = $('mkjob'); if (mk) mk.onclick = () => { const b = M.booking(arg); const id = M.ensureJob(b); if (id) toast('Job created', 'ok'); };
 };
 
@@ -469,16 +475,115 @@ function jobView() {
   const ts = M.L('task').filter(x => x.job === j.id).sort((a, b2) => String(a.due || '9').localeCompare(String(b2.due || '9')));
   const flow = M.lists['Job Status'];
   const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  const cts = M.contractsFor(j.id), qns = M.questsFor(j.id), ct = cts.find(x => x.status !== 'Void');
   const share = c && j.link ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your ${b.service || 'photos'} ${b.service && /video/i.test(b.service) ? 'is' : 'are'} ready! 🎉\n\n${j.link}\n\nThank you for choosing ${M.biz.name || 'jOsei Media Hub'}.`)) : '';
   return `<div class="ph"><div><button class="more" data-go="work">← Jobs</button><h1>${esc(c ? c.name : j.code)} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(j.code)}</small></h1><p class="sub">${esc([b && b.service, b && b.package].filter(Boolean).join(' · '))}</p></div>
-    <div class="row">${chip(statusCls(j.status), j.status)}${stateChip(st)}${can('job') ? `<button class="btn" data-edit="${j.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    <div class="row">${chip(statusCls(j.status), j.status)}${stateChip(st)}${ct ? chip(ctCls(ct.status), 'Contract ' + ct.status.toLowerCase()) : ''}${can('job') ? `<button class="btn" data-edit="${j.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     ${can('job') ? `<div class="tabs" role="group" aria-label="Move job">${flow.map(s => `<button data-set="${j.id}|status|${esc(s)}" aria-pressed="${s === j.status}">${esc(s)}</button>`).join('')}</div>` : ''}
     <div class="grid g2 mb">
-      ${card('Details', `<div class="det">${D('Booking', b && b.code)}${D('Shoot date', b && b.sdate && dayLabel(b.sdate, true))}${D('Delivery due', due && dayLabel(due, true))}${D('Priority', j.prio)}${D('Photographer', j.photog)}${D('Videographer', j.videog)}${D('Editor', j.editor)}</div>
+      ${card('Details', `<div class="det">${D('Booking', b && b.code)}${D('Shoot date', b && b.sdate && dayLabel(b.sdate, true))}${D('Delivery due', due && dayLabel(due, true))}${D('Priority', j.prio)}${D('Photographer', j.photog)}${D('Videographer', j.videog)}${D('Editor', j.editor)}${D('Contract', ct ? `${ct.code} · ${ct.status}` : 'None yet')}${D('Questionnaire', qns.length ? qns.map(q => `${q.title}: ${q.status}`).join(', ') : '')}</div>
         ${j.link ? `<p style="margin-top:10px"><a href="${esc(j.link)}" target="_blank" rel="noopener">${ic('link')} Delivery link</a></p>` : ''}${j.notes ? `<p class="note">${esc(j.notes)}</p>` : ''}
         <div class="row" style="margin-top:10px">${b ? `<button class="btn sm" data-go="booking" data-arg="${b.id}">Open booking</button>` : ''}${share ? `<a class="btn sm wa" href="${share}" target="_blank" rel="noopener">Send link to client</a>` : ''}${c && ['Delivered', 'Closed'].includes(j.status) && !M.L('review').some(r => r.job === j.id) ? `<a class="btn sm" href="${M.wa(c, M.reviewAsk(j))}" target="_blank" rel="noopener">${ic('star')}Ask for a review</a>` : ''}</div>`)}
       ${card('Tasks', listOr(ts, taskLi, 'No tasks for this job yet.'), can('task', true) ? `<button class="more" data-new="task" data-preset='${esc(JSON.stringify({ job: j.id }))}'>+ Add task</button>` : '')}
+    </div>
+    <div class="grid g2 mb">
+      ${card('Contract', listOr(cts, ctLi, 'No contract yet. Make one from your template and send it to sign online.'), can('contract', true) ? `<button class="more" id="newct">+ New contract</button>` : '')}
+      ${card('Questionnaires', qns.length ? `<div class="list">${qns.map(qnLi).join('')}</div>${qns.filter(q => q.status === 'Answered').map(q => `<h3 style="margin:14px 0 4px;font-size:14px">${esc(q.title)} <small class="hint">answered ${esc(q.answered ? dayLabel(q.answered.slice(0, 10)) : '')}</small></h3>${qaList(q)}`).join('')}` : '<p class="empty">No questionnaire sent yet.</p>', can('quest', true) ? `<button class="more" id="newqn">+ Send questionnaire</button>` : '')}
     </div>`;
+}
+
+jobView.after = () => {
+  const n1 = $('newct'); if (n1) n1.onclick = () => newContract(arg);
+  const n2 = $('newqn'); if (n2) n2.onclick = () => newQuest(arg);
+};
+
+/* ==========================================================
+   Contracts (e-sign) and questionnaires
+   ========================================================== */
+const ctCls = s => ({ Draft: 'c-grey', Sent: 'c-blue', Viewed: 'c-amber', Signed: 'c-green', Void: 'c-grey' }[s] || 'c-grey');
+const ctLi = k => `<button class="li" data-open="${k.id}"><span class="actv">${ic('edit')}</span><div class="m"><b>${esc(k.title || 'Contract')}</b><small>${esc([k.code, k.signed ? 'signed by ' + k.signed.name + ' ' + dayLabel(k.signed.at.slice(0, 10)) : k.viewed ? 'opened ' + dayLabel(k.viewed.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(ctCls(k.status), k.status)}</div></button>`;
+const qnLi = q => `<button class="li" data-open="${q.id}"><span class="actv">${ic('task')}</span><div class="m"><b>${esc(q.title || 'Questionnaire')}</b><small>${esc(q.code)} · ${(q.fields || []).length} questions</small></div><div class="r">${chip(q.status === 'Answered' ? 'c-green' : 'c-blue', q.status || 'Sent')}</div></button>`;
+const qaList = q => `<dl class="qa">${(q.fields || []).map((f, i) => `<dt>${esc(f.q)}</dt><dd>${esc((q.answers || {})[i] || '—')}</dd>`).join('')}</dl>`;
+const jobClient = jobId => { const j = M.job(jobId), b = j && M.booking(j.booking); return { j, b, c: M.clientOf(b) }; };
+function copyLink(u, what) { navigator.clipboard.writeText(u).then(() => toast(what + ' link copied', 'ok'), () => prompt(what + ' link', u)); }
+
+function newContract(jobId) {
+  const { j, b, c } = jobClient(jobId), T = M.contractTemplates, vars = M.contractVars(j);
+  open(`<div class="sh"><h2>New contract</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">The template is filled in from booking ${esc(b ? b.code : '')}. Change anything you need before sending; once the client signs, the words are locked.</p>
+    <form class="form" id="ncf"><label class="fld wide"><span>Template</span><select name="tpl">${T.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select></label>
+      <label class="fld wide"><span>Title</span><input name="title" value="${esc(T[0].name)}"></label>
+      <label class="fld wide"><span>Contract text</span><textarea name="body" rows="16">${esc(fillContract(T[0].body, vars))}</textarea></label></form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ncs">Save contract</button></div>`, sh => {
+    sh.closest('#sheet').classList.add('wide');
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    const f = $('ncf');
+    f.tpl.onchange = () => { const t = T[+f.tpl.value]; f.title.value = t.name; f.body.value = fillContract(t.body, vars); };
+    $('ncs').onclick = () => {
+      if (!f.body.value.trim()) return toast('The contract has no text.', 'error');
+      const id = M.add('contract', { job: j.id, booking: b ? b.id : '', client: c ? c.id : '', cname: vars.client, title: f.title.value.trim() || 'Agreement', body: f.body.value.replace(/\r/g, '').trim(), status: 'Draft', made: today() });
+      close(); setTimeout(() => contractSheet(id), 150);
+    };
+    return () => sh.closest('#sheet').classList.remove('wide');
+  });
+}
+function contractSheet(id) {
+  const k = M.get(id); if (!k) return;
+  const { b, c } = jobClient(k.job), link = publicLink('sign', id), w = can('contract');
+  const msg = M.sign(`Hello ${firstName(c) || ''}, here is your agreement with ${M.biz.name || 'jOsei Media Hub'}${b ? ' for your ' + (b.service || 'booking') + ' (' + b.code + ')' : ''}. Please read it and sign online, it takes a minute:\n\n${link}`);
+  const wa = c ? M.wa(c, msg) : '';
+  const html = contractHTML(k, M.biz);
+  open(`<div class="sh"><h2>${esc(k.code)} · ${esc(k.title || 'Contract')}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb">${chip(ctCls(k.status), k.status)}${k.viewed ? `<small class="hint">Opened ${esc(dayLabel(k.viewed.slice(0, 10)))}</small>` : ''}${k.signed ? `<small class="hint">Signed by ${esc(k.signed.name)} ${esc(dayLabel(k.signed.at.slice(0, 10)))}</small>` : ''}</div>
+    <div class="row mb">${k.status !== 'Void' && !k.signed && wa ? `<a class="btn wa" id="ctwa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send to sign</a>` : ''}${k.status !== 'Void' ? `<button class="btn" id="ctcp">${ic('link')}Copy link</button>` : ''}${c && c.email && !k.signed && k.status !== 'Void' ? `<a class="btn" id="ctem" href="mailto:${esc(c.email)}?subject=${encodeURIComponent('Your agreement with ' + (M.biz.name || 'jOsei Media Hub'))}&body=${encodeURIComponent(msg)}">Email</a>` : ''}
+      <button class="btn pri" id="ctpr">${ic('print')}Print / save PDF</button>${w && !k.signed ? `<button class="btn" id="cted">${ic('edit')}Edit text</button>` : ''}${w && !k.signed && k.status !== 'Void' ? `<button class="btn del" id="ctvo">Cancel contract</button>` : ''}${A() === 'admin' && !k.signed ? `<button class="btn del" id="ctdl">Delete</button>` : ''}</div>
+    <div class="docwrap">${html}</div>`, sh => {
+    sh.closest('#sheet').classList.add('wide');
+    const sent = () => { if (k.status === 'Draft' && w) M.save('contract', id, { status: 'Sent', sent: today() }); };
+    const on = (i, f) => { const el = $(i); if (el) el.onclick = f; };
+    on('ctwa', sent); on('ctem', sent);
+    on('ctcp', () => { sent(); copyLink(link, 'Contract'); });
+    on('ctpr', () => printDoc(html, `${k.code} ${k.cname || ''}`.trim()));
+    on('ctvo', () => { if (confirm('Cancel this contract? The link stops working.')) { M.save('contract', id, { status: 'Void' }); close(); } });
+    on('ctdl', () => { if (confirm('Delete this contract?')) { M.remove(id); close(); toast('Deleted'); } });
+    on('cted', () => {
+      open(`<div class="sh"><h2>Edit ${esc(k.code)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+        <form class="form" id="cef"><label class="fld wide"><span>Title</span><input name="title" value="${esc(k.title || '')}"></label><label class="fld wide"><span>Contract text</span><textarea name="body" rows="18">${esc(k.body || '')}</textarea></label></form>
+        <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ces">Save</button></div>`, s2 => {
+        s2.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+        $('ces').onclick = () => { const f = $('cef'); M.save('contract', id, { title: f.title.value.trim(), body: f.body.value.replace(/\r/g, '').trim() }); close(); setTimeout(() => contractSheet(id), 150); };
+      });
+    });
+    return () => sh.closest('#sheet').classList.remove('wide');
+  });
+}
+function newQuest(jobId) {
+  const { j, c } = jobClient(jobId), Q = M.questionnaires;
+  open(`<div class="sh"><h2>Send a questionnaire</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="nqf"><label class="fld wide"><span>Which one?</span><select name="q">${Q.map((q, i) => `<option value="${i}">${esc(q.name)} (${q.fields.length} questions)</option>`).join('')}</select></label></form>
+    <p class="hint">Change the questions under Settings → Questionnaires.</p>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="nqs">Make the link</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    $('nqs').onclick = () => {
+      const q = Q[+$('nqf').q.value];
+      const id = M.add('quest', { job: j.id, client: c ? c.id : '', first: firstName(c), form: q.id || '', title: q.name, intro: q.intro || '', fields: q.fields.map(f => ({ q: f.q, type: f.type || 'text', opts: f.opts || '', req: !!f.req })), answers: {}, status: 'Sent', sent: today() });
+      close(); setTimeout(() => questSheet(id), 150);
+    };
+  });
+}
+function questSheet(id) {
+  const q = M.get(id); if (!q) return;
+  const { c } = jobClient(q.job), link = publicLink('q', id);
+  const msg = M.sign(`Hello ${firstName(c) || ''}, to help us plan, please fill in this short questionnaire:\n\n${link}\n\nThank you!`);
+  const wa = c ? M.wa(c, msg) : '';
+  open(`<div class="sh"><h2>${esc(q.code)} · ${esc(q.title)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb">${chip(q.status === 'Answered' ? 'c-green' : 'c-blue', q.status || 'Sent')}${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send on WhatsApp</a>` : ''}<button class="btn" id="qcp">${ic('link')}Copy link</button>${c && c.email ? `<a class="btn" href="mailto:${esc(c.email)}?subject=${encodeURIComponent(q.title)}&body=${encodeURIComponent(msg)}">Email</a>` : ''}${['admin', 'secretary'].includes(A()) ? `<button class="btn del" id="qdl">Delete</button>` : ''}</div>
+    ${q.status === 'Answered' ? qaList(q) : `<p class="empty">No answers yet. Questions: ${esc((q.fields || []).map(f => f.q).join(' · '))}</p>`}
+    <div class="fa"><button class="btn pri" data-close>Done</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    $('qcp').onclick = () => copyLink(link, 'Questionnaire');
+    const d = $('qdl'); if (d) d.onclick = () => { if (confirm('Delete this questionnaire and its answers?')) { M.remove(id); close(); toast('Deleted'); } };
+  });
 }
 
 /* ==========================================================
@@ -577,6 +682,78 @@ function expenses() {
     ${card('By category', Object.keys(byCat).length ? `<dl class="kv">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${fmt(v)}</dd>`).join('')}</dl>` : '<p class="empty">—</p>')}</div>`;
 }
 expenses.after = () => { const s = $('exm'); if (s) s.onchange = () => { tabs.ex = s.value; render(); }; };
+/* ---------- payment schedules and reminders ---------- */
+const SCH = { paid: ['c-green', 'Paid'], part: ['c-amber', 'Part paid'], overdue: ['c-red', 'Overdue'], today: ['c-amber', 'Due today'], soon: ['c-amber', 'Due soon'], upcoming: ['', 'Upcoming'] };
+const schChip = r => chip(SCH[r.state][0], r.state === 'overdue' && r.days !== null ? `${-r.days} day${r.days === -1 ? '' : 's'} late` : r.state === 'soon' ? `In ${r.days} day${r.days === 1 ? '' : 's'}` : SCH[r.state][1]);
+function schedRows(b) {
+  const rows = M.schedule(b, today());
+  if (!rows.length) return '';
+  return `<h3 style="margin:14px 0 6px;font-size:14px">Payment schedule</h3><div class="list">${rows.map(r => `<div class="li"><div class="m"><b>${esc(r.label)} · ${fmt(r.amount)}</b><small>${esc(dayLabel(r.due) || 'no date')}${r.paid && r.owe ? ' · ' + fmt(r.owe) + ' left' : ''}</small></div><div class="r">${schChip(r)}</div></div>`).join('')}</div>`;
+}
+function instLi({ b, r }) {
+  const c = M.clientOf(b), wa = c ? M.wa(c, M.instalmentText(b, r)) : '';
+  return `<div class="li" data-row="rem"><div class="av">${initials(c && c.name)}</div><div class="m" data-open="${b.id}" style="cursor:pointer"><b>${esc(c ? c.name : b.code)} · ${fmt(r.owe)}</b><small>${esc([b.code, r.label, dayLabel(r.due)].filter(Boolean).join(' · '))}</small></div>
+    <div class="r">${schChip(r)}<span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${c && c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}?subject=${encodeURIComponent('Payment reminder ' + b.code)}&body=${encodeURIComponent(M.instalmentText(b, r))}">Email</a>` : ''}<button class="btn sm" data-copytext="${esc(M.instalmentText(b, r))}">Copy</button></span></div></div>`;
+}
+function reminders() {
+  if (!money()) return noAccess();
+  const t = today(), g = tabs.rem || 'due';
+  const due = M.dueInstalments(t);
+  const other = M.L('booking').filter(b => !(Array.isArray(b.sched) && b.sched.length) && ['Confirmed', 'Rescheduled', 'Completed'].includes(b.status) && okDate(b.sdate) && b.sdate <= addDays(t, M.S.dueSoon))
+    .map(b => ({ b, m: M.money(b) })).filter(x => x.m.balance > 0).sort((x, y) => String(x.b.sdate).localeCompare(String(y.b.sdate)));
+  const upcoming = M.L('booking').filter(b => Array.isArray(b.sched) && b.sched.length && !['Cancelled', 'Lost'].includes(b.status)).flatMap(b => M.schedule(b, t).filter(r => r.state === 'upcoming' || r.state === 'part').map(r => ({ b, r }))).sort((x, y) => String(x.r.due).localeCompare(String(y.r.due)));
+  const otherLi = ({ b, m }) => { const c = M.clientOf(b), txt = M.reminderText(b), wa = c ? M.wa(c, txt) : ''; return `<div class="li" data-row="rem"><div class="av">${initials(c && c.name)}</div><div class="m" data-open="${b.id}" style="cursor:pointer"><b>${esc(c ? c.name : b.code)} · ${fmt(m.balance)}</b><small>${esc([b.code, b.service, 'shoot ' + dayLabel(b.sdate)].filter(Boolean).join(' · '))}</small></div><div class="r"><span class="row">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${c && c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}?subject=${encodeURIComponent('Payment reminder ' + b.code)}&body=${encodeURIComponent(txt)}">Email</a>` : ''}<button class="btn sm" data-copytext="${esc(txt)}">Copy</button></span></div></div>`; };
+  return `<div class="ph"><div><h1>Payment reminders</h1><p class="sub">Instalments that are late or due within ${M.S.dueSoon} days, with a message ready to send</p></div></div>
+    ${tabBar('rem', [['due', `Due now (${due.length})`], ['next', `Coming up (${upcoming.length})`], ['other', `Balances without a schedule (${other.length})`]], 'due')}
+    <section class="card">${filt('rem', 'Search…')}${g === 'due' ? listOr(due, instLi, 'Nothing late or due soon. 🎉') : g === 'next' ? listOr(upcoming, instLi, 'No instalments coming up. Add a payment schedule from a booking.') : listOr(other, otherLi, 'No balances to chase.')}</section>
+    <p class="hint">Add instalments from a booking: Money → Payment schedule. Reminders count every payment recorded against the booking, oldest instalment first.</p>`;
+}
+reminders.after = () => document.querySelectorAll('[data-copytext]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copytext).then(() => toast('Message copied', 'ok'), () => prompt('Message', b.dataset.copytext)); });
+function schedSheet(bid) {
+  const b = M.booking(bid); if (!b) return;
+  const m = M.money(b);
+  let rows = (Array.isArray(b.sched) && b.sched.length ? b.sched : []).map(r => ({ ...r }));
+  const first = okDate(b.sdate) && b.sdate > today() ? b.sdate : addDays(today(), 30);
+  open(`<div class="sh"><h2>Payment schedule · ${esc(b.code)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">Total ${fmt(m.total)} · paid so far ${fmt(m.paid)}. Fill it in quickly below, then change any line.</p>
+    <form class="form" id="sgf"><label class="fld"><span>Deposit %</span><input name="dep" inputmode="decimal" value="${Math.round(m.depp * 100)}"></label><label class="fld"><span>Number of instalments after it</span><input name="n" inputmode="numeric" value="2"></label>
+      <label class="fld"><span>First instalment due</span><input type="date" name="first" value="${first}"></label><label class="fld"><span>Days between instalments</span><input name="gap" inputmode="numeric" value="30"></label>
+      <button type="button" class="btn" id="sgo" style="grid-column:1/-1">Fill in the schedule</button></form>
+    <div id="srows" class="mb"></div><button class="btn sm" id="sadd">${ic('plus')}Add a line</button>
+    <div class="fa">${b.sched && b.sched.length ? '<button class="btn del l" id="sclr">Remove schedule</button>' : ''}<button class="btn" data-close>Cancel</button><button class="btn pri" id="ssv">Save schedule</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    const draw = () => {
+      const tot = sum(rows, r => r.amount), diff = Math.round((m.total - tot) * 100) / 100;
+      $('srows').innerHTML = rows.map((r, i) => `<div class="sched" style="margin-top:8px"><label class="fld"><span>Name</span><input data-i="${i}" data-k="label" value="${esc(r.label)}"></label><label class="fld"><span>Due</span><input type="date" data-i="${i}" data-k="due" value="${esc(r.due)}"></label><label class="fld"><span>GH₵</span><input inputmode="decimal" data-i="${i}" data-k="amount" value="${esc(r.amount)}"></label><button class="btn sm del x2" data-rm="${i}" aria-label="Remove line">×</button></div>`).join('')
+        + `<p class="hint" style="margin-top:8px">${rows.length ? `Schedule adds up to <b>${fmt(tot)}</b>${diff ? ` · <span style="color:var(--red)">${diff > 0 ? fmt(diff) + ' short of' : fmt(-diff) + ' more than'} the total</span>` : ' · matches the total ✓'}` : 'No lines yet.'}</p>`;
+      sh.querySelectorAll('[data-k]').forEach(inp => inp.onchange = () => { const r = rows[+inp.dataset.i]; r[inp.dataset.k] = inp.dataset.k === 'amount' ? num(inp.value) : inp.value.trim(); draw(); });
+      sh.querySelectorAll('[data-rm]').forEach(x => x.onclick = () => { rows.splice(+x.dataset.rm, 1); draw(); });
+    };
+    draw();
+    $('sgo').onclick = () => { const f = $('sgf'); rows = makeSchedule({ total: m.total, depp: num(f.dep.value) / 100, count: num(f.n.value), first: f.first.value, gap: num(f.gap.value), today: today() }); draw(); };
+    $('sadd').onclick = () => { rows.push({ label: `Instalment ${rows.length + 1}`, due: addDays(today(), 30), amount: 0 }); draw(); };
+    const cl = $('sclr'); if (cl) cl.onclick = () => { M.save('booking', bid, { sched: [] }); close(); toast('Schedule removed'); };
+    $('ssv').onclick = () => {
+      const clean = rows.filter(r => num(r.amount) > 0).map(r => ({ label: r.label || 'Instalment', due: r.due, amount: num(r.amount) }));
+      if (clean.some(r => !okDate(r.due))) return toast('Every line needs a due date.', 'error');
+      const tot = sum(clean, r => r.amount);
+      if (Math.abs(tot - m.total) > 0.01 && !confirm(`The schedule adds up to ${fmt(tot)} but the booking total is ${fmt(m.total)}. Save anyway?`)) return;
+      M.save('booking', bid, { sched: clean.sort((x, y) => x.due.localeCompare(y.due)) }); close(); toast('Payment schedule saved', 'ok');
+    };
+  });
+}
+
+/* ---------- coupons / discount codes ---------- */
+function coupons() {
+  if (!money()) return noAccess();
+  const all = M.L('coupon').sort((a, b) => String(b.code).localeCompare(String(a.code))), t = today();
+  const state = c => c.active === 'No' ? ['c-grey', 'Off'] : okDate(c.expires) && c.expires < t ? ['c-grey', 'Expired'] : num(c.max) > 0 && num(c.uses) >= num(c.max) ? ['c-grey', 'Used up'] : ['c-green', 'Active'];
+  const used = M.L('booking').filter(b => b.coupon).length + M.L('order').filter(o => o.coupon).length;
+  return `<div class="ph"><div><h1>Coupons</h1><p class="sub">Discount codes clients can type when they book online or order prints</p></div>${can('coupon', true) ? `<button class="btn pri" data-new="coupon">${ic('plus')}New code</button>` : ''}</div>
+    <section class="card">${all.length ? `<div class="list">${all.map(c => { const [cl, st] = state(c); return `<button class="li" data-open="${c.id}"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(couponKey(c.ccode))} · ${c.type === 'amt' ? fmt(c.value) : num(c.value) + '%'} off</b><small>${esc([{ all: 'Bookings and prints', booking: 'Bookings', prints: 'Prints' }[c.where || 'all'], num(c.min) ? 'min ' + fmt(c.min) : '', c.expires ? 'until ' + dayLabel(c.expires) : '', `used ${num(c.uses)}${num(c.max) ? ' of ' + num(c.max) : ''}`].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(cl, st)}</div></button>`; }).join('')}</div>` : '<p class="empty">No codes yet. Make one, e.g. XMAS10 for 10% off.</p>'}</section>
+    <p class="hint">${used} booking${used === 1 ? '' : 's'} and order${used === 1 ? '' : 's'} have used a code. You can also type a code on a booking in the app.</p>`;
+}
+
 const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are for the admin and secretary.</p></div>`;
 
 function payFor(bookingId) {
@@ -873,7 +1050,7 @@ function orderSheet(id) {
     <p class="sub mb">${esc([o.gtitle, o.date && dayLabel(o.date, true), o.delivery, o.address].filter(Boolean).join(' · '))}</p>
     <div class="tabs mb" role="group" aria-label="Status">${ORDER_FLOW.map(s => `<button data-ost="${s}" aria-pressed="${o.status === s}">${s}</button>`).join('')}</div>
     <div class="olist">${(o.items || []).map(i => `<div><img loading="lazy" alt="" src="${thumb(i.id, 200)}"><span><b>${esc(i.qty)}× ${esc(i.product)}</b><small>${esc(i.n)}</small></span>${money() ? `<em>${fmt(num(i.price) * num(i.qty))}</em>` : ''}</div>`).join('')}</div>
-    ${money() ? `<p class="cgtot">Total <b>${fmt(o.total)}</b> · paid ${fmt(o.paid || 0)}</p>` : ''}${o.notes ? `<p class="note">${esc(o.notes)}</p>` : ''}
+    ${money() ? `<p class="cgtot">${num(o.discount) ? `Subtotal ${fmt(o.subtotal)} · code ${esc(o.coupon || '')} −${fmt(o.discount)} · ` : ''}Total <b>${fmt(o.total)}</b> · paid ${fmt(o.paid || 0)}</p>` : ''}${o.notes ? `<p class="note">${esc(o.notes)}</p>` : ''}
     <p>${esc(o.phone)}${o.email ? ' · ' + esc(o.email) : ''}</p>
     <div class="fa"><button class="btn l" id="ofn">Copy file names</button><a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>${can('order') ? `<button class="btn" id="oed">${ic('edit')}Edit</button>` : ''}<button class="btn pri" data-close>Done</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
@@ -1034,7 +1211,7 @@ function settings() {
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
     </div>
-    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints & frames prices</button>` : ''}${admin ? `<button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
+    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints & frames prices</button>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>` : ''}`;
@@ -1042,6 +1219,8 @@ function settings() {
 settings.after = () => {
   if ($('drv')) driveCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
+  const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
+  const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
   const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
@@ -1072,6 +1251,72 @@ settings.after = () => {
     });
   };
 };
+/* ---------- contract templates and questionnaire builder (Settings) ---------- */
+function contractTplSheet() {
+  const T = M.contractTemplates.map(t => ({ ...t }));
+  let cur = 0;
+  open(`<div class="sh"><h2>Contract templates</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">These fill in from the booking: {client} {business} {service} {package} {package_line} {date} {location} {code} {total} {deposit} {balance} {today}. Have a lawyer check your wording once.</p>
+    <div class="row mb"><select id="ctsel" style="width:auto"></select><button class="btn sm" id="ctnew">${ic('plus')}New template</button><button class="btn sm del" id="ctrm">Remove</button></div>
+    <form class="form" id="ctf"><label class="fld wide"><span>Template name</span><input name="name"></label><label class="fld wide"><span>Text</span><textarea name="body" rows="18"></textarea></label></form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ctsv">Save templates</button></div>`, sh => {
+    sh.closest('#sheet').classList.add('wide');
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    const f = $('ctf'), sel = $('ctsel');
+    const keep = () => { if (T[cur]) { T[cur].name = f.name.value.trim() || 'Contract'; T[cur].body = f.body.value.replace(/\r/g, ''); } };
+    const show = () => { sel.innerHTML = T.map((t, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join(''); f.name.value = T[cur] ? T[cur].name : ''; f.body.value = T[cur] ? T[cur].body : ''; };
+    sel.onchange = () => { keep(); cur = +sel.value; show(); };
+    $('ctnew').onclick = () => { keep(); T.push({ id: 'ct-' + Date.now().toString(36), name: 'New contract', body: 'This agreement is between {business} and {client} for {service} on {date}.\n\n' }); cur = T.length - 1; show(); };
+    $('ctrm').onclick = () => { if (T.length < 2) return toast('Keep at least one template.', 'error'); if (!confirm('Remove this template? Contracts already made keep their text.')) return; T.splice(cur, 1); cur = 0; show(); };
+    $('ctsv').onclick = async () => { keep(); try { await store.saveSettings({ ...store.settings, contracts: T }); close(); toast('Contract templates saved', 'ok'); } catch (e) { toast(e.message, 'error'); } };
+    show();
+    return () => sh.closest('#sheet').classList.remove('wide');
+  });
+}
+const QTYPES = [['text', 'Short answer'], ['long', 'Paragraph'], ['date', 'Date'], ['choice', 'Pick one'], ['multi', 'Tick any'], ['yesno', 'Yes / No'], ['phone', 'Phone'], ['email', 'Email']];
+function questTplSheet(start) {
+  const Q = M.questionnaires.map(q => ({ ...q, fields: q.fields.map(f => ({ ...f })) }));
+  let cur = Math.min(start || 0, Q.length - 1);
+  open(`<div class="sh"><h2>Questionnaires</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">Build the forms you send clients before a shoot. Send one from a job; the answers come back to that job.</p>
+    <div class="row mb"><select id="qsel" style="width:auto"></select><button class="btn sm" id="qnew">${ic('plus')}New questionnaire</button><button class="btn sm del" id="qrm">Remove</button></div>
+    <form class="form" id="qtf"><label class="fld wide"><span>Name</span><input name="name"></label><label class="fld wide"><span>Short introduction for the client</span><textarea name="intro" rows="2"></textarea></label></form>
+    <div id="qfl"></div><button class="btn sm" id="qadd" style="margin-top:8px">${ic('plus')}Add a question</button>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="qsv">Save questionnaires</button></div>`, sh => {
+    sh.closest('#sheet').classList.add('wide');
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    const f = $('qtf'), sel = $('qsel');
+    const keep = () => {
+      const q = Q[cur]; if (!q) return;
+      q.name = f.name.value.trim() || 'Questionnaire'; q.intro = f.intro.value.trim();
+      sh.querySelectorAll('[data-qi]').forEach(row => { const x = q.fields[+row.dataset.qi]; x.q = row.querySelector('[name=q]').value.trim(); x.type = row.querySelector('[name=t]').value; x.opts = row.querySelector('[name=o]').value.trim(); x.req = row.querySelector('[name=r]').checked; });
+    };
+    const drawQ = () => {
+      const q = Q[cur];
+      $('qfl').innerHTML = q.fields.map((x, i) => `<div class="card" data-qi="${i}" style="padding:10px;margin-top:8px"><div class="form"><label class="fld wide"><span>Question ${i + 1}</span><input name="q" value="${esc(x.q)}"></label>
+        <label class="fld"><span>Answer type</span><select name="t">${QTYPES.map(([v, l]) => `<option value="${v}"${(x.type || 'text') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="fld"><span>Choices (comma separated)</span><input name="o" value="${esc(x.opts || '')}" placeholder="Only for Pick one / Tick any"></label>
+        <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="r" style="width:auto"${x.req ? ' checked' : ''}> Must be answered</label>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn sm" data-mv="${i}|-1" aria-label="Move up">↑</button><button type="button" class="btn sm" data-mv="${i}|1" aria-label="Move down">↓</button><button type="button" class="btn sm del" data-del="${i}">Remove</button></div></div></div>`).join('') || '<p class="empty">No questions yet.</p>';
+      sh.querySelectorAll('[data-mv]').forEach(x => x.onclick = () => { keep(); const [i, d] = x.dataset.mv.split('|').map(Number), j = i + d; if (j < 0 || j >= q.fields.length) return; [q.fields[i], q.fields[j]] = [q.fields[j], q.fields[i]]; drawQ(); });
+      sh.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { keep(); q.fields.splice(+x.dataset.del, 1); drawQ(); });
+    };
+    const show = () => { sel.innerHTML = Q.map((q, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(q.name)}</option>`).join(''); f.name.value = Q[cur].name; f.intro.value = Q[cur].intro || ''; drawQ(); };
+    sel.onchange = () => { keep(); cur = +sel.value; show(); };
+    $('qnew').onclick = () => { keep(); Q.push({ id: 'qn-' + Date.now().toString(36), name: 'New questionnaire', intro: '', fields: [{ q: 'Your full name', type: 'text', req: true }] }); cur = Q.length - 1; show(); };
+    $('qrm').onclick = () => { if (Q.length < 2) return toast('Keep at least one questionnaire.', 'error'); if (!confirm('Remove this questionnaire? Ones already sent keep working.')) return; Q.splice(cur, 1); cur = 0; show(); };
+    $('qadd').onclick = () => { keep(); Q[cur].fields.push({ q: '', type: 'text', req: false }); drawQ(); };
+    $('qsv').onclick = async () => {
+      keep();
+      Q.forEach(q => { q.fields = q.fields.filter(x => x.q); });
+      if (Q.some(q => !q.fields.length)) return toast('Each questionnaire needs at least one question.', 'error');
+      try { await store.saveSettings({ ...store.settings, forms: Q }); close(); toast('Questionnaires saved', 'ok'); } catch (e) { toast(e.message, 'error'); }
+    };
+    show();
+    return () => sh.closest('#sheet').classList.remove('wide');
+  });
+}
+
 async function driveCard() {
   const el = $('drvb'); if (!el) return;
   let st;
@@ -1161,7 +1406,8 @@ function edit(kind, id, preset = {}, after) {
     const calc = () => {
       const el = $('calc'); if (!el) return;
       const d = readForm(form, FORMS.booking), m = bookingMoney(d, { rates: M.L('rate'), payments: [], S: M.S });
-      el.innerHTML = `Total <b>${fmt(m.total)}</b> · deposit ${Math.round(m.depp * 100)}% = <b>${fmt(m.depReq)}</b>${m.pprice && !String(d.pprice) ? ` · package ${fmt(m.pprice)} from the rate list` : ''}`;
+      const cpx = bookingCoupon(d);
+      el.innerHTML = `Total <b>${fmt(cpx && cpx.ok && !num(d.discount) ? m.total - cpx.off : m.total)}</b> · deposit ${Math.round(m.depp * 100)}% = <b>${fmt(cpx && cpx.ok && !num(d.discount) ? (m.total - cpx.off) * m.depp : m.depReq)}</b>${m.pprice && !String(d.pprice) ? ` · package ${fmt(m.pprice)} from the rate list` : ''}${cpx ? ` · code: <b>${esc(cpx.ok ? cpx.msg + ' (−' + fmt(cpx.off) + ')' : cpx.msg)}</b>` : ''}`;
     };
     wirePicks(sh, k => (fields.find(f => f[0] === k) || [])[3].items, (k, x) => {
       if (kind === 'booking' && k === 'package') { const r = M.L('rate').find(r2 => r2.name === x.id); if (r && !form.service.value) { const s = M.lists.Services.find(s2 => r.cat.toLowerCase().includes(s2.toLowerCase().split(' ')[0])); if (s) form.service.value = s; } }
@@ -1194,6 +1440,15 @@ function edit(kind, id, preset = {}, after) {
       }
       const miss = FORMS[kind].filter(f => f[3] && f[3].req && (d[f[0]] === '' || d[f[0]] === undefined)).map(f => f[1]);
       if (miss.length) return toast('Please fill in: ' + miss.join(', '), 'error');
+      if (kind === 'booking' && money()) {
+        d.coupon = couponKey(d.coupon);
+        if (d.coupon && d.coupon !== (rec && rec.coupon)) {
+          const r = bookingCoupon(d);
+          if (!r.ok) return toast(r.msg, 'error');
+          if (!num(d.discount)) d.discount = r.off;
+          const cp = findCoupon(M.L('coupon'), d.coupon); M.save('coupon', cp.id, { uses: num(cp.uses) + 1 });
+        }
+      }
       if (kind === 'client' && isNew) { const hit = findByPhone(M.L('client'), d.phone); if (hit && !confirm(`${hit.name} (${hit.code}) already has this number. Add another client anyway?`)) return; }
       let newId;
       if (isNew) newId = M.add(kind, d); else M.save(kind, id, d);
@@ -1208,8 +1463,15 @@ function edit(kind, id, preset = {}, after) {
   });
 }
 
+/** Check the code typed on a booking against its total before any discount. */
+function bookingCoupon(d) {
+  if (!couponKey(d.coupon)) return null;
+  const before = bookingMoney({ ...d, discount: 0 }, { rates: M.L('rate'), payments: [], S: M.S }).total;
+  return couponCheck(findCoupon(M.L('coupon'), d.coupon), { amount: before, where: 'booking', today: today() });
+}
+
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|g)\b/.test(location.hash)) publicPage($('app'));
+if (/^#(book|review|portfolio|g|sign|q)\b/.test(location.hash)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

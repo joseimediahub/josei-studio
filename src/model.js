@@ -1,8 +1,8 @@
 // What each record looks like, who may change it, and the studio's automatic rules
 // (the same ones the Apps Script ran: job created on Confirmed, quote follow-up after 3 days,
 // feedback and balance follow-ups on delivery, done dates filled in, and so on).
-import { LISTS, MESSAGES, SYSTEM } from './defaults.js';
-import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate } from './logic.js';
+import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './defaults.js';
+import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
 
 export const KINDS = {
   client: ['CL-', 4, 'Client'], booking: ['BK-', 4, 'Booking'], job: ['JB-', 4, 'Job'], payment: ['RC-', 4, 'Payment'],
@@ -10,6 +10,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -35,6 +36,8 @@ export class Model {
   get lists() { return { ...LISTS, ...(this.s.settings.lists || {}) }; }
   get messages() { return { ...MESSAGES, ...(this.s.settings.messages || {}) }; }
   get biz() { return this.s.settings.business || {}; }
+  get contractTemplates() { const t = this.s.settings.contracts; return Array.isArray(t) && t.length ? t : CONTRACT_TEMPLATES; }
+  get questionnaires() { const t = this.s.settings.forms; return Array.isArray(t) && t.length ? t : QUESTIONNAIRES; }
   get access() { return this.s.access; }
   L(kind) { return this.s.list(kind); }
   get(id) { return this.s.get(id); }
@@ -151,6 +154,45 @@ export class Model {
   }
 }
 
+/* ---------- payment schedules ---------- */
+Model.prototype.schedule = function (b, today = todayISO()) { return scheduleState(b.sched, this.money(b).paid, today, this.S.dueSoon); };
+/** Instalments that are overdue or due soon, across every live booking. */
+Model.prototype.dueInstalments = function (today = todayISO()) {
+  const out = [];
+  for (const b of this.L('booking')) {
+    if (['Cancelled', 'Lost'].includes(b.status) || !Array.isArray(b.sched) || !b.sched.length) continue;
+    for (const r of this.schedule(b, today)) if (['overdue', 'today', 'soon'].includes(r.state)) out.push({ b, r });
+  }
+  return out.sort((x, y) => String(x.r.due).localeCompare(String(y.r.due)));
+};
+const longDay = s => (okDate(s) ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const ced = n => 'GH₵ ' + num(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+Model.prototype.instalmentText = function (b, r) {
+  const c = this.clientOf(b), m = this.money(b), biz = this.biz;
+  const when = r.state === 'overdue' ? `was due on ${longDay(r.due)}` : r.state === 'today' ? 'is due today' : `is due on ${longDay(r.due)}`;
+  return this.sign(`Hello ${firstName(c)}, this is a friendly reminder from ${biz.name || 'jOsei Media Hub'}: the ${String(r.label).toLowerCase()} of ${ced(r.owe)} for your ${b.service || 'booking'} (${b.code}) ${when}.
+
+Total ${ced(m.total)} · paid ${ced(m.paid)} · balance ${ced(m.balance)}.${biz.momo ? `
+MoMo: ${biz.momo}${biz.momoName ? ' (' + biz.momoName + ')' : ''}, reference ${b.code}.` : ''}
+
+Thank you!`);
+};
+
+/* ---------- contracts ---------- */
+/** Fill {placeholders}; unknown ones are left as they are so they are easy to spot. Line breaks are kept. */
+export const fillContract = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
+Model.prototype.contractVars = function (j) {
+  const b = j ? this.booking(j.booking) : null, c = this.clientOf(b), m = b ? this.money(b) : null, biz = this.biz;
+  return {
+    business: biz.name || 'jOsei Media Hub', client: c ? (c.org && c.ctype && c.ctype !== 'Individual' ? `${c.org} (attn. ${c.name})` : c.name) : '', name: firstName(c),
+    service: (b && b.service) || 'photography services', package: (b && b.package) || '', package_line: b && b.package ? ` (${b.package})` : '',
+    date: b ? longDay(b.sdate) || 'to be agreed' : '', location: (b && b.loc) || 'to be agreed', code: (b && b.code) || '',
+    total: m ? ced(m.total) : '', deposit: m ? ced(m.depReq) : '', balance: m ? ced(Math.max(0, m.total - m.depReq)) : '', today: longDay(todayISO()),
+  };
+};
+Model.prototype.contractsFor = function (jobId) { return this.L('contract').filter(x => x.job === jobId).sort((a, b) => String(b.code).localeCompare(String(a.code))); };
+Model.prototype.questsFor = function (jobId) { return this.L('quest').filter(x => x.job === jobId).sort((a, b) => String(b.code).localeCompare(String(a.code))); };
+
 /** A short, hard-to-guess code for a client gallery link. */
 export const newSlug = () => { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(8)); return [...r].map(x => a[x % a.length]).join(''); };
 export const galleryFiles = g => (g.sets || []).flatMap(s => s.files || []);
@@ -177,7 +219,7 @@ export const FORMS = {
     ['package', 'Package', 'pick', { items: 'rate', wide: 1, ph: 'Search packages…' }], ['qty', 'Qty / hours / days', 'num', { def: 1 }],
     ['sdate', 'Shoot / event date', 'date'], ['stime', 'Start time', 'time'], ['etime', 'End time', 'time'], ['loc', 'Location'],
     ['ddate', 'Client needs it by (optional)', 'date'], ['express', 'Express editing', 'select', { options: [['', 'Standard'], ['48h', 'Within 48 hours'], ['24h', 'Within 24 hours']] }],
-    ['extras', 'Extras / custom (GH₵)', 'money'], ['transport', 'Transport (GH₵)', 'money'], ['discount', 'Discount (GH₵)', 'money'],
+    ['extras', 'Extras / custom (GH₵)', 'money'], ['transport', 'Transport (GH₵)', 'money'], ['discount', 'Discount (GH₵)', 'money'], ['coupon', 'Coupon code (optional)', 'text', { hint: 'Fills in the discount when it is empty' }],
     ['pprice', 'Package price (leave empty to use the rate)', 'money'], ['depp', 'Deposit %', 'pct', { hint: 'Empty = the usual deposit' }],
     ['status', 'Booking status', 'list:Booking Status', { def: 'New Enquiry' }], ['staff', 'Assigned staff', 'staff'], ['source', 'Enquiry source', 'list:Lead Sources'],
     ['notes', 'Notes', 'area', { wide: 1 }],
@@ -266,6 +308,12 @@ export const FORMS = {
   appt: [
     ['date', 'Date', 'date', { req: 1 }], ['time', 'Time', 'time'], ['type', 'Type', 'list:Appointment Types', { def: 'Client Meeting' }], ['title', 'Title / purpose', 'text', { req: 1 }],
     ['client', 'Client (optional)', 'pick', { items: 'client', wide: 1 }], ['staff', 'Staff', 'staff'], ['loc', 'Location'], ['status', 'Status', 'list:Appointment Status', { def: 'Scheduled' }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  coupon: [
+    ['ccode', 'Code clients type', 'text', { req: 1, hint: 'e.g. XMAS10. Not case sensitive' }], ['type', 'Discount', 'select', { options: [['pct', 'Percentage (%)'], ['amt', 'Fixed amount (GH₵)']], def: 'pct', req: 1 }],
+    ['value', 'How much (% or GH₵)', 'num', { req: 1 }], ['where', 'Can be used on', 'select', { options: [['all', 'Bookings and prints'], ['booking', 'Bookings only'], ['prints', 'Print orders only']], def: 'all' }],
+    ['min', 'Minimum total (GH₵, optional)', 'money'], ['expires', 'Last day it works (optional)', 'date'], ['max', 'How many times it can be used (optional)', 'num'], ['uses', 'Used so far', 'num', { def: 0 }],
+    ['active', 'Active?', 'yesno', { def: 'Yes' }], ['notes', 'Notes (only the team sees)', 'area', { wide: 1 }],
   ],
   rate: [
     ['cat', 'Category', 'text', { req: 1 }], ['name', 'Package name (shown in the list)', 'text', { req: 1 }], ['price', 'Price (GH₵)', 'money', { req: 1 }], ['unit', 'Unit', 'text', { def: 'per session' }],

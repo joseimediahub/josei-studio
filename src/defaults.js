@@ -345,3 +345,49 @@ export const SYSTEM = {
   express24: 200,
   signOff: 'From the jOsei Media Team',
 };
+
+/* ---------- contract and questionnaire starters (George edits these under Settings) ---------- */
+// Placeholders in {braces} are filled from the booking when a contract is made for a job.
+export const CONTRACT_TEMPLATES = [
+  {
+    id: 'ct-standard', name: 'Photography & video agreement',
+    body: `This agreement is between {business} ("the Studio") and {client} ("the Client") for {service}{package_line}.
+
+Date of the event / shoot: {date}
+Location: {location}
+Booking reference: {code}
+
+1. Fee and payment
+The total fee is {total}. A deposit of {deposit} confirms the date; the date is not held until the deposit is received. The balance of {balance} is due as set out on the invoice and before the final photos and videos are delivered. Payments may be made by Mobile Money or bank transfer, quoting the booking reference.
+
+2. Cancellation and changes
+The deposit is not refundable if the Client cancels. If the date moves, the Studio will try to cover the new date; the deposit is carried over once. If the Studio cannot attend because of illness or an emergency, it will send another qualified photographer or refund all money paid.
+
+3. Coverage and delivery
+The Studio will cover the agreed hours and deliver edited photos and videos within the turnaround on the booking. Raw (unedited) files are not part of the package. Photos are delivered in an online gallery; the Client should download and keep their own copies.
+
+4. Use of photos
+The Client may print and share the photos for personal use. The Studio keeps the copyright and may use a selection on its portfolio and social media unless the Client says otherwise in writing.
+
+5. Responsibilities
+The Client will tell the Studio of any venue rules and make sure the team can work and eat during long events. The Studio is not responsible for shots missed because of venue rules, late starts or guests blocking the view.
+
+By signing below, both sides agree to these terms.`,
+  },
+];
+// Question types: text, long, date, choice (pick one), multi (pick any), yesno, phone, email
+export const QUESTIONNAIRES = [
+  {
+    id: 'qn-event', name: 'Event details', intro: 'A few details so we can plan your day well. It takes about 3 minutes.',
+    fields: [
+      { q: 'Names of the couple / celebrant(s)', type: 'text', req: true },
+      { q: 'Main contact on the day (name and phone)', type: 'text', req: true },
+      { q: 'Programme start time and venue(s)', type: 'long', req: true },
+      { q: 'Dress code / colours of the day', type: 'text' },
+      { q: 'Which moments matter most to you?', type: 'multi', opts: 'Getting ready, Church / ceremony, Family photos, Couple shoot, Reception, Dancing, Speeches' },
+      { q: 'Family photo list (who must be in the group photos)', type: 'long' },
+      { q: 'Anything we should avoid or be careful about?', type: 'long' },
+      { q: 'May we post some of your photos online?', type: 'yesno' },
+    ],
+  },
+];

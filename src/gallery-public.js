@@ -300,6 +300,8 @@ export async function galleryPage(el, slug) {
     if (!cart.length) return toast('Your basket is empty. Tap the 🛒 on a photo to order a print or frame.');
     const total = () => cart.reduce((t, c) => t + pprice(c.p) * c.qty, 0);
     const me = d.me || {};
+    let cp = null; // { code, off, msg, base }
+    const off = () => (cp && cp.base === total() ? cp.off : 0);
     modal(`<h2>Your prints and frames</h2><div id="bl"></div>
       <form id="ckf" class="cgck"><h3>Your details</h3><p class="cgnote">So we can confirm your order, price and delivery with you.</p>
         <input name="name" placeholder="Full name" autocomplete="name" required value="${esc(me.name || st.name || '')}">
@@ -308,19 +310,29 @@ export async function galleryPage(el, slug) {
         <div class="cgseg"><label><input type="radio" name="del" value="pickup" checked> Pick up at the studio</label><label><input type="radio" name="del" value="delivery"> Deliver to me</label></div>
         <textarea name="address" rows="2" placeholder="Delivery address / landmark" hidden></textarea>
         <textarea name="notes" rows="2" placeholder="Anything else (frame colour, deadline…)"></textarea>
+        <div class="cgseg" style="flex-wrap:nowrap"><input name="coupon" placeholder="Discount code (optional)" autocomplete="off" autocapitalize="characters" style="flex:1"><button type="button" class="cgskip" id="cpb">Apply</button></div><p class="cgnote" id="cpm"></p>
         <button class="cgb" id="ckb">Send order</button><p class="cgerr" id="cke"></p></form>`, (m, done) => {
       const draw = () => {
-        m.querySelector('#bl').innerHTML = cart.length ? `<div class="cgcart">${cart.map((c, i) => `<div>${img(c.id, 200)}<span><b>${esc(pname(c.p))}</b><small>${esc((byId.get(c.id) || {}).n || '')}</small></span><input type="number" min="1" max="100" value="${c.qty}" data-q="${i}" aria-label="Quantity"><em>${fmt(pprice(c.p) * c.qty)}</em><button data-x="${i}" aria-label="Remove">${svg('x')}</button></div>`).join('')}</div><p class="cgtot">Total <b>${fmt(total())}</b></p>` : '<p>Your basket is empty.</p>';
+        m.querySelector('#bl').innerHTML = cart.length ? `<div class="cgcart">${cart.map((c, i) => `<div>${img(c.id, 200)}<span><b>${esc(pname(c.p))}</b><small>${esc((byId.get(c.id) || {}).n || '')}</small></span><input type="number" min="1" max="100" value="${c.qty}" data-q="${i}" aria-label="Quantity"><em>${fmt(pprice(c.p) * c.qty)}</em><button data-x="${i}" aria-label="Remove">${svg('x')}</button></div>`).join('')}</div><p class="cgtot">${off() ? `Subtotal ${fmt(total())} · ${esc(cp.code)} −${fmt(off())} · ` : ''}Total <b>${fmt(total() - off())}</b></p>` : '<p>Your basket is empty.</p>';
+        if (cp && cp.base !== total()) { cp = null; const mm = m.querySelector('#cpm'); if (mm) mm.textContent = 'Your basket changed. Apply the code again.'; }
         m.querySelectorAll('[data-q]').forEach(i => i.onchange = () => { cart[+i.dataset.q].qty = Math.max(1, Math.min(100, +i.value || 1)); saveCart(); draw(); });
         m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { cart.splice(+b.dataset.x, 1); saveCart(); if (!cart.length) done(); else draw(); });
       };
       draw();
       const f = m.querySelector('#ckf');
+      m.querySelector('#cpb').onclick = async () => {
+        const code = f.coupon.value.trim(), msg = m.querySelector('#cpm'); if (!code) return;
+        try {
+          const r = await api({ a: 'coupon', code, where: 'prints', amount: total() });
+          if (!r.ok) { cp = null; msg.textContent = r.msg; draw(); return; }
+          cp = { code: code.toUpperCase(), off: r.off, msg: r.msg, base: total() }; msg.textContent = `${r.msg} applied.`; draw();
+        } catch (er) { msg.textContent = er.message; }
+      };
       f.querySelectorAll('[name=del]').forEach(r => r.onchange = () => { f.address.hidden = f.del.value !== 'delivery'; });
       f.onsubmit = async e => {
         e.preventDefault(); const b = m.querySelector('#ckb'); b.disabled = true;
         try {
-          const r = await api({ a: 'gorder', s: slug, v, pin, items: cart, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), delivery: f.del.value, address: f.address.value.trim(), notes: f.notes.value.trim() });
+          const r = await api({ a: 'gorder', s: slug, v, pin, items: cart, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), delivery: f.del.value, address: f.address.value.trim(), notes: f.notes.value.trim(), coupon: cp ? cp.code : '' });
           cart.length = 0; saveCart();
           m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 🎉</h2><p>Your order <b>${esc(r.code)}</b> is in. Total <b>${fmt(r.total)}</b>. We will WhatsApp you to confirm the price and when it will be ready.</p>
             ${r.momo ? `<p class="cgnote">To pay now: MoMo <b>${esc(r.momo)}</b>${r.momoName ? ` (${esc(r.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
