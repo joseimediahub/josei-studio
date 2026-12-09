@@ -61,3 +61,19 @@ describe('contracts', () => {
     expect(fillContract('A {client}\n\nB', { client: 'X' })).toBe('A X\n\nB');
   });
 });
+
+import { parseBooks, booksText, bookPrice } from '../src/logic.js';
+describe('photobooks', () => {
+  const books = parseBooks('Classic 8x8 | 600 | 30 | 15 | Hard cover\nMini 6x6 | 250 | 20\nbad line | x\n');
+  it('reads the price list, skipping lines without a price', () => {
+    expect(books.map(b => [b.name, b.price, b.inc, b.extra, b.desc])).toEqual([['Classic 8x8', 600, 30, 15, 'Hard cover'], ['Mini 6x6', 250, 20, 0, '']]);
+    expect(parseBooks(booksText(books))).toEqual(books);
+  });
+  it('charges extra photos over the included number, or refuses them when there is no extra price', () => {
+    expect(bookPrice(books[0], 25)).toMatchObject({ ok: true, total: 600, over: 0 });
+    expect(bookPrice(books[0], 34)).toMatchObject({ ok: true, total: 660, over: 4 });
+    expect(bookPrice(books[1], 21)).toMatchObject({ ok: false, over: 1 });
+    expect(bookPrice(books[1], 0).ok).toBe(false);
+    expect(bookPrice(null, 3).ok).toBe(false);
+  });
+});

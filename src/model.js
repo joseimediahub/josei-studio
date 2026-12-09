@@ -218,6 +218,8 @@ Model.prototype.questsFor = function (jobId) { return this.L('quest').filter(x =
 /** A short, hard-to-guess code for a client gallery link. */
 export const newSlug = () => { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(8)); return [...r].map(x => a[x % a.length]).join(''); };
 export const galleryFiles = g => (g.sets || []).flatMap(s => s.files || []);
+/** Only the photos (videos are marked v: 1). */
+export const photoFiles = g => galleryFiles(g).filter(f => !f.v);
 export const publicLink = (page, id) => location.origin + location.pathname + '#' + page + (id ? '/' + id : '');
 Model.prototype.reviewAsk = function (j) {
   const b = this.booking(j.booking), c = this.clientOf(b);
@@ -289,7 +291,8 @@ export const FORMS = {
     ['s4', 'Favourites, reviews and prints', 'sect'],
     ['favs', 'Let visitors heart favourites?', 'yesno', { def: 'Yes' }], ['fnotes', 'Let them add notes to favourites?', 'yesno', { def: 'Yes' }],
     ['flimit', 'Favourites limit (optional)', 'num', { hint: 'e.g. 40 photos for the album. Empty = no limit' }],
-    ['ask', 'Ask everyone for a rating?', 'yesno', { def: 'Yes' }], ['shop', 'Sell prints and frames here?', 'yesno', { def: 'No', hint: 'Uses your price list in Settings → Prints & frames' }],
+    ['ask', 'Ask everyone for a rating?', 'yesno', { def: 'Yes' }], ['shop', 'Sell prints and frames here?', 'yesno', { def: 'No', hint: 'Uses your price list in Settings → Prints, frames & photobooks' }],
+    ['book', 'Offer photobooks here?', 'yesno', { def: 'No', hint: 'Clients pick a book from your list in Settings and send their favourites as a photobook request (under Print orders)' }],
     ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }],
     ['s5', 'Photo selection (client chooses photos)', 'sect'],
     ['sel', 'Ask the client to choose photos?', 'yesno', { def: 'No', hint: 'For albums, prints or editing. The client ticks photos, then taps “Send my selection”. The list locks until you reopen it.' }],

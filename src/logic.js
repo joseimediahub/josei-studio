@@ -248,3 +248,22 @@ export function couponCheck(cp, { amount, where, today = todayISO() }) {
   if (!(off > 0)) return { ok: false, off: 0, msg: 'That code does not take anything off this total.' };
   return { ok: true, off, msg: cp.type === 'amt' ? `GH₵ ${v} off` : `${v}% off` };
 }
+
+/* ---------- photobooks (clients request them from the gallery) ---------- */
+/** Settings text, one book per line: name | price | photos included | price per extra photo | description. */
+export function parseBooks(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && num(x[1]) > 0).map(([name, price, inc, extra, desc], i) => ({
+    id: 'b' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name, price: money(price), inc: Math.max(0, Math.round(num(inc))), extra: money(extra), desc: desc || '',
+  }));
+}
+export const booksText = list => (list || []).map(b => [b.name, b.price, b.inc || '', b.extra || '', b.desc].join(' | ').replace(/( \| )+$/, '')).join('\n');
+/** Price of a photobook with n photos: the book's price, plus each photo over the included number (if extras are allowed). */
+export function bookPrice(book, n) {
+  if (!book) return { ok: false, total: 0, over: 0, msg: 'Please choose a book.' };
+  n = Math.round(num(n));
+  if (n < 1) return { ok: false, total: 0, over: 0, msg: 'Please choose the photos for your book.' };
+  if (n > 500) return { ok: false, total: 0, over: 0, msg: 'A book can hold up to 500 photos.' };
+  const inc = Math.round(num(book.inc)), over = inc ? Math.max(0, n - inc) : 0;
+  if (over && !(num(book.extra) > 0)) return { ok: false, total: 0, over, msg: `The ${book.name} holds up to ${inc} photos. Please remove ${over}.` };
+  return { ok: true, over, total: money(num(book.price) + over * num(book.extra)), msg: '' };
+}

@@ -8,6 +8,10 @@ const UP = 'https://www.googleapis.com/upload/drive/v3';
 export const thumb = (id, w = 800) => `https://lh3.googleusercontent.com/d/${id}=w${w}`;
 export const full = id => `https://lh3.googleusercontent.com/d/${id}=w2400`;
 export const download = id => `https://drive.google.com/uc?export=download&id=${id}`;
+/** Drive's own player (streams any size, adapts to the connection). Works for files shared "anyone with the link". */
+export const videoPlayer = id => `https://drive.google.com/file/d/${id}/preview`;
+/** Download a big video without Drive's "can't scan for viruses" stop page. */
+export const videoDownload = id => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
 export const folderUrl = id => `https://drive.google.com/drive/folders/${id}`;
 
 let gis = null;
@@ -93,8 +97,8 @@ export async function trashFile(store, id) {
 
 /** Upload one file (resumable, so big photos work). onProgress(0..1). Returns {id, n, w, h}. */
 export async function uploadFile(store, folderId, file, onProgress) {
-  const start = await call(store, `${UP}/files?uploadType=resumable&fields=id,name,imageMediaMetadata(width,height)`, {
-    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': file.type || 'image/jpeg', 'x-upload-content-length': String(file.size) },
+  const start = await call(store, `${UP}/files?uploadType=resumable&fields=id,name,imageMediaMetadata(width,height),videoMediaMetadata(width,height)`, {
+    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': file.type || ({ mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' })[(file.name.split('.').pop() || '').toLowerCase()] || 'image/jpeg', 'x-upload-content-length': String(file.size) },
     body: JSON.stringify({ name: file.name, parents: [folderId] }),
   });
   const loc = start.headers.get('location');
@@ -128,13 +132,31 @@ export async function uploadFile(store, folderId, file, onProgress) {
       try { const q = await put(0, 0); if (q.status >= 200 && q.status < 300) { meta = JSON.parse(q.responseText); break; } if (q.status === 308) at = sent(q); } catch { /* still offline: try again */ }
     }
   }
-  const im = meta.imageMediaMetadata || {};
+  const im = meta.imageMediaMetadata || meta.videoMediaMetadata || {};
   return { id: meta.id, n: meta.name || file.name, w: im.width || 0, h: im.height || 0 };
 }
 
-/** Upload many files, 3 at a time. onEach(done, total, result|error, file). Returns results in name order. */
-export async function uploadMany(store, folderId, files, onEach, onBytes) {
-  const list = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name));
+/**
+ * Upload a video: first a poster still and a 30-second watermarked preview are made on this device,
+ * then the video and both extras go to Drive. Returns {id, n, w, h, v: 1, dur, po, pv}.
+ * If this device cannot read the video (e.g. some iPhone .mov files on Windows), it still uploads, without a preview.
+ */
+export async function uploadVideo(store, folderId, file, onProgress, opts = {}) {
+  const base = file.name.replace(/\.[^.]+$/, '');
+  let made = null;
+  try { const { videoPreview } = await import('./vidprev.js'); made = await videoPreview(file, { wm: opts.wm || 'Preview', onProgress: p => onProgress && onProgress(p * 0.25) }); } catch (e) { console.warn('No preview for', file.name, e); }
+  const res = await uploadFile(store, folderId, file, p => onProgress && onProgress(0.25 + p * 0.7));
+  const out = { ...res, v: 1, w: res.w || (made && made.w) || 0, h: res.h || (made && made.h) || 0, dur: made ? made.dur : 0, po: '', pv: '' };
+  if (made && made.poster) try { out.po = (await uploadFile(store, folderId, new File([made.poster], base + ' (poster).jpg', { type: 'image/jpeg' }))).id; } catch { /* poster is optional */ }
+  if (made && made.preview) try { out.pv = (await uploadFile(store, folderId, new File([made.preview], base + ' (preview).' + (/mp4/.test(made.preview.type) ? 'mp4' : 'webm'), { type: made.preview.type }))).id; } catch { /* preview is optional */ }
+  onProgress && onProgress(1);
+  return out;
+}
+const isVid = f => /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm)$/i.test(f.name);
+
+/** Upload many files (photos and videos), 3 at a time. onEach(done, total, result|error, file). Returns results in name order. */
+export async function uploadMany(store, folderId, files, onEach, onBytes, opts = {}) {
+  const list = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name) || isVid(f));
   const out = [], prog = new Map();
   let i = 0, done = 0;
   const total = list.length, bytes = list.reduce((s, f) => s + f.size, 0) || 1;
@@ -144,7 +166,7 @@ export async function uploadMany(store, folderId, files, onEach, onBytes) {
       const f = list[i++];
       let res = null, err = null;
       for (let attempt = 0; attempt < 3 && !res; attempt++) {
-        try { res = await uploadFile(store, folderId, f, p => { prog.set(f, p); report(); }); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
+        try { const on = p => { prog.set(f, p); report(); }; res = isVid(f) ? await uploadVideo(store, folderId, f, on, opts) : await uploadFile(store, folderId, f, on); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
       }
       prog.set(f, 1); report(); done++;
       if (res) out.push(res);

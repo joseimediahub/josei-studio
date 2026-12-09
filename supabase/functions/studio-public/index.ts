@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { bookingMoney, couponCheck, findCoupon, scheduleState } from './logic.js';
+import { bookingMoney, bookPrice, couponCheck, findCoupon, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -115,13 +115,13 @@ async function payable(b: Record<string, any>) {
     if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
     const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
     if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
-    return { amount, label: `Print order ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
+    return { amount, label: `${o.data.book ? "Photobook" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
   }
   if (what === 'photos') {
     const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', clean(b.s, 24)).limit(1).maybeSingle();
     const price = +(gr?.data?.dprice || 0), vid = clean(b.v, 40);
     if (!gr || !(price > 0) || !/^[a-z0-9-]{8,40}$/i.test(vid)) throw new Error('These photos are not for sale.');
-    const have = new Set((gr.data.sets || []).flatMap((x: any) => (x.files || []).map((f: any) => f.id)));
+    const have = new Set((gr.data.sets || []).flatMap((x: any) => (x.files || []).filter((f: any) => !f.v).map((f: any) => f.id)));
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => have.has(x)))].slice(0, 500);
     if (!ids.length) throw new Error('Please choose the photos first.');
     const all = +(gr.data.dall || 0), amount = all > 0 && ids.length * price >= all ? all : ids.length * price;
@@ -463,7 +463,7 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gview', 'gotp', 'gface'].includes(b.a)) {
+    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface'].includes(b.a)) {
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
@@ -491,7 +491,9 @@ Deno.serve(async req => {
           if (m.balance > 0) dlDue = { balance: m.balance, payid: (await psKey()) ? bk.id : '' };
         }
       }
-      const files = (g.sets || []).flatMap((x: any) => x.files || []);
+      // Photos and videos share the sets; videos (v: 1) are listed on their own and never count as photos.
+      const files = (g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => !f.v);
+      const vids = (g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => f.v);
       const byId = new Map(files.map((f: any) => [f.id, f]));
       const stId = 'gs-' + gr.id;
       const { data: sr } = await db.from('studio_rows').select('data').eq('id', stId).maybeSingle();
@@ -516,6 +518,7 @@ Deno.serve(async req => {
       };
       const products = (s.store?.products || []).filter((p: any) => p && p.name && +p.price > 0).map((p: any) => ({ id: clean(p.id, 20), name: clean(p.name, 80), price: +p.price, desc: clean(p.desc, 160) }));
       const shop = g.shop === 'Yes' && products.length > 0;
+      const books = g.book === 'Yes' ? (s.store?.books || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 20), name: clean(x.name, 80), price: +x.price, inc: Math.max(0, Math.round(+x.inc || 0)), extra: Math.max(0, +x.extra || 0), desc: clean(x.desc, 160) })) : [];
 
       const otpOn = !!reg && g.otp === 'Yes';
       if (b.a === 'gotp') {
@@ -583,7 +586,10 @@ Deno.serve(async req => {
         const selMax = Math.max(0, +g.selMax || 0), selExtra = Math.max(0, +g.selExtra || 0);
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
-          sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
+          sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).filter((f: any) => !f.v).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
+          // While the balance is unpaid only the short watermarked preview is handed out, never the full video.
+          videos: vids.map((f: any) => ({ id: dlDue ? '' : clean(f.id, 80), pv: clean(f.pv, 80), po: clean(f.po, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0, dur: Math.max(0, Math.round(+f.dur || 0)) })),
+          books,
           dlDue, faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
           wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: clean(g.wmPos, 6),
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
@@ -673,6 +679,33 @@ Deno.serve(async req => {
         await saveSt();
         await saveVisitor({ faces: ids.length });
         return reply(200, { ids });
+      }
+      if (b.a === 'gbook') {
+        // Photobook request: the client's chosen photos go to the studio as an order (shows under Print orders).
+        const book = books.find((x: any) => x.id === clean(b.book, 20));
+        if (!books.length) return reply(400, { error: 'Photobooks are not offered in this gallery.' });
+        const name = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120);
+        if (name.length < 2 || String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add your full name and a phone or WhatsApp number.' });
+        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => byId.has(x)))].slice(0, 500);
+        const pr = bookPrice(book, ids.length);
+        if (!pr.ok) return reply(400, { error: pr.msg });
+        const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
+        if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
+        const cover = ids.includes(String(b.cover)) ? String(b.cover) : ids[0];
+        const photos = ids.map(id => ({ id, n: clean((byId.get(id) as any).n, 120) }));
+        const code = nextCode(await rows('order'), 'OR-');
+        await insert('order', {
+          code, date: today(), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid,
+          name, phone, email, delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
+          book: { id: book.id, name: book.name, photos, cover, text: clean(b.text, 120), over: pr.over },
+          items: [{ id: cover, n: `${ids.length} photos`, p: book.id, product: `Photobook: ${book.name}`, price: pr.total, qty: 1 }],
+          subtotal: pr.total, total: pr.total, paid: 0, status: 'New',
+        });
+        if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
+        const to = String(biz.notifyPhone || '').trim();
+        if (to) await sendSMS(intl(to), `jOsei Studio: ${name} asked for a ${book.name} with ${ids.length} photos from "${clean(g.title, 60)}" (${code}).`).catch(() => {});
+        const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
+        return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total: pr.total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
       if (b.a === 'gorder') {
         if (!shop) return reply(400, { error: 'Prints are not available for this gallery.' });

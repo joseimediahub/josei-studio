@@ -12,6 +12,7 @@ import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
 import { FONT_CSS } from './gthemes.js';
 import { payButton, wirePay, startPay } from './pay.js';
+import { bookPrice } from './logic.js';
 
 async function api(body) {
   const c = getConfig();
@@ -27,6 +28,9 @@ const LH = (id, w) => `https://lh3.googleusercontent.com/d/${id}=w${w}`;
 const TH = (id, w) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
 const ORIG = id => `https://lh3.googleusercontent.com/d/${id}=d`; // the exact original file, and the page may fetch it
 const DLNAV = id => `https://drive.google.com/uc?export=download&id=${id}`; // last resort: a normal browser download
+const VPLAY = id => `https://drive.google.com/file/d/${id}/preview`; // Drive's own streaming player
+const VDL = id => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`; // big files, no virus-scan stop page
+const vLen = s => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
 const img = (id, w, alt = '') => `<img loading="lazy" decoding="async" draggable="false" alt="${esc(alt)}" src="${LH(id, w)}" onerror="this.onerror=null;this.src='${TH(id, w)}'">`;
 
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z"/></svg>';
@@ -112,7 +116,7 @@ export async function galleryPage(el, slug) {
   }
 
   /* ---------- the gallery ---------- */
-  const sets = d.sets || [], all = sets.flatMap(s => s.files);
+  const sets = d.sets || [], all = sets.flatMap(s => s.files), videos = d.videos || [], books = d.books || [];
   const byId = new Map(all.map(f => [f.id, f]));
   const favs = new Set(d.mine || []), notes = { ...(d.notes || {}) };
   const cart = JSON.parse(localStorage.getItem(key + '-cart') || '[]').filter(c => byId.has(c.id));
@@ -142,6 +146,8 @@ export async function galleryPage(el, slug) {
       ${d.favs ? '<nav class="cgfilt" id="cgfilt" aria-label="Show"></nav>' : ''}
       ${d.dlDue ? `<div class="cgdue"><p>🔒 Downloads open as soon as the balance of <b>${fmt(d.dlDue.balance)}</b> is paid. You can look through all your photos and choose favourites now.</p>${d.dlDue.payid ? payButton('', d.dlDue.balance) : ''}${d.biz.momo ? `<p class="cgnote">Or MoMo <b>${esc(d.biz.momo)}</b>${d.biz.momoName ? ` · ${esc(d.biz.momoName)}` : ''}, then WhatsApp us the reference.</p>` : ''}</div>` : ''}
       ${sale ? `<p class="cgsale">Full-quality downloads: <b>${fmt(d.dprice)}</b> a photo${d.dall ? ` · all photos <b>${fmt(d.dall)}</b>` : ''} · <button class="cglk" id="buyall">Buy photos</button></p>` : ''}
+      ${videos.length ? `<section class="cgvids" aria-label="Videos"><h2>Video${videos.length === 1 ? '' : 's'}</h2><div>${videos.map((x, i) => `<button class="cgvid" data-v="${i}" aria-label="Play ${esc(x.n)}">${x.po ? img(x.po, 800, x.n) : '<span class="cgvph"></span>'}<span class="cgvpl">${svg('play', true)}</span><small>${esc(x.n.replace(/\.[^.]+$/, ''))}${x.dur ? ` · ${vLen(x.dur)}` : ''}${x.id ? '' : x.pv ? ' · 30-second preview' : ' · 🔒'}</small></button>`).join('')}</div></section>` : ''}
+      ${books.length && all.length ? `<button class="cgfind" id="bk">📖 Make a photobook with ${d.favs ? `my ${d.sel ? 'chosen' : 'favourite'} photos` : 'these photos'}</button>` : ''}
       ${d.faces && all.length ? `<button class="cgfind" id="fm">🤳 Find my photos with a selfie</button>` : ''}
       ${sets.length > 1 || d.faces ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}<button data-s="-1" id="fmset" hidden>🤳 My photos</button></nav>` : ''}
       <main class="cgg" id="grid"></main>
@@ -175,7 +181,7 @@ export async function galleryPage(el, slug) {
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
     grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"${picked.has(x.id) ? ' class="cgpicked"' : ''}><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${img(x.id, 800, x.n)}${wmark}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
-      : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
+      : !all.length && videos.length ? '' : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
     grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; const pk = fg.querySelector('[data-pk]'); if (picked.size && pk) return togglePick(pk.dataset.pk); lightbox(+fg.dataset.i); });
     grid.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => togglePick(b.dataset.pk));
     grid.querySelectorAll('[data-h]').forEach(b => b.onclick = () => toggleFav(b.dataset.h));
@@ -449,6 +455,68 @@ export async function galleryPage(el, slug) {
     }, 'wide');
   }
 
+  /* ---------- videos: Drive's player; only a watermarked preview until the balance is paid ---------- */
+  function videoSheet(i) {
+    const x = videos[i]; if (!x) return;
+    const full = !!x.id, src = full ? x.id : x.pv;
+    const dueTxt = d.dlDue ? `The full video opens as soon as the balance of <b>${fmt(d.dlDue.balance)}</b> is paid.` : '';
+    modal(`<h2>${esc(x.n.replace(/\.[^.]+$/, ''))}</h2>
+      ${src ? `<div class="cgvplay">${x.po ? `<span class="cgvpo" style="background-image:url('${LH(x.po, 1280)}')"></span>` : ''}<iframe src="${VPLAY(src)}" allow="autoplay; fullscreen" allowfullscreen title="${esc(x.n)}"></iframe>${full ? '' : `<span class="cgvwm" aria-hidden="true">${Array(6).fill(`<i>PREVIEW · ${esc(d.biz.name)}</i>`).join('')}</span>`}</div>`
+        : `<div class="cgvplay cglockv">${x.po ? img(x.po, 1280, x.n) : ''}<p>🔒</p></div>`}
+      ${full ? `<p class="cgnote">If it says the video is still processing, please try again in a few minutes.</p>` : `<p>${src ? 'This is a short preview. ' : ''}${dueTxt}</p>${d.dlDue && d.dlDue.payid ? payButton('', d.dlDue.balance) : ''}`}
+      ${full && d.dl ? `<button class="cgb" id="vdl">${svg('down')} Download video</button>` : ''}<button class="cgskip" id="vx">Close</button>`, (m, done) => {
+      m.querySelector('#vx').onclick = done;
+      if (!full && d.dlDue && d.dlDue.payid) wirePay(m, api, { for: 'booking', id: d.dlDue.payid, part: 'balance' });
+      const b = m.querySelector('#vdl');
+      if (b) b.onclick = () => okPin(() => { const a = document.createElement('a'); a.href = VDL(x.id); a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); logDl(1); toast('Your download is starting…'); });
+    }, 'wide');
+  }
+
+  /* ---------- photobook requests: pick a book, use the favourites, choose the cover ---------- */
+  function bookSheet() {
+    const chosen = d.favs ? all.filter(x => favs.has(x.id)) : all;
+    if (!chosen.length) return toast(`Tap the ♥ on the photos you want in your book first, then come back here.`);
+    const me = d.me || {};
+    let book = books[0], cover = chosen[0].id;
+    modal(`<h2>Make a photobook</h2><p>Your ${chosen.length} ${d.favs ? (d.sel ? 'chosen' : 'favourite') : ''} photo${chosen.length === 1 ? '' : 's'} go into the book. ${d.favs ? 'Change them with the ♥ on each photo.' : ''}</p>
+      <form id="bkf" class="cgck"><div class="cgprods">${books.map((b, i) => `<label><input type="radio" name="b" value="${esc(b.id)}"${i ? '' : ' checked'}><span><b>${esc(b.name)}</b><small>${[b.desc, b.inc ? `${b.inc} photos included${b.extra ? `, then ${fmt(b.extra)} each` : ''}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span><em>${fmt(b.price)}</em></label>`).join('')}</div>
+        <p class="cgtot" id="bkp"></p>
+        <h3>Cover photo</h3><p class="cgnote">Tap the photo you want on the cover.</p>
+        <div class="cgbkc">${chosen.map(x => `<button type="button" data-cv="${x.id}" aria-pressed="${x.id === cover}" aria-label="Use ${esc(x.n)} as the cover">${img(x.id, 200, x.n)}</button>`).join('')}</div>
+        <input name="text" maxlength="120" placeholder="Words on the cover (optional), e.g. Ama & Kofi · 2026">
+        <h3>Your details</h3>
+        <input name="name" placeholder="Full name" autocomplete="name" required value="${esc(me.name || st.name || '')}">
+        <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required value="${esc(me.phone || '')}">
+        <input name="email" type="email" placeholder="Email (optional)" autocomplete="email" value="${esc(me.email || '')}">
+        <div class="cgseg"><label><input type="radio" name="del" value="pickup" checked> Pick up at the studio</label><label><input type="radio" name="del" value="delivery"> Deliver to me</label></div>
+        <textarea name="address" rows="2" placeholder="Delivery address / landmark" hidden></textarea>
+        <textarea name="notes" rows="2" placeholder="Anything else (photo order, colours, deadline…)"></textarea>
+        <button class="cgb" id="bks">Send photobook request</button><p class="cgerr" id="bke"></p></form>`, (m, done) => {
+      const f = m.querySelector('#bkf');
+      const paint = () => {
+        const pr = bookPrice(book, chosen.length);
+        m.querySelector('#bkp').innerHTML = pr.ok ? `${chosen.length} photos${pr.over ? ` (${pr.over} extra)` : ''} · Total <b>${fmt(pr.total)}</b>` : `<span class="cgerr">${esc(pr.msg)}</span>`;
+        m.querySelector('#bks').disabled = !pr.ok;
+      };
+      paint();
+      f.querySelectorAll('[name=b]').forEach(r => r.onchange = () => { book = books.find(b => b.id === r.value); paint(); });
+      m.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { cover = b.dataset.cv; m.querySelectorAll('[data-cv]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+      f.querySelectorAll('[name=del]').forEach(r => r.onchange = () => { f.address.hidden = f.del.value !== 'delivery'; });
+      f.onsubmit = async e => {
+        e.preventDefault(); const b = m.querySelector('#bks'); b.disabled = true;
+        try {
+          const r = await api({ a: 'gbook', s: slug, v, pin, book: book.id, ids: chosen.map(x => x.id), cover, text: f.text.value.trim(), name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), delivery: f.del.value, address: f.address.value.trim(), notes: f.notes.value.trim() });
+          m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 📖</h2><p>Your photobook request <b>${esc(r.code)}</b> is in: ${esc(book.name)} with ${chosen.length} photos. Total <b>${fmt(r.total)}</b>. We will WhatsApp you to go through the design and when it will be ready.</p>
+            ${r.payOn && r.id ? payButton('', r.total) : ''}
+            ${r.momo ? `<p class="cgnote">${r.payOn ? 'Or pay' : 'To pay now:'} MoMo <b>${esc(r.momo)}</b>${r.momoName ? ` (${esc(r.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
+            ${r.whatsapp ? `<a class="cgb" target="_blank" rel="noopener" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello, I just sent photobook request ${r.code} from the gallery "${d.title}".`)}">WhatsApp us</a>` : ''}<button class="cgskip" id="okx">Close</button>`;
+          m.querySelector('#okx').onclick = done;
+          if (r.payOn && r.id) wirePay(m, api, { for: 'order', id: r.id, v });
+        } catch (er) { b.disabled = false; m.querySelector('#bke').textContent = er.message; }
+      };
+    }, 'wide');
+  }
+
   /* ---------- reviews: anyone with the link may leave their own ---------- */
   function reviewSheet(start = 0) {
     let r = start, sent = Promise.resolve();
@@ -583,6 +651,8 @@ export async function galleryPage(el, slug) {
     m.querySelector('#fsf2').onchange = e => go(e.target.files[0]);
   });
   if ($('buyall')) $('buyall').onclick = () => buySheet(null);
+  document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => videoSheet(+b.dataset.v));
+  if ($('bk')) $('bk').onclick = () => askName(bookSheet);
   if ($('dfv')) $('dfv').onclick = () => { const list = all.filter(x => favs.has(x.id) && canDl(x.id)); if (list.length) downloadMany(list, 'Favourites'); };
   if ($('fo')) $('fo').onclick = () => { st.only = !st.only; st.not = false; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;
