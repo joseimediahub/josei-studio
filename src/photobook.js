@@ -104,6 +104,7 @@ async function restore() {
   try {
     const saved = await kv('proj');
     if (!saved || !Array.isArray(saved.pages)) return;
+    if (data) return; // the page gave up waiting and went on: don't replace what is open now
     P = { ...blank(), ...saved };
     for (const ph of P.photos) {
       let th = await kv('th:' + ph.k), vw = await kv('vw:' + ph.k);
@@ -120,7 +121,12 @@ async function restore() {
 export async function photobookPage(el, id) {
   if (!data) {
     el.innerHTML = '<p class="empty">Loading the photobook maker…</p>';
-    try { [data] = await Promise.all([api({ a: 'pbook' }), restore()]); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    // never sit on "Loading" for ever: the list has 20 s, and a saved book on this device 10 s (after that we go on without it)
+    const late = setTimeout(() => { const p = el.querySelector('.empty'); if (p && !data) p.innerHTML = 'Still loading… a slow connection? <button class="pbb sm" onclick="location.reload()">Try again</button>'; }, 8000);
+    const limit = (pr, ms, msg) => Promise.race([pr, new Promise((res, rej) => setTimeout(() => (msg ? rej(new Error(msg)) : res()), ms))]);
+    try { [data] = await Promise.all([limit(api({ a: 'pbook' }), 20000, 'The photobook list did not load. Check your internet and try again.'), limit(restore(), 10000)]); }
+    catch (e) { clearTimeout(late); el.innerHTML = `<p class="empty">${esc(e.message)} <button class="pbb sm" onclick="location.reload()">Try again</button></p>`; return; }
+    clearTimeout(late);
   }
   const b = data.biz || {};
   document.title = `Photobook maker · ${b.name || 'jOsei Media Hub'}`;
