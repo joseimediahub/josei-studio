@@ -134,3 +134,22 @@ describe('photobook designer', () => {
     expect(slotDpi({ w: 3600, h: 2400 }, { w: 30.48, h: 30.48 }, [0, 0, 50, 50], 2)).toBe(200);
   });
 });
+
+import { parseLocs, readyWindow, cropFromBox, boxFromCrop } from '../src/logic.js';
+describe('frames checkout', () => {
+  it('reads pick-up points and delivery areas', () => {
+    const L = parseLocs('Pickup: Studio, GNA Building | 0\nDelivery: Bolgatanga town | 20\nZuarungu');
+    expect(L).toEqual([{ id: 'l1', kind: 'pickup', name: 'Studio, GNA Building', fee: 0 }, { id: 'l2', kind: 'delivery', name: 'Bolgatanga town', fee: 20 }, { id: 'l3', kind: 'pickup', name: 'Zuarungu', fee: 0 }]);
+  });
+  it('counts working days, skipping Sundays', () => {
+    expect(readyWindow('2-3', '2026-12-05')).toEqual({ from: '2026-12-08', to: '2026-12-09' }); // Saturday → Tue, Wed
+    expect(readyWindow('', '2026-12-07')).toEqual({ from: '2026-12-09', to: '2026-12-10' });
+  });
+  it('turns a crop box into the preview crop and back', () => {
+    const ia = 1.5, wa = 2 / 3; // landscape photo, portrait print
+    const c = cropFromBox({ x: 0.1, y: 0.2, w: 0.3 }, ia, wa);
+    const b = boxFromCrop(c, ia, wa);
+    expect(b.x).toBeCloseTo(0.1, 2); expect(b.y).toBeCloseTo(0.2, 2); expect(b.w).toBeCloseTo(0.3, 2);
+    expect(cropFromBox({ x: 0, y: 0, w: 1 }, 1, 1)).toMatchObject({ x: 50, y: 50, z: 1 });
+  });
+});

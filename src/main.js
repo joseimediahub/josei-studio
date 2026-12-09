@@ -1866,7 +1866,7 @@ function orders() {
     </div>
     ${tabBar('ord', [['open', 'Open'], ...ORDER_FLOW.map(s => [s, s]), ['all', 'All']], 'open')}
     <section class="card">${filt('ord', 'Search orders…')}${list.length ? `<div class="list">${list.map(o => `<div class="li" data-row="ord" data-order="${o.id}" tabindex="0"><div class="av">${initials(o.name)}</div>
-      <div class="m"><b>${esc(o.name)} <small style="font-weight:500;color:var(--mute)">${esc(o.code)}</small></b><small>${esc([o.gtitle, o.book ? `📖 ${o.book.name} · ${(o.book.photos || []).length} photos` : o.frame ? `🖼️ ${o.frame.name} · ${o.frame.size}` : o.pbook ? `📖 ${o.pbook.album.name} · ${o.pbook.pages.length} pages` : `${(o.items || []).reduce((n, i) => n + num(i.qty), 0)} item(s)`, o.delivery, o.date && dayLabel(o.date)].filter(Boolean).join(' · '))}</small></div>
+      <div class="m"><b>${esc(o.name)} <small style="font-weight:500;color:var(--mute)">${esc(o.code)}</small></b><small>${esc([o.gtitle, o.book ? `📖 ${o.book.name} · ${(o.book.photos || []).length} photos` : o.frames ? `🖼️ ${o.frames.length === 1 ? `${o.frames[0].name} · ${o.frames[0].size}` : `${o.frames.reduce((n, f) => n + (+f.qty || 1), 0)} frames`}` : o.frame ? `🖼️ ${o.frame.name} · ${o.frame.size}` : o.pbook ? `📖 ${o.pbook.album.name} · ${o.pbook.pages.length} pages` : `${(o.items || []).reduce((n, i) => n + num(i.qty), 0)} item(s)`, o.delivery, o.date && dayLabel(o.date)].filter(Boolean).join(' · '))}</small></div>
       <div class="r">${chip(orderCls(o.status), o.status)}${money() ? `<small>${fmt(o.total)}${num(o.paid) ? ' · paid ' + fmt(o.paid) : ''}</small>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No orders here. Turn on “Sell prints and frames” or “Offer photobooks” in a gallery’s settings.</p>'}</section>`;
 }
 orders.after = () => {
@@ -1875,11 +1875,11 @@ orders.after = () => {
 };
 function orderSheet(id) {
   const o = M.get(id); if (!o) return;
-  const wa = M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, thank you for your ${o.book ? 'photobook request' : o.pbook ? 'photobook' : o.frame ? 'frame order' : 'print order'} ${o.code} from "${o.gtitle}". Total ${fmt(o.total)}.${M.biz.momo ? ` You can pay by MoMo to ${M.biz.momo}${M.biz.momoName ? ' (' + M.biz.momoName + ')' : ''}, reference ${o.code}.` : ''}`));
+  const wa = M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, thank you for your ${o.book ? 'photobook request' : o.pbook ? 'photobook' : o.frame || o.frames ? 'frame order' : 'print order'} ${o.code} from "${o.gtitle}". Total ${fmt(o.total)}.${M.biz.momo ? ` You can pay by MoMo to ${M.biz.momo}${M.biz.momoName ? ' (' + M.biz.momoName + ')' : ''}, reference ${o.code}.` : ''}`));
   open(`<div class="sh"><h2>${esc(o.code)} · ${esc(o.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">${esc([o.gtitle, o.date && dayLabel(o.date, true), o.delivery, o.address].filter(Boolean).join(' · '))}</p>
     <div class="tabs mb" role="group" aria-label="Status">${ORDER_FLOW.map(s => `<button data-ost="${s}" aria-pressed="${o.status === s}">${s}</button>`).join('')}</div>
-    ${o.frame ? frameView(o) : ''}${o.pbook ? pbookView(o) : ''}${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
+    ${o.frame ? frameView(o.frame) : ''}${o.frames ? `${o.track ? `<p class="hint mb">Tracking code <b>${esc(o.track)}</b>${o.ready ? ` · promised ${esc(dayLabel(o.ready.from))} – ${esc(dayLabel(o.ready.to))}` : ''}${o.loc ? ` · ${o.loc.kind === 'delivery' ? 'deliver to' : 'pick up at'} ${esc(o.loc.name)}${o.loc.fee ? ` (+${fmt(o.loc.fee)})` : ''}` : ''}. The client sees the status you set here on Track your order.</p>` : ''}${o.frames.map(frameView).join('')}` : ''}${o.pbook ? pbookView(o) : ''}${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
     <div class="pgrid mb">${[...(o.book.cover ? [{ id: o.book.cover, n: (o.book.photos.find(p => p.id === o.book.cover) || {}).n || 'Cover' }] : []), ...(o.book.photos || []).filter(p => p.id !== o.book.cover)].map((p, k) => `<figure>${tImg(p.id, 300)}<figcaption>${k === 0 && o.book.cover ? '★ Cover · ' : ''}${esc(p.n)}</figcaption></figure>`).join('')}</div>` : `<div class="olist">${(o.items || []).map(i => `<div><img loading="lazy" alt="" src="${thumb(i.id, 200)}"><span><b>${esc(i.qty)}× ${esc(i.product)}</b><small>${esc(i.n)}</small></span>${money() ? `<em>${fmt(num(i.price) * num(i.qty))}</em>` : ''}</div>`).join('')}</div>`}
     ${money() ? `<p class="cgtot">${num(o.discount) ? `Subtotal ${fmt(o.subtotal)} · code ${esc(o.coupon || '')} −${fmt(o.discount)} · ` : ''}Total <b>${fmt(o.total)}</b> · paid ${fmt(o.paid || 0)}</p>` : ''}${o.notes ? `<p class="note">${esc(o.notes)}</p>` : ''}
     <p>${esc(o.phone)}${o.email ? ' · ' + esc(o.email) : ''}</p>
@@ -1904,9 +1904,9 @@ function pbookView(o) {
     <p class="hint">Words on pages: ${pages.map((p, i) => (p.t ? `p${i + 1} “${esc(p.t)}”` : '')).filter(Boolean).join(' · ') || 'none'}. Boxes show the part of each photo they chose.</p></div>`;
 }
 
-function frameView(o) {
-  const f = o.frame, size = printSize(f.size, f.orient);
-  return `<div class="fov">${framed(f, size, thumb(f.photo, 1200), f.crop || {}, 220)}<div><b>🖼️ ${esc(f.name)}</b><p>${esc(FRAME_STYLES[f.style] || 'Frame')} · ${esc(f.size)} · ${f.orient === 'land' ? 'landscape' : 'portrait'}<br>Photo ${esc(f.n)}${f.px ? ` · ${f.px}×${f.py}px` : ''}<br>Placed at ${Math.round(f.crop?.x ?? 50)}% across, ${Math.round(f.crop?.y ?? 50)}% down${(f.crop?.z || 1) > 1 ? `, zoom ${(+f.crop.z).toFixed(2)}×` : ''}</p>
+function frameView(f) {
+  const size = printSize(f.size, f.orient);
+  return `<div class="fov">${framed(f, size, thumb(f.photo, 1200), f.crop || {}, 220)}<div><b>🖼️ ${esc(f.name)}</b><p>${esc(FRAME_STYLES[f.style] || 'Frame')} · ${esc(f.size)} · ${f.orient === 'land' ? 'landscape' : 'portrait'}${+f.qty > 1 ? ` · <b>×${f.qty}</b>` : ''}<br>Photo ${esc(f.n)}${f.px ? ` · ${f.px}×${f.py}px` : ''}<br>Placed at ${Math.round(f.crop?.x ?? 50)}% across, ${Math.round(f.crop?.y ?? 50)}% down${(f.crop?.z || 1) > 1 ? `, zoom ${(+f.crop.z).toFixed(2)}×` : ''}</p>
     <a class="btn sm" href="https://drive.google.com/uc?export=download&id=${encodeURIComponent(f.photo)}" target="_blank" rel="noopener">${ic('out')}Download the original</a> <a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(f.photo)}/view" target="_blank" rel="noopener">Open in Drive</a></div></div>`;
 }
 
@@ -2122,6 +2122,8 @@ function settings() {
     ['instagram', 'Instagram link (portfolio footer)', 'url'], ['facebook', 'Facebook link', 'url'], ['tiktok', 'TikTok link', 'url'], ['youtube', 'YouTube link', 'url'],
     ['hours', 'Opening hours (portfolio footer)', 'text', { ph: 'Mon–Sat, 8am–6pm' }], ['replyTime', 'We reply within (portfolio)', 'text', { ph: '24 hours' }],
     ['frameNote', 'Frames and photobooks: delivery and turnaround', 'text', { wide: 1, ph: 'Ready in 2–3 working days. Pick up in Bolga or we deliver.' }],
+    ['frameDays', 'Frames: working days until ready (e.g. 2-3)', 'text', { ph: '2-3' }],
+    ['frameLocs', 'Frames checkout: pick-up points and delivery areas, one per line (“Pickup: name | fee” or “Delivery: area | fee”)', 'area', { wide: 1, ph: 'Pickup: Studio, GNA Building, Bolgatanga | 0\nDelivery: Bolgatanga town | 20\nDelivery: Navrongo | 40' }],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
   const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'], ['bookFrom', 'Booking page: first start time (hour, e.g. 8)', 'num'], ['bookTo', 'Booking page: last start time (hour, e.g. 17)', 'num'], ['slotMins', 'Booking page: minutes between start times', 'num'],
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
@@ -2149,7 +2151,7 @@ settings.after = () => {
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
-  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
+  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'frameDays', 'frameLocs', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
   wireSkins($('main')); wireHeroPics();

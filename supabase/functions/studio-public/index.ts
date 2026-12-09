@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, PB_LAYOUTS, scheduleState } from './logic.js';
+import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, parseLocs, PB_LAYOUTS, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -115,7 +115,7 @@ async function payable(b: Record<string, any>) {
     if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
     const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
     if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
-    return { amount, label: `${o.data.book || o.data.pbook ? "Photobook" : o.data.frame ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
+    return { amount, label: `${o.data.book || o.data.pbook ? "Photobook" : o.data.frame || o.data.frames ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
   }
   if (what === 'photos') {
     const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', clean(b.s, 24)).limit(1).maybeSingle();
@@ -467,19 +467,27 @@ Deno.serve(async req => {
     }
 
     /* ----- frames shop: #frames (frame list, a Drive upload session for the client's photo, the order) ----- */
-    if (b.a === 'frames' || b.a === 'fup' || b.a === 'forder') {
+    if (b.a === 'frames' || b.a === 'fup' || b.a === 'forder' || b.a === 'ftrack') {
       const s = await settings(), biz = s.business || {};
       const frames = (s.store?.frames || []).filter((f: any) => f && f.name && Array.isArray(f.sizes) && f.sizes.length).map((f: any) => ({
         id: clean(f.id, 24), name: clean(f.name, 80), style: clean(f.style, 10), colour: clean(f.colour, 12), desc: clean(f.desc, 200),
         sizes: f.sizes.filter((z: any) => z && +z.price > 0).map((z: any) => ({ label: clean(z.label, 30), price: +z.price })).slice(0, 30),
       }));
+      const locs = parseLocs(biz.frameLocs);
       if (b.a === 'frames') {
         const albums = (await rows('album')).filter(x => x.data.show !== 'No' && x.data.cover).sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0));
-        return reply(200, { frames, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+        return reply(200, { frames, locs, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), pbooks: (s.store?.albums || []).length, payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, hours: biz.hours, instagram: biz.instagram, facebook: biz.facebook, tiktok: biz.tiktok, momo: biz.momo, momoName: biz.momoName } });
+      }
+      if (b.a === 'ftrack') {
+        // Track your order: the random tracking code from the SMS (never the OR- number, which is easy to guess).
+        const tc = clean(b.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (tc.length < 6) return reply(400, { error: 'Please type the order code from your SMS.' });
+        const { data: o } = await db.from('studio_rows').select('data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
+        if (!o) return reply(404, { error: 'We could not find that order code. Please check it, or WhatsApp us.' });
+        const d = o.data as Record<string, any>;
+        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
       }
       if (!frames.length) return reply(400, { error: 'Frames are not on sale yet. Please WhatsApp us.' });
-      const who = clean(b.name, 80);
-      if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
       if (b.a === 'fup') {
         const size = Math.round(+b.size || 0), name = clean(b.name2, 160) || 'photo.jpg', type = clean(b.type, 60);
         if (!/^image\//.test(type) && !/\.(jpe?g|png|webp|tiff?)$/i.test(name)) return reply(400, { error: 'Please send a photo (JPG or PNG).' });
@@ -490,7 +498,7 @@ Deno.serve(async req => {
         const { data: pr } = await db.from('studio_private').select('value').eq('key', 'frames').maybeSingle();
         const fx = (pr?.value || {}) as Record<string, any>, now = Date.now();
         fx.ups = (Array.isArray(fx.ups) ? fx.ups : []).filter((t: number) => now - t < 3600_000);
-        if (fx.ups.length >= 40) return reply(429, { error: 'We are getting a lot of frame orders right now. Please try again in an hour or WhatsApp us.' });
+        if (fx.ups.length >= 80) return reply(429, { error: 'We are getting a lot of frame orders right now. Please try again in an hour or WhatsApp us.' });
         const tok = await driveToken();
         if (!fx.folder) {
           const root = (s.drive || {}).root;
@@ -503,35 +511,49 @@ Deno.serve(async req => {
         await db.from('studio_private').upsert({ key: 'frames', value: fx, updated_at: new Date().toISOString() });
         const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name', {
           method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': type || 'image/jpeg', origin },
-          body: JSON.stringify({ name: `${today()} ${who} - ${name}`, parents: [fx.folder], description: `Frame order photo from ${who}` }),
+          body: JSON.stringify({ name: `${today()} ${name}`, parents: [fx.folder], description: 'Frame order photo from the Frames page' }),
         });
         if (!r.ok) throw new Error('Google Drive did not accept the photo. Please try again.');
         return reply(200, { url: r.headers.get('location') });
       }
-      // forder
-      const f = frames.find((x: any) => x.id === clean(b.frame, 24)), sizeLbl = clean(b.size, 30);
-      const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), total = framePrice(f, sizeLbl, qty);
-      if (!f || !(total > 0)) return reply(400, { error: 'Please choose a frame and a size.' });
-      const phone = clean(b.phone, 30), email = clean(b.email, 120), fid = clean(b.fid, 80);
-      if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
-      if (!/^[\w-]{20,80}$/.test(fid)) return reply(400, { error: 'Your photo did not arrive. Please try again.' });
+      // forder: everything in the client's cart, one order
+      const who = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120);
+      if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
+      if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone number.' });
+      const list = (Array.isArray(b.items) ? b.items : []).slice(0, 30);
+      if (!list.length) return reply(400, { error: 'Your cart is empty.' });
+      const fr: any[] = [];
+      for (const it of list) {
+        const f = frames.find((x: any) => x.id === clean(it && it.frame, 24)), sizeLbl = clean(it && it.size, 30), qty = Math.max(1, Math.min(20, Math.round(+it.qty || 1)));
+        const unit = f ? framePrice(f, sizeLbl, 1) : 0, fid = clean(it.fid, 80);
+        if (!f || !(unit > 0)) return reply(400, { error: 'A frame or size in your cart is no longer available. Please remove it and add it again.' });
+        if (!/^[\w-]{20,80}$/.test(fid)) return reply(400, { error: 'A photo in your cart did not arrive. Please remove it and add it again.' });
+        const c = it.crop || {}, orient = it.orient === 'land' ? 'land' : 'port';
+        fr.push({ id: f.id, name: f.name, style: f.style, colour: f.colour, size: sizeLbl, orient, qty, unit, photo: fid, n: clean(it.fname, 160) || 'photo.jpg', px: Math.round(+it.px || 0), py: Math.round(+it.py || 0),
+          crop: { x: Math.max(0, Math.min(100, +c.x || 50)), y: Math.max(0, Math.min(100, +c.y || 50)), z: Math.max(1, Math.min(20, +c.z || 1)) } });
+      }
+      const loc = locs.find(l => l.id === clean(b.loc, 8)) || null;
+      if (locs.length && !loc) return reply(400, { error: 'Please choose where to pick up or deliver.' });
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
       const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
       if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
-      const orient = b.orient === 'land' ? 'land' : 'port', c = b.crop || {};
-      const crop = { x: Math.max(0, Math.min(100, +c.x || 50)), y: Math.max(0, Math.min(100, +c.y || 50)), z: Math.max(1, Math.min(3, +c.z || 1)) };
-      const fname = clean(b.fname, 160) || 'photo.jpg', unit = framePrice(f, sizeLbl, 1);
-      const code = nextCode(await rows('order'), 'OR-');
+      const sub = fr.reduce((n, x) => n + x.unit * x.qty, 0), fee = loc ? loc.fee : 0, total = Math.round((sub + fee) * 100) / 100;
+      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(biz.frameDays, today());
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', track = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join('');
+      const delivery = loc && loc.kind === 'delivery' ? 'Delivery' : 'Pickup';
       const id = await insert('order', {
-        code, date: today(), gtitle: 'Frames page', vid, name: who, phone, email,
-        delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
-        frame: { id: f.id, name: f.name, style: f.style, colour: f.colour, size: sizeLbl, orient, crop, photo: fid, n: fname, px: Math.round(+b.px || 0), py: Math.round(+b.py || 0) },
-        items: [{ id: fid, n: fname, p: f.id, product: `${f.name} · ${sizeLbl} ${orient === 'land' ? 'landscape' : 'portrait'}`, price: unit, qty }],
-        subtotal: total, total, paid: 0, status: 'New',
+        code, track, date: today(), ready, gtitle: 'Frames page', vid, name: who, phone, email,
+        delivery, loc, address: clean(b.address, 300), notes: clean(b.notes, 600), frames: fr,
+        items: [...fr.map(x => ({ id: x.photo, n: x.n, p: x.id, product: `${x.name} · ${x.size} ${x.orient === 'land' ? 'landscape' : 'portrait'}`, price: x.unit, qty: x.qty })), ...(fee ? [{ id: '', n: loc!.name, p: 'delivery', product: `Delivery: ${loc!.name}`, price: fee, qty: 1 }] : [])],
+        subtotal: sub, fee, total, paid: 0, status: 'New',
       });
       const to = String(biz.notifyPhone || '').trim();
-      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} ordered a ${f.name} frame, ${sizeLbl} ×${qty} (${code}).`).catch(() => {});
-      return reply(200, { ok: true, code, id, total, payOn: !!(await psKey()) });
+      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} ordered ${fr.length} frame${fr.length === 1 ? '' : 's'} (${code}), ${total} cedis, ${delivery === 'Delivery' ? 'delivery to ' + loc!.name : 'pick up'}.`).catch(() => {});
+      // The client's SMS: the tracking code and link (only to a page on our own site).
+      const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
+      const fmtD = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, your order has been placed. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. ${delivery === 'Delivery' ? 'Our delivery team will call you.' : 'We will call you when it is ready.'} Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''} - ${biz.name || 'jOsei Media Hub'}`).catch(() => {});
+      return reply(200, { ok: true, code, track, id, total, ready, delivery: delivery === 'Delivery', payOn: !!(await psKey()) });
     }
 
     if (b.a === 'portfolio') {

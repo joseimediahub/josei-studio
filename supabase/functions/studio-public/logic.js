@@ -374,3 +374,33 @@ export function autoBuild(photos, pages) {
 }
 /** Print sharpness (dpi) of a photo in a slot. page: { w, h } in cm; slot: [l, t, w, h] in %. */
 export const slotDpi = (photo, page, slot, z = 1) => (photo && page && slot ? printDpi(photo.w, photo.h, page.w * slot[2] / 100 / 2.54, page.h * slot[3] / 100 / 2.54, z) : 0);
+
+/* ---------- frames checkout (pick-up points and delivery areas, ready dates, tracking) ---------- */
+/** "Pickup: Studio, GNA Building, Bolga | 0" / "Delivery: Bolgatanga town | 20" — one per line. */
+export function parseLocs(text) {
+  return String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => {
+    const [head, fee] = l.split('|').map(x => x.trim()), m = head.match(/^(pick\s*-?\s*up|delivery|deliver)\s*:\s*(.+)$/i);
+    return { id: 'l' + (i + 1), kind: m && /^deliver/i.test(m[1]) ? 'delivery' : 'pickup', name: (m ? m[2] : head).trim().slice(0, 80), fee: money(fee) };
+  }).filter(x => x.name);
+}
+/** Working days from an order date, Sundays skipped: "2-3" → { from, to } (YYYY-MM-DD). */
+export function readyWindow(days, start) {
+  const m = String(days || '').match(/(\d+)\s*(?:-|–|to)?\s*(\d+)?/), a = m ? +m[1] : 2, b = m && m[2] ? +m[2] : a + 1;
+  const add = n => { const d = new Date(start + 'T12:00:00Z'); let k = 0; while (k < n) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() !== 0) k++; } return d.toISOString().slice(0, 10); };
+  return { from: add(Math.min(a, b)), to: add(Math.max(a, b)) };
+}
+export const ORDER_PROGRESS = { New: 20, Confirmed: 35, Paid: 45, Printing: 65, Ready: 85, Delivered: 100, Cancelled: 0 };
+/**
+ * The crop box a client draws (left, top, width as fractions of the photo) ⇄ the { x, y, z } the frame
+ * preview uses (object-fit: cover, object-position x% y%, scale z about that point).
+ * ia = photo width/height, wa = print window width/height.
+ */
+export function cropFromBox(box, ia, wa) {
+  const vw = ia > wa ? wa / ia : 1, vh = ia > wa ? 1 : ia / wa, bw = Math.min(vw, Math.max(0.05, box.w)), bh = bw * ia / wa;
+  const z = vw / bw, x = bw < 1 ? box.x / (1 - bw) : 0.5, y = bh < 1 ? box.y / (1 - bh) : 0.5;
+  return { x: Math.round(Math.max(0, Math.min(1, x)) * 1000) / 10, y: Math.round(Math.max(0, Math.min(1, y)) * 1000) / 10, z: Math.round(z * 1000) / 1000, vh };
+}
+export function boxFromCrop(crop, ia, wa) {
+  const vw = ia > wa ? wa / ia : 1, z = Math.max(1, +crop.z || 1), bw = vw / z, bh = bw * ia / wa;
+  return { x: (+crop.x / 100) * (1 - bw), y: (+crop.y / 100) * (1 - bh), w: bw, h: bh };
+}
