@@ -80,7 +80,7 @@ const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekda
 function home(F, b) {
   if (!F.length) return { html: `<div class="phw"><p class="empty">Our frame list is on its way. WhatsApp us for prices.</p></div>` };
   const styles = Object.keys(FRAME_STYLES).filter(s => F.some(f => f.style === s));
-  const BG = { frame: 'linear-gradient(160deg,#36013d,#1d0021)', mat: 'linear-gradient(160deg,#f6efd9,#e6d6a8)', float: 'linear-gradient(160deg,#c9a227,#8a6a12)', canvas: 'repeating-linear-gradient(90deg,#f4eef6 0 26px,#e6dcea 26px 30px)', mount: 'linear-gradient(160deg,#9b1b30,#5e0d1c)' };
+  const BG = { frame: 'linear-gradient(160deg,#36013d,#1d0021)', mat: 'linear-gradient(160deg,#f6efd9,#e6d6a8)', float: 'linear-gradient(160deg,#c9a227,#8a6a12)', canvas: 'repeating-linear-gradient(90deg,#f4eef6 0 26px,#e6dcea 26px 30px)', mount: 'linear-gradient(160deg,#c9a227,#7a5c10)' };
   const tile = (s, i) => {
     const fs = F.filter(f => f.style === s), f = fs[0], sz = f.sizes[Math.min(1, f.sizes.length - 1)];
     return `<a class="phtile${i === 0 ? ' big' : ''}" href="#frames/s-${s}" style="background:${BG[s]}"><span class="pht"><b>${esc(s === 'frame' ? 'Picture frames' : FRAME_STYLES[s])}</b><small>${fs.length} ${s === 'canvas' ? 'product' : 'frame'}${fs.length === 1 ? '' : 's'} · from ${fmt(Math.min(...fs.map(lo)))}</small></span><span class="phti">${framed(f, printSize(sz.label, i === 0 ? 'port' : 'land'), sample(), undefined, i === 0 ? 230 : 170)}</span></a>`;
