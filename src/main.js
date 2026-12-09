@@ -828,7 +828,7 @@ function icsExport() {
     const s = when(b.sdate, b.stime), e = when(b.sdate, b.etime) || (s ? when(b.sdate, `${pad(Math.min(23, +b.stime.slice(0, 2) + 2))}:${b.stime.slice(3, 5)}`) : '');
     ev.push({ uid: b.id, s, e, d: b.sdate, title: `📷 ${b.service || 'Shoot'} · ${cname(b.client)}`, loc: b.loc, note: [b.code, b.package, b.status, b.staff && 'Team: ' + b.staff].filter(Boolean).join(' · ') });
   });
-  M.L('appt').filter(a => okDate(a.date) && a.date >= t && a.status !== 'Cancelled').forEach(a => ev.push({ uid: a.id, s: when(a.date, a.time), e: '', d: a.date, title: `🗓 ${a.title || a.type || 'Appointment'}`, loc: a.loc || a.where, note: a.notes }));
+  M.L('appt').filter(a => okDate(a.date) && a.date >= t && a.status !== 'Cancelled').forEach(a => ev.push({ uid: a.id, s: when(a.date, a.time), e: when(a.date, /^\d\d:\d\d/.test(a.time || '') ? `${pad(Math.min(23, +a.time.slice(0, 2) + 1))}:${a.time.slice(3, 5)}` : ''), d: a.date, title: `🗓 ${a.title || a.type || 'Appointment'}`, loc: a.loc || a.where, note: a.notes }));
   if (!ev.length) return toast('No upcoming shoots or appointments to export.', 'error');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jOsei Studio//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc2((M.biz.name || 'jOsei') + ' shoots')}`];
   ev.forEach(x => {
