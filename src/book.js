@@ -14,7 +14,7 @@ import { galleryPage } from './gallery-public.js';
 import { contractHTML, printDoc } from './docs.js';
 import { payButton, wirePay, payReturn, startPay } from './pay.js';
 
-async function api(body) {
+export async function api(body) {
   const c = getConfig();
   if (!c) throw new Error('This page is not connected yet.');
   const r = await fetch(c.url + '/functions/v1/studio-public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey }, body: JSON.stringify(body) });
@@ -59,6 +59,7 @@ export function publicPage(root) {
     if (p === 'up') return uploadPage(el, id);
     if (p === 'kit') return kitPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
+    if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // back to the intro page
     return booking(el);
   };
   window.addEventListener('hashchange', route);
@@ -72,11 +73,11 @@ export function publicPage(root) {
    The sections are 'pf' records George edits in the app (Gallery → Portfolio). */
 let pfData = null;
 const pfLines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
-const pfPhotos = s => pfLines(s).map(l => { const i = l.indexOf('|'); return i < 0 ? { src: l, cap: '' } : { src: l.slice(0, i).trim(), cap: l.slice(i + 1).trim() }; });
+export const pfPhotos = s => pfLines(s).map(l => { const i = l.indexOf('|'); return i < 0 ? { src: l, cap: '' } : { src: l.slice(0, i).trim(), cap: l.slice(i + 1).trim() }; });
 const pfFacts = s => pfLines(s).map(l => { const i = l.indexOf(': '); return i < 0 ? ['', l] : [l.slice(0, i), l.slice(i + 2)]; });
 const pfParas = s => String(s || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
 /** Small pictures use the 720px copies kept beside the portfolio photos in Storage; Drive links go through imgSrc. */
-function pfImg(src, small) {
+export function pfImg(src, small) {
   const s = String(src || '').trim();
   const st = s.match(/\/storage\/v1\/object\/public\/portfolio\/(canvas|albums)\/(t\/)?[^/]+$/);
   if (st) return small ? (st[2] ? s : s.replace(`/${st[1]}/`, `/${st[1]}/t/`)) : s.replace(`/${st[1]}/t/`, `/${st[1]}/`);

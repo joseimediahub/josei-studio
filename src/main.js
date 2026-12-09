@@ -8,6 +8,7 @@ import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isO
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
+import { introPage } from './intro.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts } from './gmock.js';
@@ -91,13 +92,18 @@ async function boot() {
   const ok = await store.connect();
   store.onDenied = () => toast("That change isn't allowed for your role, so it was undone.", 'error');
   store.sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(passwordSheet, 300); });
-  if (!ok) return signInScreen();
+  if (!ok) return location.hash === '#signin' ? signInScreen() : showIntro();
   shell(); fromHash();
   store.sync();
   window.addEventListener('online', () => store.sync());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
 }
 
+/* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
+function showIntro() {
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
+}
 function signInScreen(msg) {
   $('app').innerHTML = `<div class="gate"><div class="card">
     <img src="./letterhead.png" alt="jOsei Media">
@@ -105,7 +111,8 @@ function signInScreen(msg) {
     <form id="si"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" required></label>
     <label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" required></label>
     <button class="btn pri">Sign in</button>${msg ? `<p class="sub" style="color:var(--red)">${esc(msg)}</p>` : ''}</form>
-    <button class="lk" id="fp">Forgot password?</button></div></div>`;
+    <button class="lk" id="fp">Forgot password?</button><button class="lk" id="gi">← About jOsei Studio</button></div></div>`;
+  $('gi').onclick = () => showIntro();
   $('si').onsubmit = async e => {
     e.preventDefault(); const f = e.target; f.querySelector('button').disabled = true;
     try { await store.signIn(f.email.value.trim(), f.pw.value); shell(); fromHash(); store.sync(); }
