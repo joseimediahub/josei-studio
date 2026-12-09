@@ -1369,10 +1369,10 @@ function galQuick(g, selNew) {
 /* Download photos the team picked: one photo saves as itself, several as one zip (originals from Drive). */
 const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
 let dlBusy = false;
-async function photosDownload(gid, ids) {
+async function photosDownload(gid, ids, bid = 'pbdl') {
   const g = M.get(gid); if (!g || dlBusy || !ids.length) return;
   const files = galleryFiles(g).filter(f => ids.includes(f.id)); if (!files.length) return;
-  const btn = () => $('pbdl'), say = t => { const b = btn(); if (b) { b.disabled = true; b.textContent = t; } else toast(t); };
+  const btn = () => (bid ? $(bid) : null), say = t => { const b = btn(); if (b) { b.disabled = true; b.textContent = t; } else toast(t); };
   dlBusy = true;
   try {
     if (files.length === 1) { say('Downloading…'); saveBlob(await driveBlob(store, files[0].id), files[0].n || 'photo.jpg'); toast('Downloaded', 'ok'); return; }
@@ -1394,15 +1394,15 @@ async function photosDownload(gid, ids) {
     saveBlob(new Blob(chunks, { type: 'application/zip' }), `${(g.title || 'Gallery').replace(/[\\/:*?"<>|]/g, '_')} - ${files.length - fails} photos.zip`);
     toast(fails ? `Zip saved. ${fails} photo${fails === 1 ? '' : 's'} could not be fetched from Drive.` : `Zip of ${files.length} photos saved`, fails ? 'error' : 'ok');
   } catch (e) { toast('Download failed: ' + e.message, 'error'); }
-  finally { dlBusy = false; const b = btn(); if (b) { b.disabled = false; b.innerHTML = `${ic('up')}Download${ids.length > 1 ? ' (zip)' : ''}`; } }
+  finally { dlBusy = false; const b = btn(); if (b) { b.disabled = false; b.innerHTML = bid === 'gdlall' ? `${ic('up')}Download all <small>(${ids.length})</small>` : `${ic('up')}Download${ids.length > 1 ? ' (zip)' : ''}`; } }
 }
-function galDownloadAll(g) {
+function galDownloadAll(g, bid) {
   const ids = galleryFiles(g).map(f => f.id);
   if (!driveOn()) { toast('Connect Google Drive first (Settings)', 'error'); return; }
   if (dlBusy) { toast('A download is already running', 'error'); return; }
   if (ids.length > 150 && !confirm(`${ids.length} photos is a big zip to build in the browser and may be slow. For very large galleries, “Open in Drive” and downloading from there is faster. Download here anyway?`)) return;
   toast(`Getting ${ids.length} photos ready…`);
-  photosDownload(g.id, ids);
+  photosDownload(g.id, ids, bid);
 }
 function photoCover(gid, fid) { M.save('gallery', gid, { cover: fid }); toast('Cover photo set', 'ok'); }
 async function photoRemove(gid, fid) {
@@ -1439,7 +1439,7 @@ function galView() {
   const byId = new Map(all.map(f => [f.id, f]));
   const flags = [g.reg && (g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone'), g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' && 'Watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', g.lock === 'Yes' && (bal > 0 ? 'Locked: balance due' : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
   return `<div class="ph"><div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small></h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div>
-    <div class="row"><a class="btn" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}View</a><button class="btn" data-copy="${esc(galLink(g))}">${ic('link')}Copy link</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${ed ? `<button class="btn" id="gthm">🎨 Theme</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}View</a><button class="btn" data-copy="${esc(galLink(g))}">${ic('link')}Copy link</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${all.length ? `<button class="btn" id="gdlall"${driveOn() ? "" : " disabled title=\"Connect Google Drive first\""}>${ic("up")}Download all <small>(${all.length})</small></button>` : ""}${ed ? `<button class="btn" id="gthm">🎨 Theme</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
     <div class="stats mb">
       <div class="stat"><div class="t"><span class="ico i-purple">${ic('gallery')}</span><div><div class="l">Photos</div><div class="v">${all.length}</div></div></div><div class="f">${sets.length} set${sets.length === 1 ? '' : 's'}${g.folder ? `<a href="${folderUrl(g.folder)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div></div>
       <div class="stat"><div class="t"><span class="ico i-blue">${ic('eye')}</span><div><div class="l">Views</div><div class="v">${num(st.views)}</div></div></div><div class="f">${st.last ? 'Last opened ' + ago(st.last) : 'Not opened yet'}</div></div>
@@ -1472,6 +1472,7 @@ function galView() {
 galView.after = () => {
   const g = M.get(arg); if (!g) return;
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => prompt('Copy this', b.dataset.copy)); });
+  const gda = $('gdlall'); if (gda) gda.onclick = () => galDownloadAll(M.get(g.id), 'gdlall');
   document.querySelectorAll('[data-gset]').forEach(b => b.onclick = () => { galSet = +b.dataset.gset; tabs.gpick = ''; render(); });
   const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'slide', 'social']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const gp = document.querySelector('[data-gpick]'); if (gp) gp.onclick = () => { tabs.gpick = 'y'; render(); };
