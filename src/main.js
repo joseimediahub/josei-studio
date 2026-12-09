@@ -36,6 +36,7 @@ const ic = k =>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 /* ---------- state ---------- */
 const store = new Store({ onChange: () => render(), onStatus: (t, k) => setSync(t, k) });
 const M = new Model(store);
+const galSel = new Set(); // galleries ticked with the circle on the Gallery page
 // Google Calendar: keep each booking's event up to date (only when Calendar is connected).
 const calInfo = b => { const c = M.client(b.client); return { id: b.id, code: b.code, client: c ? c.name : '', phone: c ? c.phone || '' : '', service: [b.service, b.etype].filter(Boolean).join(' · '), package: b.package || '', sdate: b.sdate || '', stime: b.stime || '', etime: b.etime || '', loc: b.loc || '', status: b.status || '', staff: b.staff || '', link: location.origin + location.pathname + '#booking/' + b.id }; };
 M.onBooking = b => { if (!((store.settings.drive || {}).calendar)) return; setTimeout(() => calSync(store, calInfo(M.get(b.id) || b)).catch(e => toast(e.message, 'error')), 800); };
@@ -636,6 +637,7 @@ function clientView() {
     </div>`;
 }
 clientView.after = () => {
+  document.querySelectorAll('[data-gpick]').forEach(b => b.hidden = true);
   document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
   document.querySelectorAll('.gcard [data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
 };
@@ -1159,8 +1161,9 @@ function galCard(g, i) {
   const n = galleryFiles(g).length, st = gstat(g), c = M.client(g.client), wa = galShare(g);
   const bg = g.cover ? `url("${thumb(g.cover, 800)}") center/cover` : ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)'][i % 2];
   const sw = selWaiting(g), fl = galleryFiles(g), mos = !g.cover && fl.length > 1 ? `<span class="gmos n${Math.min(4, fl.length)}">${fl.slice(0, 4).map(f => `<img loading="lazy" alt="" src="${thumb(f.id, 400)}">`).join('')}</span>` : '';
-  return `<article class="gcard" data-row="gl" data-find="${esc((c && c.name) || '')}"><button class="dots" data-gmenu="${esc(g.id)}" aria-label="More options for ${esc(g.title || 'this gallery')}" title="More">⋯</button><button class="gimg" data-go="gal" data-arg="${g.id}" style="background:${esc(bg)}">${mos}<span>${esc(g.title || 'Untitled')}</span>${sw ? `<em class="gsel">📋 ${sw} selection${sw > 1 ? 's' : ''} to do</em>` : ''}</button>
-    <div class="gmeta"><div><b>${esc(g.title || 'Untitled')} <em class="gkind${g.sel === 'Yes' ? ' sel' : ''}">${g.sel === 'Yes' ? 'Selection' : 'Delivery'}</em>${g.arch === 'Yes' ? ' ' + chip('c-grey', 'Archived') : ''}</b><small>${esc([c && c.name, g.date && dayLabel(g.date)].filter(Boolean).join(' · '))}</small><small>${n} photo${n === 1 ? '' : 's'} · ${num(st.views)} view${num(st.views) === 1 ? '' : 's'}${favCount(st) ? ` · ♥ ${favCount(st)}` : ''}</small></div>
+  const on = galSel.has(g.id);
+  return `<article class="gcard${on ? ' picked' : ''}" data-row="gl" data-find="${esc([(c && c.name) || '', g.gfold || ''].join(' '))}"><button class="gpick" data-gpick="${esc(g.id)}" aria-pressed="${on}" aria-label="Select ${esc(g.title || 'gallery')}" title="Select">${ic('check')}</button><button class="dots" data-gmenu="${esc(g.id)}" aria-label="More options for ${esc(g.title || 'this gallery')}" title="More">⋯</button><button class="gimg" data-go="gal" data-arg="${g.id}" style="background:${esc(bg)}">${mos}<span>${esc(g.title || 'Untitled')}</span>${sw ? `<em class="gsel">📋 ${sw} selection${sw > 1 ? 's' : ''} to do</em>` : ''}</button>
+    <div class="gmeta"><div><b>${esc(g.title || 'Untitled')} <em class="gkind${g.sel === 'Yes' ? ' sel' : ''}">${g.sel === 'Yes' ? 'Selection' : 'Delivery'}</em>${g.arch === 'Yes' ? ' ' + chip('c-grey', 'Archived') : ''}</b><small>${esc([c && c.name, g.date && dayLabel(g.date)].filter(Boolean).join(' · '))}${g.gfold ? ` · <span class="gfl">${ic('archive')}${esc(g.gfold)}</span>` : ''}</small><small>${n} photo${n === 1 ? '' : 's'} · ${num(st.views)} view${num(st.views) === 1 ? '' : 's'}${favCount(st) ? ` · ♥ ${favCount(st)}` : ''}</small></div>
     <span class="row"><button class="btn sm" data-copy="${esc(galLink(g))}" title="Copy link" aria-label="Copy link">${ic('link')}</button>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send</a>` : ''}</span></div></article>`;
 }
 function gallery() {
@@ -1211,8 +1214,13 @@ function gallery() {
   const arch = gals.filter(x => x.arch === 'Yes'); for (const x of arch) gals.splice(gals.indexOf(x), 1);
   const old = M.L('job').filter(j => j.link).map(j => ({ j, b: M.booking(j.booking) })).sort((a, b) => String((b.b && b.b.sdate) || b.j._at).localeCompare(String((a.b && a.b.sdate) || a.j._at)));
   const banner = driveOn() ? '' : `<div class="card mb note-card"><b>Connect Google Drive to upload photos.</b> <span class="sub">Photos go into your Drive (2 TB), in a folder called “jOsei Studio Galleries”.</span>${A() === 'admin' ? ` <button class="btn sm pri" data-go="settings">Set up Drive</button>` : ' Ask George to connect it under Settings.'}</div>`;
-  return head + banner + filt('gl', 'Search galleries by title or client…')
-    + (gals.length ? `<div class="grid g3 gg mb">${gals.map(galCard).join('')}</div>` : `<div class="card mb"><p class="empty">No galleries yet. Tap “New gallery”, add the photos, then send the link to the client. They see a cover, the photos in a grid, can heart favourites and download.</p></div>`)
+  const folds = galFolders(), fcur = tabs.gf ? decodeURIComponent(tabs.gf) : '';
+  const fshow = fcur === '-' ? gals.filter(x => !x.gfold) : fcur ? gals.filter(x => x.gfold === fcur) : gals;
+  for (const id of [...galSel]) if (!M.get(id)) galSel.delete(id);
+  const fbar = folds.length ? `<div class="gfolds" role="group" aria-label="Folders"><button data-tab="gf:" aria-pressed="${!fcur}">All <small>${gals.length}</small></button>${folds.map(([n, k]) => `<button data-tab="gf:${encodeURIComponent(n)}" aria-pressed="${fcur === n}">${ic('archive')}${esc(n)} <small>${k}</small></button>`).join('')}<button data-tab="gf:-" aria-pressed="${fcur === '-'}">Not in a folder <small>${gals.filter(x => !x.gfold).length}</small></button>${fcur && fcur !== '-' && can('gallery') ? `<span class="gfact"><button class="more" id="gfren">Rename folder</button><button class="more" id="gfdel">Remove folder</button></span>` : ''}</div>` : '';
+  const bulk = galSel.size ? `<div class="gbulk" role="region" aria-label="Selected galleries"><b>${galSel.size} selected</b><button class="btn sm" id="gbsall">Select all ${fshow.length}</button>${can('gallery') ? `<button class="btn sm" id="gbmove">${ic('archive')}Move to folder</button><button class="btn sm" id="gbarch">Archive</button><button class="btn sm del" id="gbdel">${ic('trash')}Move to trash</button>` : ''}<button class="btn sm" id="gbclr">Clear</button></div>` : '';
+  return head + banner + filt('gl', 'Search galleries by title or client…') + fbar + bulk
+    + (fshow.length ? `<div class="grid g3 gg mb">${fshow.map(galCard).join('')}</div>` : gals.length ? `<div class="card mb"><p class="empty">No galleries in this folder.</p></div>` : `<div class="card mb"><p class="empty">No galleries yet. Tap “New gallery”, add the photos, then send the link to the client. They see a cover, the photos in a grid, can heart favourites and download.</p></div>`)
     + (arch.length ? `<details class="mb"><summary class="sect2" style="cursor:pointer">Archived galleries <small class="sub">${arch.length}</small></summary><div class="grid g3 gg" style="margin-top:10px">${arch.map(galCard).join('')}</div></details>` : '')
     + (old.length ? `<h2 class="sect2">Older delivery links (Pixo, Drive, WeTransfer)</h2><div class="grid g3">${old.map(({ j, b }, i) => {
       const c = b && M.clientOf(b), title = j.gtitle || (c ? c.name : j.code);
@@ -1223,7 +1231,36 @@ function gallery() {
 }
 gallery.after = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
 
-{ const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); }); const n = $('gnew'); if (n) n.onclick = newGallery; }; }
+{ const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); }); const n = $('gnew'); if (n) n.onclick = newGallery;
+  document.querySelectorAll('[data-gpick]').forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.gpick; if (galSel.has(id)) galSel.delete(id); else galSel.add(id); render(); });
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  const picked = () => [...galSel].map(id => M.get(id)).filter(Boolean);
+  on('gbclr', () => { galSel.clear(); render(); });
+  on('gbsall', () => { document.querySelectorAll('[data-gpick]').forEach(b => galSel.add(b.dataset.gpick)); render(); });
+  on('gbmove', () => galMoveTo(picked()));
+  on('gbarch', () => { const l = picked(); l.forEach(g => M.save('gallery', g.id, { arch: 'Yes' })); galSel.clear(); toast(`Archived ${l.length} galler${l.length === 1 ? 'y' : 'ies'}`, 'ok'); });
+  on('gbdel', () => { const l = picked(); if (!confirm(`Move ${l.length} galler${l.length === 1 ? 'y' : 'ies'} to the trash? Client links stop working and the photos go to your Google Drive bin (you can restore them there for 30 days).`)) return; l.forEach(g => { M.remove(g.id); if (g.folder) trashFile(store, g.folder).catch(() => {}); }); galSel.clear(); toast('Moved to trash', 'ok'); });
+  const cur = tabs.gf ? decodeURIComponent(tabs.gf) : '';
+  on('gfren', () => { const nn = (prompt('New name for the folder', cur) || '').trim().slice(0, 40); if (!nn || nn === cur) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: nn })); tabs.gf = encodeURIComponent(nn); toast('Folder renamed', 'ok'); });
+  on('gfdel', () => { if (!confirm(`Remove the folder “${cur}”? The galleries in it stay, they just won't be in a folder.`)) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: '' })); tabs.gf = ''; toast('Folder removed', 'ok'); });
+}; }
+/* Pixieset-style selection and folders */
+function galFolders() { const m = new Map(); M.L('gallery').filter(g => g.arch !== 'Yes' && g.gfold).forEach(g => m.set(g.gfold, (m.get(g.gfold) || 0) + 1)); return [...m].sort((a, b) => a[0].localeCompare(b[0])); }
+function galMoveTo(list) {
+  if (!list.length) return;
+  const folds = galFolders(), now = list.length === 1 ? list[0].gfold || '' : '';
+  open(`<div class="sh"><h2>Move ${list.length === 1 ? `“${esc(list[0].title || 'gallery')}”` : list.length + ' galleries'} to a folder</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="gtypes">${folds.map(([n, k]) => `<button data-mv="${esc(n)}"${n === now ? ' aria-current="true"' : ''}><span class="gti d">${ic('archive')}</span><span><b>${esc(n)}</b><small>${k} galler${k === 1 ? 'y' : 'ies'}${n === now ? ' · in here now' : ''}</small></span><i>›</i></button>`).join('')}
+    <button data-mv=""><span class="gti s">${ic('gallery')}</span><span><b>Not in a folder</b><small>Take ${list.length === 1 ? 'it' : 'them'} out of any folder</small></span><i>›</i></button></div>
+    <form id="gmvf" class="form" style="margin-top:14px"><label class="fld wide"><span>Or a new folder</span><input name="nf" maxlength="40" placeholder="e.g. Weddings 2026, Funerals, NGO work"></label></form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="gmvok">Create and move</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const move = name => { list.forEach(g => M.save('gallery', g.id, { gfold: name })); galSel.clear(); close(); toast(name ? `Moved to “${name}”` : 'Taken out of the folder', 'ok'); };
+    sh.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => move(b.dataset.mv));
+    const f = $('gmvf'), ok = () => { const v = f.elements.nf.value.trim(); if (!v) { f.elements.nf.focus(); return; } move(v); };
+    $('gmvok').onclick = ok; f.onsubmit = e => { e.preventDefault(); ok(); };
+  });
+}
 
 /* OurPixo-style ⋯ menus: a small list of actions that opens under the dots. */
 function popMenu(anchor, items) {
@@ -1256,6 +1293,7 @@ function galMenu(anchor, id) {
     ed && { label: 'Quick edit', icon: 'edit', fn: () => galQuick(g) },
     ed && { label: 'All settings', icon: 'set', fn: () => edit('gallery', id) },
     ed && { label: sel ? 'Switch to delivery gallery' : 'Switch to selection gallery', icon: 'swap', fn: () => { M.save('gallery', id, { sel: sel ? 'No' : 'Yes' }); toast(sel ? 'Now a delivery gallery' : 'Now a selection gallery: the client chooses photos', 'ok'); } },
+    ed && { label: g.gfold ? `Move to folder (in “${g.gfold}”)` : 'Move to folder', icon: 'archive', fn: () => galMoveTo([g]) },
     can('gallery', true) && { label: 'Duplicate', icon: 'copy', fn: () => galDuplicate(g) },
     g.folder && { label: 'Open in Drive', icon: 'out', fn: () => window.open(folderUrl(g.folder), '_blank', 'noopener') },
     ed && { label: g.arch === 'Yes' ? 'Unarchive gallery' : 'Archive gallery', icon: 'archive', fn: () => { M.save('gallery', id, { arch: g.arch === 'Yes' ? '' : 'Yes' }); toast(g.arch === 'Yes' ? 'Back with your galleries' : 'Archived. Find it at the bottom of the list. The client link still works.', 'ok'); } },

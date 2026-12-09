@@ -870,3 +870,20 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .cpst small{display:block;color:var(--mute);font-size:12px}.cpst b{font-size:20px}
 .cpperm{display:grid;gap:10px}.cpperm small{display:block;color:var(--mute);font-size:12px}.cpperm b{font-weight:600;font-size:14px}.cpperm b.ok{color:#1f9d55}.cpperm b.no{color:var(--red,#c62828)}
 .gg{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+/* Pixieset-style select circle (top-left), dots move top-right; folders; bulk bar */
+.gcard>.dots{left:auto;right:8px}
+.gimg .gsel{right:auto;left:46px}
+.gpick{position:absolute;top:8px;left:8px;z-index:3;width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.25);color:transparent;display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 1px 4px #0005;opacity:.85;transition:opacity .15s,background .15s}
+.gpick svg{width:16px;height:16px}
+.gcard:hover .gpick,.gpick:focus-visible{opacity:1}
+.gpick[aria-pressed=true]{background:var(--brand2,#6d1f7c);border-color:#fff;color:#fff;opacity:1}
+.gcard.picked{outline:3px solid var(--brand2,#6d1f7c);outline-offset:-1px}
+.gfolds{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
+.gfolds>button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13.5px}
+.gfolds>button svg{width:14px;height:14px}.gfolds small{color:var(--mute)}
+.gfolds>button[aria-pressed=true]{background:var(--brand2,#6d1f7c);border-color:transparent;color:#fff}.gfolds>button[aria-pressed=true] small{color:#fffc}
+.gfolds>button:focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
+.gfact{margin-left:auto;display:flex;gap:10px}
+.gfl{display:inline-flex;align-items:center;gap:3px}.gfl svg{width:12px;height:12px}
+.gbulk{position:sticky;top:70px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:14px;box-shadow:var(--sh)}
+.gbulk b{margin-right:6px}.gbulk .btn.del{color:var(--red,#c62828)}
