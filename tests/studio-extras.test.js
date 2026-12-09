@@ -98,3 +98,39 @@ describe('frames', () => {
     expect(printDpi(1200, 1200, 8, 12)).toBe(100); // square photo in a tall frame: the height decides
   });
 });
+
+import { parseAlbums, albumsText, parseCovers, coversText, albumPrice, autoBuild, PB_LAYOUTS, slotDpi } from '../src/logic.js';
+describe('photobook designer', () => {
+  const A = parseAlbums('A4 Landscape | 30x21 | 650 | 20 | 40 | Hard cover\n12x12 Square | 30x30 | 900 | 20 | 50\nbad line | 20x20 | 0');
+  const C = parseCovers('Photo cover | photo | | 0\nBrown leather | leather | #6b3f22 | 150\nGold suede | suede | #e5c07b | 120 | out');
+  it('reads books and covers and writes them back', () => {
+    expect(A.length).toBe(2);
+    expect(A[0]).toMatchObject({ id: 'a1-a4landscap', w: 30, h: 21, price: 650, pages: 20, extra: 40 });
+    expect(parseAlbums(albumsText(A))).toEqual(A);
+    expect(C[1]).toMatchObject({ type: 'leather', colour: '#6b3f22', price: 150, out: false });
+    expect(C[2].out).toBe(true);
+    expect(parseCovers(coversText(C))).toEqual(C);
+  });
+  it('prices extra pages, the cover and copies', () => {
+    expect(albumPrice(A[0], C[0], 20).total).toBe(650);
+    expect(albumPrice(A[0], C[1], 26, 2)).toMatchObject({ ok: true, one: 650 + 3 * 40 + 150, total: 2 * 920 });
+    expect(albumPrice(A[0], C[0], 18).ok).toBe(false);
+    expect(albumPrice(A[0], C[0], 21).ok).toBe(false);
+    expect(albumPrice(A[0], C[2], 20).ok).toBe(false);
+  });
+  it('auto build places every photo once and keeps pages even', () => {
+    const ph = Array.from({ length: 37 }, (_, i) => ({ k: 'p' + i, w: i % 2 ? 3000 : 2000, h: 2000 }));
+    const pages = autoBuild(ph, 20);
+    expect(pages.length).toBe(20);
+    const used = pages.flatMap(p => p.s).filter(Boolean).map(s => s.k);
+    expect(used).toEqual(ph.map(p => p.k));
+    pages.forEach(p => expect(p.s.length).toBe(PB_LAYOUTS[p.l].n));
+    const many = autoBuild(Array.from({ length: 130 }, (_, i) => ({ k: 'q' + i, w: 1, h: 1 })), 20);
+    expect(many.length % 2).toBe(0);
+    expect(many.flatMap(p => p.s).filter(Boolean).length).toBe(130);
+  });
+  it('works out print sharpness in a slot', () => {
+    expect(slotDpi({ w: 3600, h: 2400 }, { w: 30.48, h: 30.48 }, [0, 0, 100, 100])).toBe(200);
+    expect(slotDpi({ w: 3600, h: 2400 }, { w: 30.48, h: 30.48 }, [0, 0, 50, 50], 2)).toBe(200);
+  });
+});

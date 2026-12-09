@@ -14,6 +14,7 @@ import { galleryPage } from './gallery-public.js';
 import { contractHTML, printDoc } from './docs.js';
 import { payButton, wirePay, payReturn, startPay } from './pay.js';
 import { framesPage } from './frames.js';
+import { photobookPage } from './photobook.js';
 
 export async function api(body) {
   const c = getConfig();
@@ -49,7 +50,7 @@ export function publicPage(root) {
     const [p, id] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'portfolio' || p === 'frames' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'portfolio' || p === 'frames' || p === 'photobook' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
@@ -61,6 +62,7 @@ export function publicPage(root) {
     if (p === 'kit') return kitPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
     if (p === 'frames') return framesPage(el, id);
+    if (p === 'photobook') return photobookPage(el, id);
     if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // back to the intro page
     return booking(el, id);
   };
@@ -147,8 +149,8 @@ async function portfolio(el, id) {
   const logos = (S.find(s => s.type === 'logos') || {}).photos;
   const words = t => esc(t).split(' ').map((w, i) => `<span class="pfw1"><span style="--i:${i}">${w}</span></span>`).join(' ');
   const hasGal = (d.albums || []).length > 0;
-  const menu = [...(hasGal ? [['pf-galleries', 'Galleries']] : []), ...navs.map(g => [`pf-${g}`, PF_NAV[g]]), ['pf-rates', 'Rates'], ...(d.frames ? [['#frames', 'Frames']] : []), ['pf-reviews', 'Reviews'], ['pf-contact', 'Contact']];
-  const short = menu.filter(([to]) => ['pf-galleries', 'pf-work', 'pf-films', 'pf-rates', '#frames', 'pf-reviews', 'pf-contact'].includes(to));
+  const menu = [...(hasGal ? [['pf-galleries', 'Galleries']] : []), ...navs.map(g => [`pf-${g}`, PF_NAV[g]]), ['pf-rates', 'Rates'], ...(d.frames ? [['#frames', 'Frames']] : []), ...(d.pbooks ? [['#photobook', 'Photobooks']] : []), ['pf-reviews', 'Reviews'], ['pf-contact', 'Contact']];
+  const short = menu.filter(([to]) => ['pf-galleries', 'pf-work', 'pf-rates', '#frames', '#photobook', 'pf-reviews', 'pf-contact'].includes(to));
   const link = ([to, t]) => (to[0] === '#' ? `<a href="${to}">${t}</a>` : `<button data-to="${to}">${t}</button>`);
   const SOC = { instagram: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zm5 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm5.5-1.5h.01', facebook: 'M14 8h3V4h-3a4 4 0 0 0-4 4v2H8v4h2v7h4v-7h3l1-4h-4V8z', tiktok: 'M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5M14 3c.5 2.5 2.5 4.5 5 4.5', youtube: 'M3 8.5C3 6 4.5 5 7 5h10c2.5 0 4 1 4 3.5v7c0 2.5-1.5 3.5-4 3.5H7c-2.5 0-4-1-4-3.5zM10 9v6l5-3z', whatsapp: 'M4 20l1.3-4A8 8 0 1 1 8 18.7zM9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1-.5-2.5-2-3-3l1-1-1-2z' };
   const socials = [['instagram', b.instagram], ['facebook', b.facebook], ['tiktok', b.tiktok], ['youtube', b.youtube], ['whatsapp', wa]].filter(([, u]) => u && /^https:\/\//.test(u));
@@ -175,6 +177,7 @@ async function portfolio(el, id) {
       <p class="pfcen"><a class="pfcta" href="#book">See every package and book</a></p></section>
     ${d.frames ? `<section class="pfsec pfframes"><div class="pffr-t"><p class="pfk">PRINTS · FRAMES · CANVAS</p><h2>Frame your memories</h2><p>Choose a frame, upload your photo and see exactly how it will look on your wall before you order. Ready-to-hang canvas, mounted prints and classic frames.</p><a class="pfcta" href="#frames">See frames and prices</a></div>
       <a class="pffr-i" href="#frames" aria-label="See frames">${['#1a1a1a', 'gold', '#f3f1ec'].map((c, i) => `<span class="pffr-f f${i}" style="--c:${c === 'gold' ? 'linear-gradient(135deg,#8a6a1f,#e8cf7a 35%,#a8842c 55%,#f3dd8f 75%,#8a6a1f)' : c}"><i style="background:${sample ? `center/cover url('${esc(pfImg(sample.cover, 1))}')` : art(i)}"></i></span>`).join('')}</a></section>` : ''}
+    ${d.pbooks ? `<section class="pfsec pfframes pfpb"><a class="pfpb-i" href="#photobook" aria-label="Design a photobook"><span class="pfpb-b">${[0, 1].map(i => `<i style="background:${(d.albums || [])[i + 1] && d.albums[i + 1].cover ? `center/cover url('${esc(pfImg(d.albums[i + 1].cover, 1))}')` : art(i + 2)}"></i>`).join('')}</span></a><div class="pffr-t"><p class="pfk">PHOTOBOOKS</p><h2>Design your book, your way</h2><p>Pick the size and cover, drop in your photos and let Auto build lay out the pages. Change anything you like, flip through it, then send it to our lab. Or send us the photos and we design it for you.</p><a class="pfcta" href="#photobook">Design a photobook</a></div></section>` : ''}
     <section id="pf-reviews" class="prev rvsec-${esc(d.theme || 'pixo')}"><h2>Real reviews. Happy clients.</h2><p class="pintro">See why clients love ${esc(b.name || 'jOsei Media Hub')} and keep coming back ✨</p>
       ${d.count ? `<div class="pscore"><b>${num(d.avg).toFixed(1)}</b>${starsHTML(d.avg)}<small>${d.count} review${d.count === 1 ? '' : 's'}</small></div>
       <div class="rvs rvs-${esc(d.theme || 'pixo')}">${d.reviews.map((r, i) => reviewCard(r, i, d.theme || 'pixo')).join('')}</div>` : '<p class="empty">Reviews are on their way.</p>'}</section>
@@ -182,7 +185,7 @@ async function portfolio(el, id) {
       <div class="row" style="justify-content:center"><a class="pfcta" href="#book">Book your session</a>${wa ? `<a class="pfcta o" href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}${b.email ? `<a class="pfcta o" href="mailto:${esc(b.email)}">Email</a>` : ''}${b.momo ? `<button class="pfcta o" id="pay">Pay</button>` : ''}</div></div></section>
     <footer class="pffoot"><div class="pffc"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}">${b.intro ? `<p>${esc(String(b.intro).split(/(?<=[.!?])\s/)[0])}</p>` : ''}${socialHTML}</div>
       <div class="pffc"><h4>Explore</h4>${menu.filter(([to]) => to !== 'pf-contact').map(link).join('')}</div>
-      <div class="pffc"><h4>Book</h4><a href="#book">Book a session</a>${sessions.slice(0, 5).map(x => `<a href="#book/${esc(x.key)}">${esc(x.name)}</a>`).join('')}${d.frames ? '<a href="#frames">Frames & canvas</a>' : ''}</div>
+      <div class="pffc"><h4>Book</h4><a href="#book">Book a session</a>${sessions.slice(0, 5).map(x => `<a href="#book/${esc(x.key)}">${esc(x.name)}</a>`).join('')}${d.frames ? '<a href="#frames">Frames & canvas</a>' : ''}${d.pbooks ? '<a href="#photobook">Design a photobook</a>' : ''}</div>
       <div class="pffc"><h4>Visit & contact</h4>${b.address ? `<p>${esc(b.address)}</p>` : ''}${b.phones ? `<p>${esc(b.phones)}</p>` : ''}${b.email ? `<p><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></p>` : ''}${b.hours ? `<p>${esc(b.hours)}</p>` : ''}</div>
       <p class="pffl">© ${new Date().getFullYear()} ${esc(b.name || 'jOsei Media Hub')} · Photography & film</p></footer></div>`;
   pfWire(el, b);

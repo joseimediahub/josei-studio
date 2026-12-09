@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, scheduleState } from './logic.js';
+import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, PB_LAYOUTS, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -115,7 +115,7 @@ async function payable(b: Record<string, any>) {
     if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
     const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
     if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
-    return { amount, label: `${o.data.book ? "Photobook" : o.data.frame ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
+    return { amount, label: `${o.data.book || o.data.pbook ? "Photobook" : o.data.frame ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
   }
   if (what === 'photos') {
     const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', clean(b.s, 24)).limit(1).maybeSingle();
@@ -392,6 +392,80 @@ Deno.serve(async req => {
     }
 
     /* ----- portfolio ----- */
+    /* ----- photobook maker: #photobook (books and covers, a Drive upload session per photo, the order with its page layout) ----- */
+    if (b.a === 'pbook' || b.a === 'pbup' || b.a === 'porder') {
+      const s = await settings(), biz = s.business || {};
+      const albums = (s.store?.albums || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), w: +x.w || 30, h: +x.h || 30, price: +x.price, pages: Math.max(2, Math.round(+x.pages || 20)), extra: +x.extra || 0, desc: clean(x.desc, 200) }));
+      const covers = (s.store?.covers || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), type: clean(x.type, 10), colour: clean(x.colour, 12), price: +x.price || 0, out: !!x.out }));
+      if (b.a === 'pbook') return reply(200, { albums, covers, frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      if (!albums.length) return reply(400, { error: 'Photobooks are not on sale yet. Please WhatsApp us.' });
+      const who = clean(b.name, 80), proj = clean(b.proj, 40);
+      if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
+      if (!UUID.test(proj)) return reply(400, { error: 'Please start your book again.' });
+      if (b.a === 'pbup') {
+        const size = Math.round(+b.size || 0), name = clean(b.name2, 160) || 'photo.jpg', type = clean(b.type, 60);
+        if (!/^image\/(jpeg|png|webp)$/.test(type)) return reply(400, { error: 'Please use JPG or PNG photos.' });
+        if (!(size > 0) || size > 40 * 1024 ** 2) return reply(400, { error: `${name} is too big (40 MB is the most).` });
+        const origin = clean(req.headers.get('origin'), 200);
+        if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        // One folder per book inside "Photobook orders", shared view-only by link so the order screen shows the pages.
+        const { data: pr } = await db.from('studio_private').select('value').eq('key', 'pbook').maybeSingle();
+        const px = (pr?.value || {}) as Record<string, any>, now = Date.now();
+        px.ups = (Array.isArray(px.ups) ? px.ups : []).filter((t: number) => now - t < 3600_000);
+        if (px.ups.length >= 1500) return reply(429, { error: 'We are getting a lot of photobooks right now. Please try again in an hour or WhatsApp us.' });
+        px.dirs = Object.fromEntries(Object.entries(px.dirs || {}).filter(([, v]: any) => now - v[1] < 30 * 86400_000));
+        const tok = await driveToken();
+        const mk = async (nm: string, parent?: string) => {
+          const f = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ name: nm, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }) });
+          const id = (await f.json()).id; if (!id) throw new Error('Could not make the photobook folder.'); return id as string;
+        };
+        if (!px.folder) {
+          px.folder = await mk('Photobook orders (from clients)', (s.drive || {}).root);
+          await fetch(`https://www.googleapis.com/drive/v3/files/${px.folder}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+        }
+        if (!px.dirs[proj]) px.dirs[proj] = [await mk(`${today()} ${who}`, px.folder), now];
+        px.ups.push(now);
+        await db.from('studio_private').upsert({ key: 'pbook', value: px, updated_at: new Date().toISOString() });
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name', {
+          method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': type, origin },
+          body: JSON.stringify({ name, parents: [px.dirs[proj][0]], description: `Photobook photo from ${who}` }),
+        });
+        if (!r.ok) throw new Error('Google Drive did not accept the photo. Please try again.');
+        return reply(200, { url: r.headers.get('location') });
+      }
+      // porder
+      const al = albums.find((x: any) => x.id === clean(b.album, 24));
+      const cv = covers.length ? covers.find((x: any) => x.id === clean(b.cover, 24)) : null;
+      if (!al || (covers.length && !cv)) return reply(400, { error: 'Please choose your book and cover again.' });
+      const phone = clean(b.phone, 30), email = clean(b.email, 120);
+      if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
+      const photos = (Array.isArray(b.photos) ? b.photos : []).slice(0, 800).map((p: any) => ({ id: clean(p && p.id, 80), n: clean(p && p.n, 120), w: Math.round(+(p && p.w) || 0), h: Math.round(+(p && p.h) || 0) }));
+      if (!photos.length || photos.some((p: any) => !/^[\w-]{20,80}$/.test(p.id))) return reply(400, { error: 'Some photos did not arrive. Please press Send again.' });
+      const slot = (x: any) => (x && Number.isInteger(x.i) && x.i >= 0 && x.i < photos.length ? { i: x.i, x: Math.max(0, Math.min(100, +x.x || 50)), y: Math.max(0, Math.min(100, +x.y || 50)), z: Math.max(1, Math.min(3, +x.z || 1)) } : null);
+      const pagesIn = Array.isArray(b.pages) ? b.pages : [];
+      if (pagesIn.some((p: any) => !p || !PB_LAYOUTS[p.l])) return reply(400, { error: 'A page of your book is not right. Please open it again.' });
+      const pages = pagesIn.slice(0, 200).map((p: any) => ({ l: p.l, s: PB_LAYOUTS[p.l].s.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200) }));
+      const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), pr = albumPrice(al, cv, pages.length, qty);
+      if (!pr.ok) return reply(400, { error: pr.msg });
+      const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
+      if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
+      const { data: pv } = await db.from('studio_private').select('value').eq('key', 'pbook').maybeSingle();
+      const folder = ((pv?.value || {}) as any).dirs?.[proj]?.[0] || '';
+      const help = !!b.help, title = clean(b.title, 60), sub = clean(b.sub, 60);
+      const code = nextCode(await rows('order'), 'OR-');
+      const id = await insert('order', {
+        code, date: today(), gtitle: 'Photobook maker', vid, name: who, phone, email,
+        delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
+        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, cs: slot(b.cs), pages, photos, folder, help, qty },
+        items: [{ id: photos[0].id, n: `${pages.length} pages`, p: al.id, product: `Photobook: ${al.name}${cv ? ' · ' + cv.name : ''} · ${pages.length} pages`, price: pr.one, qty }],
+        subtotal: pr.total, total: pr.total, paid: 0, status: 'New',
+      });
+      const to = String(biz.notifyPhone || '').trim();
+      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} sent a photobook (${al.name}, ${pages.length} pages${help ? ', wants us to design it' : ''}). ${code}, ${pr.total} cedis.`).catch(() => {});
+      return reply(200, { ok: true, code, id, total: pr.total, payOn: !!(await psKey()) });
+    }
+
     /* ----- frames shop: #frames (frame list, a Drive upload session for the client's photo, the order) ----- */
     if (b.a === 'frames' || b.a === 'fup' || b.a === 'forder') {
       const s = await settings(), biz = s.business || {};
@@ -487,7 +561,7 @@ Deno.serve(async req => {
       return reply(200, {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
-        frames: (s.store?.frames || []).length,
+        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length,
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };

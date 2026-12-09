@@ -299,3 +299,78 @@ export function printDpi(px, py, inW, inH, zoom = 1) {
   const along = px / py > inW / inH ? py / inH : px / inW; // the side that fills the window decides
   return Math.round(along / Math.max(1, num(zoom)));
 }
+
+/* ---------- photobook designer (#photobook): the client lays out their own book, page by page ---------- */
+/** Books: "name | page size in cm WxH | price | pages included | price per extra 2 pages | description". */
+export function parseAlbums(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && num(x[2]) > 0).map(([name, size, price, pages, extra, desc], i) => {
+    const m = String(size || '').match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+    const w = m ? +m[1] : 30, h = m ? +m[2] : 30;
+    return { id: 'a' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name, w, h, price: money(price), pages: Math.max(2, Math.round(num(pages) / 2) * 2 || 20), extra: money(extra), desc: desc || '' };
+  });
+}
+export const albumsText = list => (list || []).map(a => [a.name, `${a.w}x${a.h}`, a.price, a.pages, a.extra || '', a.desc].join(' | ').replace(/( \| )+$/, '')).join('\n');
+export const COVER_TYPES = { photo: 'Photo cover', leather: 'Leather', suede: 'Suede', lux: 'Lux', linen: 'Linen' };
+/** Covers: "name | type (photo, leather, suede, lux, linen) | colour | extra price | out (if out of stock)". */
+export function parseCovers(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0]).map(([name, type, colour, price, out], i) => ({
+    id: 'c' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name,
+    type: COVER_TYPES[String(type || '').toLowerCase()] ? String(type).toLowerCase() : 'photo', colour: colour || '', price: money(price), out: /^(out|no|sold)/i.test(out || ''),
+  }));
+}
+export const coversText = list => (list || []).map(c => [c.name, c.type, c.colour, c.price || '', c.out ? 'out' : ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+/** Price of a book: base price, plus each extra 2 pages over the included pages, plus the cover; times copies. */
+export function albumPrice(album, cover, pages, qty = 1) {
+  if (!album) return { ok: false, total: 0, msg: 'Please choose a book.' };
+  pages = Math.round(num(pages)); qty = Math.max(1, Math.min(20, Math.round(num(qty) || 1)));
+  if (pages < 2 || pages % 2) return { ok: false, total: 0, msg: 'A book needs an even number of pages.' };
+  if (pages > 200) return { ok: false, total: 0, msg: 'A book can have up to 200 pages.' };
+  if (pages < album.pages) return { ok: false, total: 0, msg: `This book has at least ${album.pages} pages.` };
+  if (cover && cover.out) return { ok: false, total: 0, msg: `The ${cover.name} cover is out of stock.` };
+  const extraPages = pages - album.pages;
+  const one = money(num(album.price) + (extraPages / 2) * num(album.extra) + num(cover && cover.price));
+  return { ok: true, one, extraPages, total: money(one * qty), msg: '' };
+}
+/** Page layouts: photo slots as [left, top, width, height] in % of the page. */
+export const PB_LAYOUTS = {
+  full: { n: 1, name: 'Full page', s: [[0, 0, 100, 100]] },
+  one: { n: 1, name: 'One, with border', s: [[8, 8, 84, 84]] },
+  cap: { n: 1, name: 'One, with words', s: [[8, 7, 84, 70]], text: true },
+  two: { n: 2, name: 'Two side by side', s: [[5, 10, 43.5, 80], [51.5, 10, 43.5, 80]] },
+  twoh: { n: 2, name: 'Two, one above the other', s: [[10, 5, 80, 43.5], [10, 51.5, 80, 43.5]] },
+  three: { n: 3, name: 'One big, two small', s: [[5, 5, 56, 90], [64, 5, 31, 43.5], [64, 51.5, 31, 43.5]] },
+  threer: { n: 3, name: 'Two small, one big', s: [[5, 5, 31, 43.5], [5, 51.5, 31, 43.5], [39, 5, 56, 90]] },
+  four: { n: 4, name: 'Four', s: [[5, 5, 43.5, 43.5], [51.5, 5, 43.5, 43.5], [5, 51.5, 43.5, 43.5], [51.5, 51.5, 43.5, 43.5]] },
+  six: { n: 6, name: 'Six', s: [[4, 5, 29, 43.5], [35.5, 5, 29, 43.5], [67, 5, 29, 43.5], [4, 51.5, 29, 43.5], [35.5, 51.5, 29, 43.5], [67, 51.5, 29, 43.5]] },
+};
+/**
+ * Lay out photos over the pages, in order. photos: [{ k, w, h }]; pages: how many pages (even) at least.
+ * Fills every page, using bigger layouts where there are more photos; adds pages (in twos) when needed.
+ * Returns pages: [{ l, s: [{ k, x: 50, y: 50, z: 1 } | null], t: '' }].
+ */
+export function autoBuild(photos, pages) {
+  const list = (photos || []).filter(p => p && p.k);
+  const need = Math.ceil(list.length / 4); // about 4 photos a page at most when the book runs out of pages
+  let n = Math.max(2, Math.round(num(pages)) || 2, need + (need % 2));
+  if (n % 2) n++;
+  const out = [];
+  let i = 0;
+  for (let pg = 0; pg < n; pg++) {
+    const left = list.length - i, pagesLeft = n - pg;
+    let k = left <= 0 ? 0 : Math.min(6, Math.max(1, Math.ceil(left / pagesLeft)));
+    if (k === 5) k = 4;
+    const ph = list.slice(i, i + k);
+    let l = 'one';
+    if (k === 1) l = pg % 3 === 0 ? 'full' : 'one';
+    else if (k === 2) l = ph.every(p => p.w > p.h) ? 'twoh' : 'two';
+    else if (k === 3) l = pg % 2 ? 'threer' : 'three';
+    else if (k === 4) l = 'four';
+    else if (k === 6) l = 'six';
+    const L = PB_LAYOUTS[l];
+    out.push({ l, s: L.s.map((_, j) => (ph[j] ? { k: ph[j].k, x: 50, y: 50, z: 1 } : null)), t: '' });
+    i += ph.length;
+  }
+  return out;
+}
+/** Print sharpness (dpi) of a photo in a slot. page: { w, h } in cm; slot: [l, t, w, h] in %. */
+export const slotDpi = (photo, page, slot, z = 1) => (photo && page && slot ? printDpi(photo.w, photo.h, page.w * slot[2] / 100 / 2.54, page.h * slot[3] / 100 / 2.54, z) : 0);

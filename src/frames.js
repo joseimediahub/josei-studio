@@ -9,7 +9,7 @@ import { FRAME_STYLES, sizeInches, framePrice, printDpi } from './logic.js';
 import { framed, printSize, swatch } from './framekit.js';
 import { payButton, wirePay } from './pay.js';
 
-async function api(body) {
+export async function api(body) {
   const c = getConfig();
   if (!c) throw new Error('This page is not connected yet.');
   const r = await fetch(c.url + '/functions/v1/studio-public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey }, body: JSON.stringify(body) });
@@ -17,7 +17,7 @@ async function api(body) {
   if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again or WhatsApp us.');
   return j;
 }
-const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('jsg-v', v); } return v; };
+export const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('jsg-v', v); } return v; };
 const cm = n => Math.round(n * 2.54);
 const SOFA = '<svg class="fwsofa" viewBox="0 0 200 70" aria-hidden="true"><path d="M8 30q0-10 10-10h164q10 0 10 10v8H8z" fill="#8d7b6a"/><rect x="2" y="34" width="196" height="26" rx="8" fill="#a08c79"/><rect x="18" y="38" width="80" height="14" rx="5" fill="#b49f8b"/><rect x="102" y="38" width="80" height="14" rx="5" fill="#b49f8b"/><rect x="12" y="60" width="6" height="10" fill="#5b4a3b"/><rect x="182" y="60" width="6" height="10" fill="#5b4a3b"/></svg>';
 
