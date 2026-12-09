@@ -425,7 +425,7 @@ Deno.serve(async req => {
       return reply(200, {
         code: clean(d.code, 20), first: clean(String(d.name || '').split(' ')[0], 40), status: clean(d.status, 20),
         album: B.album, cover: B.cover, title: clean(B.title, 60), sub: clean(B.sub, 60), gap: PB_GAPS[B.gap] ? B.gap : 'classic', sp: B.sp || null,
-        cs: B.cs || null, pages: (B.pages || []).slice(0, 200), photos: (B.photos || []).map((p: any) => clean(p.id, 80)), notes, ok: pf.ok || null,
+        cs: B.cs || null, cd: B.cd || '', cc: B.cc || '', cx: B.cx || [], pages: (B.pages || []).slice(0, 200), photos: (B.photos || []).map((p: any) => clean(p.id, 80)), notes, ok: pf.ok || null,
       });
     }
 
@@ -506,7 +506,7 @@ Deno.serve(async req => {
       const id = await insert('order', {
         code, track, ready, date: today(), gtitle: 'Photobook maker', vid, name: who, phone, email,
         delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
-        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, gap, sp: b.sp && typeof b.sp === 'object' ? pbSpace(b.sp) : null, cs: slot(b.cs), pages, photos, folder, help, qty },
+        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, gap, sp: b.sp && typeof b.sp === 'object' ? pbSpace(b.sp) : null, cs: slot(b.cs), cd: /^[a-z]{2,12}$/.test(String(b.cd || '')) ? b.cd : '', cc: col(b.cc), cx: (Array.isArray(b.cx) ? b.cx : []).slice(0, 2).map(slot), pages, photos, folder, help, qty },
         items: [{ id: photos[0].id, n: `${pages.length} pages`, p: al.id, product: `Photobook: ${al.name}${cv ? ' · ' + cv.name : ''} · ${pages.length} pages`, price: pr.one, qty }],
         subtotal: pr.total, total: pr.total, paid: 0, status: 'New',
       });

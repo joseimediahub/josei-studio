@@ -5,7 +5,7 @@ import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, photoFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
 import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText } from './logic.js';
-import { pageHTML, coverHTML, bookGap } from './pbkit.js';
+import { pageHTML, coverSpread, bookGap, pbFonts } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
@@ -1894,8 +1894,9 @@ function orderSheet(id) {
 /** A frame order: the client's photo in the frame they chose, cropped the way they placed it. */
 /** A photobook made in the client's designer: every page as they laid it out, with links to the photos. */
 function pbookView(o) {
+  pbFonts();
   const B = o.pbook, a = B.album, src = k => (B.photos[k] ? thumb(B.photos[k].id, 800) : '');
-  const P = { title: B.title, sub: B.sub, cs: B.cs && { ...B.cs, k: B.cs.i } };
+  const P = { title: B.title, sub: B.sub, cs: B.cs && { ...B.cs, k: B.cs.i }, cd: B.cd, cc: B.cc, cx: (B.cx || []).map(x => x && { ...x, k: x.i }), pages: B.pages.map(p => ({ s: p.s.map(s => s && { ...s, k: s.i }) })) };
   const pages = B.pages.map(p => ({ ...p, s: p.s.map(s => s && { ...s, k: s.i }), bg: p.bg ? { ...p.bg, k: p.bg.i } : undefined }));
   const spreads = []; for (let i = 0; i < pages.length; i += 2) spreads.push([i, i + 1]);
   return `<div class="note-card card mb pbov"><b>📖 ${esc(a.name)}</b> · ${a.w} × ${a.h} cm · ${pages.length} pages${B.cover ? ` · ${esc(B.cover.name)} cover` : ''} · ${B.qty || 1} cop${(B.qty || 1) === 1 ? 'y' : 'ies'} · ${B.photos.length} photos${B.help ? '<br><b>They asked us to design or tidy it up.</b>' : ''}
@@ -1904,7 +1905,7 @@ function pbookView(o) {
       <a class="btn sm" href="${publicLink('photobook', 'proof/' + o.track)}" target="_blank" rel="noopener">${ic('link')}Open the book link</a>
       <a class="btn sm" target="_blank" rel="noopener" href="${M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, here is your photobook to check. Flip through it, pin a note on any spread you want changed, and press Approve when you are happy: ${publicLink('photobook', 'proof/' + o.track)}`))}">${ic('wa')}Send it to them</a></div>
       ${(o.proof?.notes || []).length ? `<ul class="pbov-n">${o.proof.notes.map(n => `<li><b>${n.s === 0 ? 'Cover' : `Spread ${n.s} (pages ${2 * n.s - 1}–${2 * n.s})`}</b> ${esc(n.t)}<small>${esc(n.by || '')} · ${esc(String(n.at).slice(0, 16).replace('T', ' '))}</small></li>`).join('')}</ul>` : ''}` : ''}
-    <div class="pbov-s"><figure>${coverHTML(P, a, B.cover, src)}<figcaption>Cover</figcaption></figure>${spreads.map(([x, y]) => `<figure><span>${pageHTML(pages[x], a, src, { num: x + 1, gap: bookGap(B, a) })}${pageHTML(pages[y], a, src, { num: y + 1, gap: bookGap(B, a) })}</span><figcaption>${x + 1}–${y + 1}</figcaption></figure>`).join('')}</div>
+    <div class="pbov-s"><figure><span>${coverSpread(P, a, B.cover, src).join('')}</span><figcaption>Cover${B.cd ? ' (back and front)' : ''}</figcaption></figure>${spreads.map(([x, y]) => `<figure><span>${pageHTML(pages[x], a, src, { num: x + 1, gap: bookGap(B, a) })}${pageHTML(pages[y], a, src, { num: y + 1, gap: bookGap(B, a) })}</span><figcaption>${x + 1}–${y + 1}</figcaption></figure>`).join('')}</div>
     ${B.folder ? `<a class="btn sm" href="https://drive.google.com/drive/folders/${encodeURIComponent(B.folder)}" target="_blank" rel="noopener">${ic('out')}Open the photos folder</a>` : ''}
     <p class="hint">Words on pages: ${pages.map((p, i) => (p.t ? `p${i + 1} “${esc(p.t)}”` : '')).filter(Boolean).join(' · ') || 'none'}. Boxes show the part of each photo they chose.</p></div>`;
 }
