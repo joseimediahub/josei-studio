@@ -35,7 +35,7 @@ const ICO = {
   down: 'M12 3v12M7 10l5 5 5-5M5 21h14', share: 'M4 12v8h16v-8M12 3v13M7 8l5-5 5 5', x: 'M18 6L6 18M6 6l12 12',
   l: 'M15 18l-6-6 6-6', r: 'M9 18l6-6-6-6', play: 'M7 4l13 8-13 8z', pause: 'M7 4h4v16H7zM14 4h4v16h-4z',
   cart: 'M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6M10 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2M18 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2',
-  note: 'M4 4h16v12H8l-4 4zM8 9h8M8 12h5', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z',
+  check: 'M5 12.5l4.5 4.5L19 7.5', note: 'M4 4h16v12H8l-4 4zM8 9h8M8 12h5', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z',
 };
 const svg = (k, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('jsg-v', v); } return v; };
@@ -120,6 +120,7 @@ export async function galleryPage(el, slug) {
   let faceIds = null; // photos matched by the guest's selfie
   const bought = new Set(d.bought || []), sale = d.dprice > 0 && d.payOn;
   const canDl = id => d.dl || bought.has(id);
+  const picked = new Set(); // photos the client ticked to download
   const pins = { ...(d.pins || {}) }; // spots the client pointed at: { photoId: [{ x, y, t }] }
   const setFiles = () => (st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const shown = () => (st.not ? setFiles().filter(x => !favs.has(x.id)) : st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
@@ -169,15 +170,29 @@ export async function galleryPage(el, slug) {
     const f = shown();
     document.querySelectorAll('#sets [data-s]').forEach(b => b.setAttribute('aria-pressed', !st.only && +b.dataset.s === st.set));
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
-    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"><i></i>${img(x.id, 800, x.n)}${wmark}
+    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"${picked.has(x.id) ? ' class="cgpicked"' : ''}><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${img(x.id, 800, x.n)}${wmark}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
       : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
-    grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; lightbox(+fg.dataset.i); });
+    grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; const pk = fg.querySelector('[data-pk]'); if (picked.size && pk) return togglePick(pk.dataset.pk); lightbox(+fg.dataset.i); });
+    grid.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => togglePick(b.dataset.pk));
     grid.querySelectorAll('[data-h]').forEach(b => b.onclick = () => toggleFav(b.dataset.h));
     grid.querySelectorAll('[data-d]').forEach(b => b.onclick = () => downloadOne(b.dataset.d));
     grid.querySelectorAll('[data-o]').forEach(b => b.onclick = () => orderSheet(b.dataset.o));
     grid.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buySheet(b.dataset.buy));
-    paintLimit(); paintFilter();
+    paintLimit(); paintFilter(); paintPick();
+  };
+  /* tick photos, then download just those (phones: straight to the photo gallery, no zip) */
+  const togglePick = id => { if (picked.has(id)) picked.delete(id); else picked.add(id); drawGrid(); };
+  const paintPick = () => {
+    let b = document.getElementById('cgpkbar');
+    if (!picked.size) { if (b) b.remove(); const a = document.getElementById('da2'); if (a) a.hidden = false; return; }
+    if (!b) { b = document.createElement('div'); b.id = 'cgpkbar'; b.className = 'cgpkbar'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Selected photos'); document.body.appendChild(b); }
+    const a = document.getElementById('da2'); if (a) a.hidden = true;
+    const vis = shown().filter(x => canDl(x.id));
+    b.innerHTML = `<b>${picked.size} selected</b>${vis.some(x => !picked.has(x.id)) ? `<button class="cglk" id="pkall">Select all ${vis.length}</button>` : ''}<button class="cgb" id="pkdl">${svg('down')}${isPhone() ? 'Save to phone' : 'Download'}</button><button class="cglk" id="pkclr">Clear</button>`;
+    b.querySelector('#pkdl').onclick = () => { const list = all.filter(x => picked.has(x.id)); downloadMany(list, `${list.length} selected`); };
+    b.querySelector('#pkclr').onclick = () => { picked.clear(); drawGrid(); };
+    const pa = b.querySelector('#pkall'); if (pa) pa.onclick = () => { vis.forEach(x => picked.add(x.id)); drawGrid(); };
   };
   /* Pixieset-style filter while choosing: all · chosen · not chosen yet */
   const paintFilter = () => {
@@ -288,7 +303,23 @@ export async function galleryPage(el, slug) {
     catch { location.href = DLNAV(id); logDl(1); }
   }));
 
-  const downloadMany = (list, label) => okPin(() => pickSize(sz => (canShareFiles() ? phoneBatches(list, sz, label) : zipAll(list, sz, label))));
+  const downloadMany = (list, label) => okPin(() => pickSize(sz => (list.length === 1 ? downloadOne(list[0].id) : canShareFiles() ? phoneBatches(list, sz, label) : isPhone() ? oneByOne(list, sz) : zipAll(list, sz, label))));
+  /* phones that cannot share files: save each photo on its own (Android puts them in the gallery) */
+  async function oneByOne(list, sz) {
+    let box = null;
+    const close = modal(`<h2>Saving ${list.length} photos</h2><p>Each photo saves on its own and shows in your phone's gallery. Keep this page open.</p><div class="cgprog"><i id="pg"></i></div><p id="pm" class="cgnote"></p>`, m => { box = m; });
+    let ok = 0;
+    for (let i = 0; i < list.length && box.isConnected; i++) {
+      const f = list[i], pm = document.getElementById('pm'), pg = document.getElementById('pg');
+      if (pm) pm.textContent = `${i + 1} of ${list.length}: ${f.n}`;
+      try { saveBlob(asFile(f, await fetchFile(f.id, sz), sz), fileName(f, sz)); ok++; [...blobs.keys()].filter(k => k.startsWith(f.id)).forEach(k => blobs.delete(k)); } catch { /* skip */ }
+      if (pg) pg.style.width = Math.round((i + 1) / list.length * 100) + '%';
+      await new Promise(r => setTimeout(r, 700)); // phones block too many downloads at once
+    }
+    if (ok) logDl(ok);
+    close();
+    toast(ok === list.length ? `${ok} photos saved 🎉` : `${ok} of ${list.length} photos saved`);
+  }
   function phoneBatches(list, sz, label) {
     const N = 10, groups = [];
     for (let i = 0; i < list.length; i += N) groups.push(list.slice(i, i + N));
@@ -323,14 +354,14 @@ export async function galleryPage(el, slug) {
     let cancelled = false;
     const close = modal(`<h2>Downloading ${list.length} photos</h2><p>${writer ? 'Saving straight to the file you chose.' : 'Your zip downloads when it is ready.'} Keep this page open.</p><div class="cgprog"><i id="pg"></i></div><p id="pm" class="cgnote">Starting…</p><button class="cgskip" id="cx">Cancel</button>`, (m, done) => { m.querySelector('#cx').onclick = () => { cancelled = true; done(); }; });
     const bar = () => document.getElementById('pg'), msg = t => { const x = document.getElementById('pm'); if (x) x.textContent = t; };
-    let part = 1, chunks = [], bytes = 0, zip = null, finished = null;
+    let part = 1, chunks = [], bytes = 0, zip = null, finished = null, split = false;
     const startZip = () => {
       chunks = []; bytes = 0;
       finished = new Promise(res => {
         zip = new Zip((err, chunk, final) => { if (err) return; if (writer) writer.write(chunk); else chunks.push(chunk); if (final) res(); });
       });
     };
-    const endZip = async () => { zip.end(); await finished; if (!writer) saveBlob(new Blob(chunks, { type: 'application/zip' }), `${base}${label ? ' - ' + label : ''}${part > 1 || bytes > 0 && list.length > 0 ? ' (part ' + part + ')' : ''}.zip`); };
+    const endZip = async () => { zip.end(); await finished; if (!writer) saveBlob(new Blob(chunks, { type: 'application/zip' }), `${base}${label ? ' - ' + label : ''}${split ? ' (part ' + part + ')' : ''}.zip`); };
     startZip();
     const names = new Set();
     for (let i = 0; i < list.length && !cancelled; i++) {
@@ -339,7 +370,7 @@ export async function galleryPage(el, slug) {
       let blob;
       try { blob = await fetchFile(f.id, sz); } catch { msg(`Skipped ${f.n} (could not get it)`); continue; }
       [...blobs.keys()].filter(k => k.startsWith(f.id)).forEach(k => blobs.delete(k));
-      if (!writer && bytes + blob.size > PART && bytes > 0) { await endZip(); part++; startZip(); }
+      if (!writer && bytes + blob.size > PART && bytes > 0) { split = true; await endZip(); part++; startZip(); }
       let nm = fileName(f, sz); while (names.has(nm)) nm = nm.replace(/(\.[^.]+)$/, '_1$1'); names.add(nm);
       const entry = new ZipPassThrough(nm); zip.add(entry);
       entry.push(new Uint8Array(await blob.arrayBuffer()), true);
