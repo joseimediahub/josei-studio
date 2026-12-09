@@ -5,7 +5,7 @@ import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, photoFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
 import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText } from './logic.js';
-import { pageHTML, coverHTML } from './pbkit.js';
+import { pageHTML, coverHTML, bookGap } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
@@ -1896,10 +1896,15 @@ function orderSheet(id) {
 function pbookView(o) {
   const B = o.pbook, a = B.album, src = k => (B.photos[k] ? thumb(B.photos[k].id, 800) : '');
   const P = { title: B.title, sub: B.sub, cs: B.cs && { ...B.cs, k: B.cs.i } };
-  const pages = B.pages.map(p => ({ ...p, s: p.s.map(s => s && { ...s, k: s.i }) }));
+  const pages = B.pages.map(p => ({ ...p, s: p.s.map(s => s && { ...s, k: s.i }), bg: p.bg ? { ...p.bg, k: p.bg.i } : undefined }));
   const spreads = []; for (let i = 0; i < pages.length; i += 2) spreads.push([i, i + 1]);
   return `<div class="note-card card mb pbov"><b>📖 ${esc(a.name)}</b> · ${a.w} × ${a.h} cm · ${pages.length} pages${B.cover ? ` · ${esc(B.cover.name)} cover` : ''} · ${B.qty || 1} cop${(B.qty || 1) === 1 ? 'y' : 'ies'} · ${B.photos.length} photos${B.help ? '<br><b>They asked us to design or tidy it up.</b>' : ''}
-    <div class="pbov-s"><figure>${coverHTML(P, a, B.cover, src)}<figcaption>Cover</figcaption></figure>${spreads.map(([x, y]) => `<figure><span>${pageHTML(pages[x], a, src, { num: x + 1 })}${pageHTML(pages[y], a, src, { num: y + 1 })}</span><figcaption>${x + 1}–${y + 1}</figcaption></figure>`).join('')}</div>
+    ${B.sp ? `<br>Spacing: <b>${B.sp.e} cm round the edge, ${B.sp.g} cm between photos</b>` : B.gap && B.gap !== 'classic' ? `<br>Spacing: <b>${B.gap === 'none' ? 'edge to edge' : 'thin lines'}</b>` : ''}
+    ${o.track ? `<div class="pbov-p"><span>${o.proof?.ok ? `<b class="ok">✓ Approved${o.proof.ok.name ? ' by ' + esc(o.proof.ok.name) : ''}</b> ${esc(dayLabel(o.proof.ok.at.slice(0, 10)))}` : '<b>Waiting for approval</b>'} · tracking code <b>${esc(o.track)}</b>${o.ready ? ` · promised ${esc(dayLabel(o.ready.from))} – ${esc(dayLabel(o.ready.to))}` : ''}</span>
+      <a class="btn sm" href="${publicLink('photobook', 'proof/' + o.track)}" target="_blank" rel="noopener">${ic('link')}Open the book link</a>
+      <a class="btn sm" target="_blank" rel="noopener" href="${M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, here is your photobook to check. Flip through it, pin a note on any spread you want changed, and press Approve when you are happy: ${publicLink('photobook', 'proof/' + o.track)}`))}">${ic('wa')}Send it to them</a></div>
+      ${(o.proof?.notes || []).length ? `<ul class="pbov-n">${o.proof.notes.map(n => `<li><b>${n.s === 0 ? 'Cover' : `Spread ${n.s} (pages ${2 * n.s - 1}–${2 * n.s})`}</b> ${esc(n.t)}<small>${esc(n.by || '')} · ${esc(String(n.at).slice(0, 16).replace('T', ' '))}</small></li>`).join('')}</ul>` : ''}` : ''}
+    <div class="pbov-s"><figure>${coverHTML(P, a, B.cover, src)}<figcaption>Cover</figcaption></figure>${spreads.map(([x, y]) => `<figure><span>${pageHTML(pages[x], a, src, { num: x + 1, gap: bookGap(B, a) })}${pageHTML(pages[y], a, src, { num: y + 1, gap: bookGap(B, a) })}</span><figcaption>${x + 1}–${y + 1}</figcaption></figure>`).join('')}</div>
     ${B.folder ? `<a class="btn sm" href="https://drive.google.com/drive/folders/${encodeURIComponent(B.folder)}" target="_blank" rel="noopener">${ic('out')}Open the photos folder</a>` : ''}
     <p class="hint">Words on pages: ${pages.map((p, i) => (p.t ? `p${i + 1} “${esc(p.t)}”` : '')).filter(Boolean).join(' · ') || 'none'}. Boxes show the part of each photo they chose.</p></div>`;
 }
@@ -2123,6 +2128,7 @@ function settings() {
     ['hours', 'Opening hours (portfolio footer)', 'text', { ph: 'Mon–Sat, 8am–6pm' }], ['replyTime', 'We reply within (portfolio)', 'text', { ph: '24 hours' }],
     ['frameNote', 'Frames and photobooks: delivery and turnaround', 'text', { wide: 1, ph: 'Ready in 2–3 working days. Pick up in Bolga or we deliver.' }],
     ['frameDays', 'Frames: working days until ready (e.g. 2-3)', 'text', { ph: '2-3' }],
+    ['pbDays', 'Photobooks: working days until ready (e.g. 5-7)', 'text', { ph: '5-7' }],
     ['frameLocs', 'Frames checkout: pick-up points and delivery areas, one per line (“Pickup: name | fee” or “Delivery: area | fee”)', 'area', { wide: 1, ph: 'Pickup: Studio, GNA Building, Bolgatanga | 0\nDelivery: Bolgatanga town | 20\nDelivery: Navrongo | 40' }],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
   const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'], ['bookFrom', 'Booking page: first start time (hour, e.g. 8)', 'num'], ['bookTo', 'Booking page: last start time (hour, e.g. 17)', 'num'], ['slotMins', 'Booking page: minutes between start times', 'num'],
@@ -2151,7 +2157,7 @@ settings.after = () => {
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
-  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'frameDays', 'frameLocs', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
+  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'frameDays', 'pbDays', 'frameLocs', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
   wireSkins($('main')); wireHeroPics();

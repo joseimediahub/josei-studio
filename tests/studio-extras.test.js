@@ -99,7 +99,7 @@ describe('frames', () => {
   });
 });
 
-import { parseAlbums, albumsText, parseCovers, coversText, albumPrice, autoBuild, PB_LAYOUTS, slotDpi } from '../src/logic.js';
+import { parseAlbums, albumsText, parseCovers, coversText, albumPrice, autoBuild, PB_LAYOUTS, slotDpi, layoutFit, bestLayouts, pageCounts, spreadOptions, pageRects, storyOrder, markDups } from '../src/logic.js';
 describe('photobook designer', () => {
   const A = parseAlbums('A4 Landscape | 30x21 | 650 | 20 | 40 | Hard cover\n12x12 Square | 30x30 | 900 | 20 | 50\nbad line | 20x20 | 0');
   const C = parseCovers('Photo cover | photo | | 0\nBrown leather | leather | #6b3f22 | 150\nGold suede | suede | #e5c07b | 120 | out');
@@ -123,11 +123,36 @@ describe('photobook designer', () => {
     const pages = autoBuild(ph, 20);
     expect(pages.length).toBe(20);
     const used = pages.flatMap(p => p.s).filter(Boolean).map(s => s.k);
-    expect(used).toEqual(ph.map(p => p.k));
+    expect(used.slice().sort()).toEqual(ph.map(p => p.k).sort());
     pages.forEach(p => expect(p.s.length).toBe(PB_LAYOUTS[p.l].n));
     const many = autoBuild(Array.from({ length: 130 }, (_, i) => ({ k: 'q' + i, w: 1, h: 1 })), 20);
     expect(many.length % 2).toBe(0);
     expect(many.flatMap(p => p.s).filter(Boolean).length).toBe(130);
+  });
+  it('lays out like a designer: tall photos in tall boxes, no near copies, story order, shuffle, spacing', () => {
+    const page = { w: 30, h: 21 }, tall = { k: 't', w: 2000, h: 3000 }, wide = { k: 'w', w: 3000, h: 2000 };
+    expect(layoutFit('two', [tall, tall], page).cost).toBeLessThan(layoutFit('twoh', [tall, tall], page).cost);
+    expect(bestLayouts([wide, wide, wide], { w: 21, h: 30 })[0]).toBe('trioh');
+    const f = layoutFit('three', [wide, tall, wide], page); expect(f.order[0]).toBe(1); // the big tall box gets the tall photo
+    expect(pageCounts(10, 20).reduce((a, b) => a + b, 0)).toBe(10);
+    const c = pageCounts(110, 20); expect(c.reduce((a, b) => a + b, 0)).toBe(110); expect(Math.max(...c)).toBeLessThanOrEqual(6); expect(Math.min(...c)).toBeGreaterThan(0);
+    const ph = Array.from({ length: 50 }, (_, i) => ({ k: 'p' + i, w: 3000, h: 2000, dup: i % 5 === 4 }));
+    const used = autoBuild(ph, 20, page).flatMap(p => p.s).filter(Boolean).map(s => s.k);
+    expect(used.length).toBe(40); expect(used).not.toContain('p4');
+    expect(autoBuild(ph.slice(0, 10), 20, page).flatMap(p => p.s).filter(Boolean).length).toBe(10); // too few: copies are used too
+    expect(storyOrder([{ k: 'b', t: 5 }, { k: 'a', t: 2 }, { k: 'c', name: 'IMG_10' }, { k: 'd', name: 'IMG_9' }]).map(p => p.k)).toEqual(['d', 'c', 'a', 'b']);
+    const opts = spreadOptions([wide, tall, wide, tall, wide], page);
+    expect(opts.length).toBeGreaterThan(3);
+    opts.forEach(o => expect(o.pages.flatMap(p => p.s).filter(Boolean).length).toBe(5));
+    const r = pageRects('four', 'none'); expect(r[0][0]).toBe(0); expect(r[3][0] + r[3][2]).toBeCloseTo(100, 1);
+    expect(r[1][0] - (r[0][0] + r[0][2])).toBeCloseTo(0.5, 1); // edge to edge: only a hairline between photos
+    const t = pageRects('three', 'none'); expect(t[1][0] - (t[0][0] + t[0][2])).toBeCloseTo(0.5, 1); expect(t[2][1] - (t[1][1] + t[1][3])).toBeCloseTo(0.5, 1);
+    expect(pageRects('four', 'classic')).toBe(PB_LAYOUTS.four.s);
+  });
+  it('spots near copies and keeps the sharpest of a burst', () => {
+    const ph = [{ k: 'a', t: 1000, hash: 'ffff0000ffff0000', q: 300 }, { k: 'b', t: 4000, hash: 'ffff0000ffff0001', q: 500 }, { k: 'c', t: 9000, hash: '0f0f0f0f0f0f0f0f', q: 100 }, { k: 'd', t: 90000, hash: '0f0f0f0f0f0f0f0f', q: 50 }];
+    markDups(ph);
+    expect(ph.map(p => p.dup)).toEqual([true, false, false, false]); // a is a softer copy of b; d is the same picture but much later
   });
   it('works out print sharpness in a slot', () => {
     expect(slotDpi({ w: 3600, h: 2400 }, { w: 30.48, h: 30.48 }, [0, 0, 100, 100])).toBe(200);
@@ -151,5 +176,17 @@ describe('frames checkout', () => {
     const b = boxFromCrop(c, ia, wa);
     expect(b.x).toBeCloseTo(0.1, 2); expect(b.y).toBeCloseTo(0.2, 2); expect(b.w).toBeCloseTo(0.3, 2);
     expect(cropFromBox({ x: 0, y: 0, w: 1 }, 1, 1)).toMatchObject({ x: 50, y: 50, z: 1 });
+  });
+});
+
+import { pbSpace } from '../src/logic.js';
+import { pageRects as pr2 } from '../src/logic.js';
+describe('photobook spacing in centimetres', () => {
+  it('puts the edge and the gaps where the designer set them', () => {
+    expect(pbSpace({ e: 9, g: -1 })).toEqual({ e: 4, g: 0 });
+    const r = pr2('two', { e: 1.5, g: 0.3, w: 30, h: 30 });
+    expect(r[0][0]).toBeCloseTo(5, 1); // 1.5 cm of 30 cm
+    expect(r[1][0] - (r[0][0] + r[0][2])).toBeCloseTo(1, 1); // 0.3 cm gap
+    expect(pr2('full', { e: 0, g: 0, w: 30, h: 20 })[0]).toEqual([0, 0, 100, 100]);
   });
 });

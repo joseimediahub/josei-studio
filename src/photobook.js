@@ -1,12 +1,15 @@
-// #photobook — the photobook maker (ideas from Butterfly Print's album maker and photobook.page):
+// #photobook — the photobook maker (ideas from Butterfly Print's album maker, photobook.page and Layzbooks):
 // pick the book (size, pages) and the cover (photo, leather, suede…), import photos (they stay on the
-// client's device until they order, kept in IndexedDB so a refresh loses nothing), Auto build lays them
-// out, then the client changes layouts, drags photos into boxes, pans and zooms, adds words, flips
-// through a preview, gets a check for empty boxes and blurry photos, and orders. Only the photos used are
-// sent, into one Drive folder per book; the order (with the page layout) shows under Print orders.
+// client's device until they order, kept in IndexedDB so a refresh loses nothing). On import each photo
+// gets a small thumbnail and a screen-size copy, so a 60-page book with hundreds of photos stays quick;
+// the full photo is only read when it is sent to the lab. Auto build lays the book out like a designer
+// (story order, tall photos in tall boxes, near copies left out, the sharpest shot as the feature),
+// Shuffle tries other layouts for a spread, photos can be swapped and recropped, the spacing changed,
+// the book flipped through like a real one with numbered photos, then checked and ordered. After the
+// order the client gets a tracking code and a link to share the book, pin notes on spreads and approve it.
 import { esc, fmt } from './ui.js';
-import { COVER_TYPES, PB_LAYOUTS, albumPrice, autoBuild, slotDpi } from './logic.js';
-import { pageHTML, coverHTML, coverFace } from './pbkit.js';
+import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
+import { pageHTML, coverHTML, coverFace, pageBg, bookGap, PB_TEX, PB_FONTS } from './pbkit.js';
 import { api, visitor } from './frames.js';
 import { payButton, wirePay } from './pay.js';
 
@@ -21,15 +24,77 @@ async function kv(key, val) {
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
-const blank = () => ({ id: crypto.randomUUID(), album: '', cover: '', title: '', sub: '', help: false, qty: 1, photos: [], pages: [], cs: null, up: {} });
+const blank = () => ({ id: crypto.randomUUID(), album: '', cover: '', title: '', sub: '', help: false, qty: 1, gap: 'classic', photos: [], pages: [], cs: null, up: {} });
 let P = blank(), loaded = false, data = null;
-const urls = new Map(); // photo key → object URL
-let cur = 0, sel = null, armed = '', saveT = 0, onlyUnused = false;
+const views = new Map(), thumbs = new Map(); // photo key → object URL of the screen-size copy / the small thumbnail
+let cur = 0, sel = null, armed = '', saveT = 0, onlyUnused = false, shuf = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => kv('proj', JSON.parse(JSON.stringify(P))).catch(() => {}), 400); };
-const src = k => urls.get(k) || '';
+const src = k => views.get(k) || thumbs.get(k) || ''; // pages and the preview
+const tsrc = k => thumbs.get(k) || views.get(k) || ''; // the tray and the page strip
 const album = () => (data.albums || []).find(a => a.id === P.album);
 const cover = () => (data.covers || []).find(c => c.id === P.cover);
 const spreads = () => 1 + P.pages.length / 2; // the cover, then two pages a spread
+const photoOf = k => P.photos.find(x => x.k === k);
+
+/** One decode per photo makes everything the maker needs: a 1600 px copy for the pages, a 360 px thumbnail,
+ *  a tiny fingerprint to spot near copies, and a sharpness score to pick the best of a burst. */
+/** The photo's size from its header (JPEG or PNG), turned if the camera says so, without decoding it. */
+async function headSize(blob) {
+  try {
+    const u = new Uint8Array(await blob.slice(0, 262144).arrayBuffer()), v = new DataView(u.buffer);
+    if (u[0] === 0x89 && u[1] === 0x50) return { w: v.getUint32(16), h: v.getUint32(20) };
+    if (u[0] !== 0xff || u[1] !== 0xd8) return null;
+    let o = 2, rot = 1, w = 0, h = 0;
+    while (o + 9 < u.length) {
+      if (u[o] !== 0xff) { o++; continue; }
+      const m = u[o + 1], len = v.getUint16(o + 2);
+      if (m === 0xe1 && u[o + 4] === 0x45 && u[o + 5] === 0x78) { // Exif: find the Orientation tag (0x0112)
+        const t = o + 10, le = u[t] === 0x49, g16 = x => v.getUint16(x, le), ifd = t + v.getUint32(t + 4, le);
+        for (let i = 0, n = g16(ifd); i < n && ifd + 2 + i * 12 + 10 < u.length; i++) { const e = ifd + 2 + i * 12; if (g16(e) === 0x0112) rot = g16(e + 8); }
+      }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) { h = v.getUint16(o + 5); w = v.getUint16(o + 7); break; }
+      o += 2 + len;
+    }
+    if (!w || !h) return null;
+    return rot >= 5 && rot <= 8 ? { w: h, h: w } : { w, h };
+  } catch { return null; }
+}
+async function derive(blob) {
+  // Decode straight to screen size (the browser shrinks while decoding), then work only with small bitmaps:
+  // about 60 ms a photo, where drawing the full 12-megapixel photo onto a canvas takes 150+ ms.
+  const hs = await headSize(blob);
+  let view = null, W = 0, H = 0;
+  const fit = (w, h, max) => { const s = Math.min(1, max / Math.max(w, h)); return { resizeWidth: Math.max(1, Math.round(w * s)), resizeHeight: Math.max(1, Math.round(h * s)) }; };
+  if (hs) { W = hs.w; H = hs.h; try { view = await createImageBitmap(blob, { ...fit(W, H, 1600), resizeQuality: 'low' }); } catch { view = null; } }
+  if (!view) { const full = await createImageBitmap(blob); W = full.width; H = full.height; view = await createImageBitmap(full, { ...fit(W, H, 1600), resizeQuality: 'medium' }); full.close && full.close(); }
+  const th = await createImageBitmap(view, { ...fit(view.width, view.height, 360), resizeQuality: 'medium' });
+  const canvas = (w, h) => (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }));
+  const jpeg = (bm, q) => { const c = canvas(bm.width, bm.height); c.getContext('2d').drawImage(bm, 0, 0); return c.convertToBlob ? c.convertToBlob({ type: 'image/jpeg', quality: q }) : new Promise(res => c.toBlob(res, 'image/jpeg', q)); };
+  const [vb, tb] = await Promise.all([jpeg(view, 0.85), jpeg(th, 0.8)]);
+  // fingerprint: 9×8 grey, each pixel brighter than the next or not (a "difference hash")
+  const hc = canvas(9, 8), hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(th, 0, 0, 9, 8);
+  const d = hx.getImageData(0, 0, 9, 8).data, g = i => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  let bits = '';
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += g(y * 9 + x) > g(y * 9 + x + 1) ? '1' : '0';
+  const hash = bits.match(/.{4}/g).map(b2 => parseInt(b2, 2).toString(16)).join('');
+  // sharpness: how much the edges change (the spread of a Laplacian) on a 128 px grey copy
+  const S = 128, qc = canvas(S, S), qx = qc.getContext('2d', { willReadFrequently: true }); qx.drawImage(th, 0, 0, S, S);
+  const px = qx.getImageData(0, 0, S, S).data, G = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) G[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
+  let sum = 0, sq = 0, n = 0;
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x, l = 4 * G[i] - G[i - 1] - G[i + 1] - G[i - S] - G[i + S]; sum += l; sq += l * l; n++; }
+  view.close && view.close(); th.close && th.close();
+  return { w: W, h: H, view: vb, th: tb, hash, q: Math.round(sq / n - (sum / n) ** 2) };
+}
+/** When the photo was taken, from the camera's date in the file (cheap: only the start of the file is read). */
+async function takenAt(f) {
+  try {
+    const t = new TextDecoder('latin1').decode(await f.slice(0, 131072).arrayBuffer());
+    const m = t.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+    if (m && +m[1] > 1990) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  } catch { /* no date in the file */ }
+  return f.lastModified || 0;
+}
 
 async function restore() {
   if (loaded) return; loaded = true;
@@ -37,8 +102,15 @@ async function restore() {
     const saved = await kv('proj');
     if (!saved || !Array.isArray(saved.pages)) return;
     P = { ...blank(), ...saved };
-    for (const ph of P.photos) { const b = await kv('ph:' + ph.k); if (b) urls.set(ph.k, URL.createObjectURL(b)); }
-    P.photos = P.photos.filter(ph => urls.has(ph.k));
+    for (const ph of P.photos) {
+      let th = await kv('th:' + ph.k), vw = await kv('vw:' + ph.k);
+      if (!th || !vw) { // a book started before thumbnails were made: make them now, once
+        const b = await kv('ph:' + ph.k); if (!b) continue;
+        try { const d = await derive(b); th = d.th; vw = d.view; Object.assign(ph, { hash: d.hash, q: d.q }); kv('th:' + ph.k, th).catch(() => {}); kv('vw:' + ph.k, vw).catch(() => {}); } catch { continue; }
+      }
+      thumbs.set(ph.k, URL.createObjectURL(th)); views.set(ph.k, URL.createObjectURL(vw));
+    }
+    P.photos = P.photos.filter(ph => views.has(ph.k));
   } catch { /* private browsing: work without saving */ }
 }
 
@@ -51,26 +123,34 @@ export async function photobookPage(el, id) {
   document.title = `Photobook maker · ${b.name || 'jOsei Media Hub'}`;
   el.classList.add('fpw', 'pbw'); el.parentElement.classList.add('pfbg');
   if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); }
+  if (id === 'proof') return proofPage(el, b, location.hash.split('/')[2] || '');
   if (!(data.albums || []).length) { el.innerHTML = `${top(b)}<p class="empty">Our photobook list is on its way. Please WhatsApp us for prices.</p>`; return; }
   if (id === 'new') return specs(el, b);
   if (id === 'edit' && album()) return editor(el, b);
   return landing(el, b);
 }
 const wa = b => (b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '');
-const top = b => `<header class="fhd"><a href="#portfolio"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}"></a><nav><a href="#portfolio">Portfolio</a><a href="#photobook">Photobooks</a>${data.frames ? '<a href="#frames">Frames</a>' : ''}${wa(b) ? `<a href="${wa(b)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a class="fpill" href="#book">Book a session</a></nav></header>`;
+const top = b => `<header class="fhd"><a href="#portfolio"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}"></a><nav><a href="#portfolio">Portfolio</a><a href="#photobook">Photobooks</a>${data.frames ? '<a href="#frames">Frames</a>' : ''}<a href="#frames/track">Track order</a>${wa(b) ? `<a href="${wa(b)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a class="fpill" href="#book">Book a session</a></nav></header>`;
 
 /* ---------- landing ---------- */
 function landing(el, b) {
   const A = data.albums, a = album(), used = P.pages.length && a;
-  el.innerHTML = `${top(b)}<section class="pbhero"><p class="pbkick">● PHOTOBOOK MAKER</p><h1>Design your book, <em>your way.</em></h1><p>Build it on your phone, tablet or computer, then send it straight to our lab.</p></section>
-    ${used ? `<a class="pbcont" href="#photobook/edit"><span class="pbcth">${coverHTML(P, a, cover(), src)}</span><span><small>Continue your book</small><b>${esc(P.title || a.name)}</b><em>${esc(a.name)} · ${P.pages.length} pages · ${P.photos.length} photos</em></span><u>Open →</u></a>` : ''}
-    <div class="pbways"><a class="pbway dk" href="#photobook/new" data-help="0"><span class="pbic">✎</span><b>Design online</b><p>Lay out every page yourself. Nothing to install, and your photos stay on your device until you order.</p><u>Start designing →</u></a>
-      <a class="pbway" href="#photobook/new" data-help="1"><span class="pbic">♡</span><b>We design it for you</b><p>Choose your book, add your photos and press send. Our designers lay it out and send it to you to approve.</p><u>Send us your photos →</u></a></div>
-    <ol class="pbsteps"><li><b>01</b><h3>Choose & design</h3><p>Pick the size and cover, drop in photos and let Auto build lay out every page.</p></li><li><b>02</b><h3>Photos stay with you</h3><p>Everything is designed on your device. Nothing is sent until you are ready.</p></li><li><b>03</b><h3>Send to our lab</h3><p>We check it, print and bind it, and tell you when it is ready.</p></li></ol>
-    <section class="fprices"><h2>Books and prices</h2><div class="pftable"><table><thead><tr><th>Book</th><th>Page size</th><th>Pages included</th><th>Price</th><th>2 more pages</th></tr></thead><tbody>${A.map(x => `<tr><td><b>${esc(x.name)}</b>${x.desc ? `<small>${esc(x.desc)}</small>` : ''}</td><td>${x.w} × ${x.h} cm</td><td>${x.pages}</td><td>${fmt(x.price)}</td><td>${x.extra ? fmt(x.extra) : '—'}</td></tr>`).join('')}</tbody></table></div>
-      ${(data.covers || []).some(c => c.price > 0) ? `<p class="fnote">Covers: ${data.covers.filter(c => !c.out).map(c => `${esc(c.name)}${c.price ? ` +${fmt(c.price)}` : ''}`).join(' · ')}</p>` : ''}</section>
+  el.innerHTML = `${top(b)}<section class="pbhero"><p class="pbkick">● PHOTOBOOK MAKER</p><h1>Photos in. <em>Book out, in seconds.</em></h1><p>Drop in your photos and every page is laid out for you. Make it yours, flip through it like a real book, then send it straight to our lab.</p></section>
+    <section class="pbshelf"><h2>${used ? 'Your bookshelf' : 'Your bookshelf is empty'}</h2><div class="pbcub">${used ? `<a href="#photobook/edit" title="Open your book"><span class="pbbk">${coverHTML(P, a, cover(), tsrc)}</span><small>${esc(P.title || a.name)} · ${esc(a.name)} · ${P.pages.length / 2} spreads</small></a>` : `<a href="#photobook/new" data-help="0" title="Make a new book"><span class="pbplus">＋</span><small>Make your first book</small></a>`}${'<span></span>'.repeat(used ? 4 : 4)}</div></section>
+    <div class="pbways"><a class="pbway dk" href="#photobook/new" data-help="0"><span class="pbic">✨</span><b>Design it yourself</b><p>Auto build lays out every page in seconds. Shuffle any spread, swap and crop photos. Nothing to install, and your photos stay on your device until you order.</p><u>Start designing →</u></a>
+      <a class="pbway" href="#photobook/new" data-help="1"><span class="pbic">♡</span><b>We design it for you</b><p>Choose your book, add your photos and press send. Our designers lay it out and send you a link to check and approve.</p><u>Send us your photos →</u></a></div>
+    <section class="pbfeat">
+      <div><i>✨</i><b>Auto build</b><p>Story order, tall photos in tall frames, wide in wide. Near copies left out, the sharpest shot kept.</p></div>
+      <div><i>🔀</i><b>Shuffle</b><p>Don't like a spread? One tap tries another layout, until every page feels right.</p></div>
+      <div><i>✂</i><b>Fully yours</b><p>Swap photos, drag to crop, zoom, add words, pick borders or edge to edge.</p></div>
+      <div><i>📖</i><b>Flip & approve</b><p>Flip through it like a real book. Share a link so family can see it, pin notes and approve.</p></div>
+      <div><i>🚚</i><b>Track it</b><p>An order code by SMS. Follow it from printing to ready.</p></div>
+    </section>
+    <section class="fprices"><h2>Books and prices</h2><div class="pbsizes">${A.map(x => `<a href="#photobook/new" data-a="${esc(x.id)}"><span class="pbsz" style="aspect-ratio:${x.w}/${x.h}"><i></i></span><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em>${x.extra ? `<small>+${fmt(x.extra)} for 2 more pages</small>` : ''}</a>`).join('')}</div>
+      ${(data.covers || []).length ? `<p class="fnote">${data.covers.filter(c => !c.out).length} covers: ${data.covers.filter(c => !c.out).map(c => `${esc(c.name)}${c.price ? ` +${fmt(c.price)}` : ''}`).join(' · ')}${data.covers.some(c => c.price) ? '' : ', all included in the price'}.</p>` : ''}</section>
     ${data.note ? `<p class="fnote">🚚 ${esc(data.note)}</p>` : ''}`;
   el.querySelectorAll('[data-help]').forEach(x => x.onclick = () => { if (!P.pages.length) P.help = x.dataset.help === '1'; });
+  el.querySelectorAll('.pbsizes [data-a]').forEach(x => x.onclick = () => { if (!P.pages.length) { P.album = x.dataset.a; save(); } });
   window.scrollTo(0, 0);
 }
 
@@ -88,15 +168,17 @@ function specs(el, b) {
         <div class="pbalb">${A.map(x => `<button data-a="${esc(x.id)}" aria-pressed="${x.id === P.album}"><i style="aspect-ratio:${x.w}/${x.h}"></i><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em></button>`).join('')}</div>
         <label class="pbfld"><span>Title on the cover</span><input id="pbti" maxlength="60" placeholder="e.g. Ama & Kofi" value="${esc(P.title)}"></label>
         <label class="pbfld"><span>Small line under it (optional)</span><input id="pbsu" maxlength="60" placeholder="e.g. 12 December 2026" value="${esc(P.sub)}"></label>
+        <div class="pbfld"><span>Spacing between photos</span><div class="pbgaps">${Object.entries(PB_GAPS).map(([k, n]) => `<button data-g="${k}" aria-pressed="${(P.gap || 'classic') === k}"><i class="g-${k}"><u></u><u></u><u></u><u></u></i>${esc(n)}</button>`).join('')}</div></div>
         <label class="pbchk"><input type="checkbox" id="pbhp" ${P.help ? 'checked' : ''}> Design it for me: I will add the photos, you lay out the pages</label>
         <div class="pbtot"><span>${esc(a.name)}${c ? ` · ${esc(c.name)}` : ''}<br><small>${a.pages} pages included${a.extra ? `, ${fmt(a.extra)} for each 2 more` : ''}</small></span><b>${fmt(pr.one || 0)}</b></div>
         <a class="pbgo" href="#photobook/edit">${P.pages.length ? 'Back to my book' : 'Start designing'} →</a></div>
       ${C.length ? `<div><p class="pbkick">THE COVER COLLECTION</p><h2>A beautiful beginning.</h2>
         <div class="pbtabs">${types.map(t => `<button data-t="${t}" aria-pressed="${t === tab}">${t === 'all' ? 'All' : esc(COVER_TYPES[t])}</button>`).join('')}</div>
-        <div class="pbcovs">${C.filter(x => tab === 'all' || x.type === tab).map(x => `<button data-c="${esc(x.id)}" aria-pressed="${x.id === P.cover}" ${x.out ? 'disabled' : ''}><i style="background:${x.type === 'photo' ? (P.cs && src(P.cs.k) ? `center/cover url('${src(P.cs.k)}')` : 'linear-gradient(135deg,#d9822b,#36013d)') : coverFace(x)}">${x.type === 'photo' ? '<span>Your photo</span>' : ''}</i><b>${esc(x.name)}</b><small>${x.out ? 'Out of stock' : x.price ? '+' + fmt(x.price) : 'Included'}</small></button>`).join('')}</div></div>` : ''}</div>`;
+        <div class="pbcovs">${C.filter(x => tab === 'all' || x.type === tab).map(x => `<button data-c="${esc(x.id)}" aria-pressed="${x.id === P.cover}" ${x.out ? 'disabled' : ''}><i style="background:${x.type === 'photo' ? (P.cs && tsrc(P.cs.k) ? `center/cover url('${tsrc(P.cs.k)}')` : 'linear-gradient(135deg,#c9a227,#36013d)') : coverFace(x)}">${x.type === 'photo' ? '<span>Your photo</span>' : ''}</i><b>${esc(x.name)}</b><small>${x.out ? 'Out of stock' : x.price ? '+' + fmt(x.price) : 'Included'}</small></button>`).join('')}</div></div>` : ''}</div>`;
     el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { P.album = x.dataset.a; save(); draw(); });
     el.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { P.cover = x.dataset.c; save(); draw(); });
     el.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { tab = x.dataset.t; draw(); });
+    el.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { P.gap = x.dataset.g; save(); draw(); });
     el.querySelector('#pbti').oninput = e => { P.title = e.target.value; save(); };
     el.querySelector('#pbsu').oninput = e => { P.sub = e.target.value; save(); };
     el.querySelector('#pbhp').onchange = e => { P.help = e.target.checked; save(); };
@@ -106,7 +188,17 @@ function specs(el, b) {
   window.scrollTo(0, 0);
 }
 
-/* ---------- the editor ---------- */
+/* ---------- the editor (laid out like a pro album designer: photos left, the spread in the middle, tools right) ---------- */
+const SWATCH = ['#ffffff', '#f3ece1', '#efe3e3', '#1b1b1d', '#5a3d24', '#36013d', '#c9a227'];
+const momentsOf = list => { // photos cut into moments wherever 20 minutes pass with no photo
+  const out = []; let g = null;
+  storyOrder(list).forEach(p => { if (!g || !p.t || !g.to || p.t - g.to > 20 * 60000) { g = { from: p.t, to: p.t, ph: [] }; out.push(g); } g.ph.push(p); if (p.t) g.to = p.t; });
+  return out;
+};
+const clock = t => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+let panel = 'layout', bgTab = 'plain', bgWhich = 'both', stripMode = 'spreads', leftTab = 'photos', filt = 'all', sortBy = 'old', query = '', everySp = true;
+const hist = { list: [], at: -1 };
+
 function editor(el, b) {
   el.classList.add('pbedw');
   const a = album();
@@ -115,196 +207,610 @@ function editor(el, b) {
   const setSlot = (pg, j, v) => { if (pg === 'c') P.cs = v; else P.pages[pg].s[j] = v; };
   const photoCover = () => !cover() || cover().type === 'photo';
   const pagesOn = () => (cur === 0 ? [] : [2 * cur - 2, 2 * cur - 1]);
+  const gap = () => bookGap(P, a);
+  let tgt = null; // the page picked by tapping its background
+  const pgOf = () => (sel && sel.pg !== 'c' ? sel.pg : tgt !== null && pagesOn().includes(tgt) ? tgt : pagesOn()[0]); // the page the right-hand tools work on
 
-  el.innerHTML = `<div class="pbbar"><a href="#photobook" class="pbx" aria-label="Back">←</a><div class="pbtt"><b>${esc(P.title || a.name)}</b><small id="pbinfo"></small></div>
-      <button class="pbb" id="pbauto">✨ Auto build</button><button class="pbb" id="pbprev">👁 Preview</button><a class="pbb" href="#photobook/new">⚙ Book & cover</a><button class="pbb pri" id="pbord">Check & order</button></div>
-    <div class="pbstage"><button class="pbnav l" id="pbl" aria-label="Previous pages">‹</button><div class="pbspread" id="pbsp"></div><button class="pbnav r" id="pbr" aria-label="Next pages">›</button></div>
-    <div class="pbtools" id="pbtl"></div>
-    <div class="pbstrip" id="pbst"></div>
-    <div class="pbtray"><div class="pbth"><label class="pbb pri">＋ Import photos<input type="file" id="pbin" accept="image/jpeg,image/png,image/webp" multiple hidden></label><label class="pbchk"><input type="checkbox" id="pbun" ${onlyUnused ? 'checked' : ''}> Only photos not used yet</label><span id="pbtc"></span></div><div class="pbph" id="pbph"></div></div>`;
+  // undo / redo: a snapshot of the pages after each change, with a name for the History list
+  const snap = () => JSON.stringify({ pages: P.pages, cs: P.cs, sp: P.sp || null, gap: P.gap });
+  const commit = label => {
+    const s = snap(); if (hist.list[hist.at] && hist.list[hist.at].s === s) return;
+    hist.list = hist.list.slice(0, hist.at + 1); hist.list.push({ label, s, t: Date.now() });
+    if (hist.list.length > 80) hist.list.shift(); hist.at = hist.list.length - 1;
+  };
+  const goHist = i => {
+    if (i < 0 || i >= hist.list.length) return;
+    const d = JSON.parse(hist.list[i].s); hist.at = i;
+    P.pages = d.pages; P.cs = d.cs; P.sp = d.sp || undefined; P.gap = d.gap;
+    sel = null; shuf = null; save(); draw(true);
+  };
+  const done = (label, full = false) => { save(); commit(label); draw(full); };
+  if (!hist.list.length) commit('Opened the book');
 
-  const sp = el.querySelector('#pbsp'), tl = el.querySelector('#pbtl'), st = el.querySelector('#pbst'), ph = el.querySelector('#pbph');
+  el.innerHTML = `<div class="pbx2">
+    <header class="pbbar"><a href="#photobook" class="pbx" aria-label="Back to the shelf">←</a><div class="pbtt"><b>${esc(P.title || a.name)}</b><small id="pbinfo"></small></div>
+      <div class="pbur"><button class="pbic2" id="pbun1" title="Undo (Ctrl+Z)">↶</button><button class="pbic2" id="pbre1" title="Redo (Ctrl+Y)">↷</button><button class="pbic2" id="pbprev" title="Flip through the book">👁</button></div>
+      <button class="pbb" id="pbauto">✨ Auto build</button><a class="pbb" href="#photobook/new">⚙ Book & cover</a><button class="pbb gold" id="pbord">Check & order</button><button class="pbb pbmt" id="pbmt">Tools</button></header>
+    <aside class="pbL"><div class="pbtabs2"><button data-lt="photos">Photos</button><button data-lt="hist">History</button><label class="pbadd2" title="Add photos">＋<input type="file" id="pbin" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div>
+      <div id="pblb"></div></aside>
+    <main class="pbC"><div class="pbguide"><span class="g1">Page edge: cut off past it</span><span class="g2">Keep faces and words inside</span><span class="g3">Fold</span></div>
+      <div class="pbstage"><button class="pbnav l" id="pbl" aria-label="Previous spread">«</button><div class="pbspread" id="pbsp"></div><button class="pbnav r" id="pbr" aria-label="Next spread">»</button></div>
+      <div class="pbsel" id="pbsel"></div>
+      <div class="pbft" id="pbft"></div>
+      <div class="pbsb"><div class="pbtabs2 sm"><button data-sm="story">≡ Story</button><button data-sm="spreads">▦ Spreads</button></div><span class="pbsep"></span><button class="pbb sm dk" id="pball">▦ All spreads</button><button class="pbb sm dk" id="pbadd">＋ Add spread</button></div>
+      <div class="pbstrip" id="pbst"></div></main>
+    <aside class="pbR"><div class="pbtabs2"><button data-pt="layout">Layout</button><button data-pt="bg">Background</button><button data-pt="text">Text</button></div><div id="pbrb"></div></aside></div>`;
+
+  const $ = s => el.querySelector(s);
+  const sp = $('#pbsp'), st = $('#pbst'), rb = $('#pbrb'), lb = $('#pblb'), ft = $('#pbft'), sb = $('#pbsel');
   const info = () => {
     const u = usedKeys(), pr = albumPrice(a, cover(), P.pages.length, 1);
-    el.querySelector('#pbinfo').textContent = `${a.name} · ${P.pages.length} pages · ${[...u.keys()].filter(k => urls.has(k)).length}/${P.photos.length} photos used${pr.ok ? ' · ' + fmt(pr.one) : ''}`;
+    $('#pbinfo').textContent = `${a.name} · ${P.pages.length / 2} spreads · ${[...u.keys()].filter(k => views.has(k) || thumbs.has(k)).length}/${P.photos.length} photos used${pr.ok ? ' · ' + fmt(pr.one) : ''}`;
+    $('#pbun1').disabled = hist.at <= 0; $('#pbre1').disabled = hist.at >= hist.list.length - 1;
   };
-  const draw = () => {
+  const draw = (full = false) => {
     cur = Math.max(0, Math.min(spreads() - 1, cur));
-    const pp = pagesOn();
-    const W = Math.min(sp.parentElement.clientWidth - 90, 1100), H = Math.min(window.innerHeight * 0.52, 560);
-    const pw = cur === 0 ? Math.min(W * 0.55, H * a.w / a.h) : Math.min(W / 2, H * a.w / a.h);
+    if (shuf && shuf.cur !== cur) shuf = null;
+    const st0 = sp.parentElement, W = st0.clientWidth - 110, H = st0.clientHeight - 40;
+    const ratio = a.w / a.h, pw = cur === 0 ? Math.min(W * 0.5, H * ratio) : Math.min(W / 2, H * ratio);
     sp.style.setProperty('--pw', Math.max(120, Math.round(pw)) + 'px');
     sp.className = 'pbspread' + (cur === 0 ? ' one' : '');
     sp.innerHTML = cur === 0 ? coverHTML(P, a, cover(), src, { edit: true, sel: sel && sel.pg === 'c' })
-      : pp.map(i => pageHTML(P.pages[i], a, src, { edit: true, pg: i, sel: sel && sel.pg === i ? sel.j : -1, num: i + 1 })).join('');
-    el.querySelector('#pbl').disabled = cur === 0; el.querySelector('#pbr').disabled = cur >= spreads() - 1;
-    tools(); strip(); tray(); info(); wire();
+      : pagesOn().map(i => pageHTML(P.pages[i], a, src, { edit: true, pg: i, sel: sel && sel.pg === i ? sel.j : -1, num: i + 1, gap: gap() })).join('') + '<i class="pbfold"></i>';
+    $('#pbl').disabled = cur === 0; $('#pbr').disabled = cur >= spreads() - 1;
+    el.querySelectorAll('[data-pt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.pt === panel));
+    el.querySelectorAll('[data-lt]').forEach(x => x.setAttribute('aria-pressed', x.dataset.lt === leftTab));
+    el.querySelectorAll('[data-sm]').forEach(x => x.setAttribute('aria-pressed', x.dataset.sm === stripMode));
+    floatBar(); selBar(); right(); strip(full); left(); info(); wire();
   };
-  const tools = () => {
+
+  /* ----- the bar under the spread: change each page's layout, Shuffle, Swap ----- */
+  const fitsOf = pg => { const n = P.pages[pg].s.filter(Boolean).length || 1; return Object.keys(PB_LAYOUTS).filter(k => PB_LAYOUTS[k].n === n); };
+  const mini = (l, cls = '') => `<i class="pbmini ${cls}" style="aspect-ratio:${a.w}/${a.h}">${pageRects(l, gap()).map(r => `<u style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></u>`).join('')}</i>`;
+  const floatBar = () => {
+    if (cur === 0) { ft.innerHTML = `<span class="pbfl">Cover</span><input id="pbct" maxlength="60" placeholder="Title" value="${esc(P.title)}"><input id="pbcs" maxlength="60" placeholder="Small line" value="${esc(P.sub)}">`;
+      const redraw = () => { save(); sp.innerHTML = coverHTML(P, a, cover(), src, { edit: true, sel: sel && sel.pg === 'c' }); wire(); };
+      $('#pbct').oninput = e => { P.title = e.target.value; redraw(); }; $('#pbcs').oninput = e => { P.sub = e.target.value; redraw(); };
+      return; }
+    const [p1, p2] = pagesOn();
+    ft.innerHTML = `<span class="pbfl">Left page</span><button data-cy="${p1}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p1].l)}<button data-cy="${p1}" data-d="1" title="Next layout">›</button>
+      <button class="pbfb gold" id="pbshuf" title="Try another layout for both pages (↑ ↓ keys)">🔀 Shuffle</button><button class="pbfb" id="pbswp" title="Swap the left and right pages">⇄ Swap</button>
+      <button data-cy="${p2}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p2].l)}<button data-cy="${p2}" data-d="1" title="Next layout">›</button><span class="pbfl">Right page</span>
+      <span class="pbshl" id="pbshl">${shuf ? `${shuf.i + 1} / ${shuf.opts.length}` : ''}</span>`;
+    ft.querySelectorAll('[data-cy]').forEach(x => x.onclick = () => {
+      const pg = +x.dataset.cy, f = fitsOf(pg), i = f.indexOf(P.pages[pg].l), nx = f[(i + +x.dataset.d + f.length) % f.length];
+      setLayout(pg, nx);
+    });
+    $('#pbshuf').onclick = () => shuffle(1);
+    $('#pbswp').onclick = () => { const t = P.pages[p1]; P.pages[p1] = P.pages[p2]; P.pages[p2] = t; sel = null; shuf = null; done('Swapped the pages'); };
+  };
+  const setLayout = (pg, l) => {
+    const old = P.pages[pg].s.filter(Boolean), L = PB_LAYOUTS[l], phs = old.map(o => photoOf(o.k)).filter(Boolean);
+    P.pages[pg] = phs.length === L.n && phs.length === old.length ? { ...P.pages[pg], ...fillPage(l, phs, a, P.pages[pg].t), bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp } : { ...P.pages[pg], l, s: L.s.map((_, j) => old[j] || null) };
+    sel = null; shuf = null; done(`Page ${pg + 1}: ${L.name}`);
+  };
+
+  /* ----- the chosen photo: zoom, swap, crop, star ----- */
+  let swapFrom = null;
+  const selBar = () => {
     const s = sel && slotAt(sel.pg, sel.j);
-    if (cur === 0) {
-      tl.innerHTML = `<b>Cover</b><input id="pbct" maxlength="60" placeholder="Title" value="${esc(P.title)}"><input id="pbcs" maxlength="60" placeholder="Small line" value="${esc(P.sub)}">${photoCover() ? '<span class="pbhint">Tap the cover, then a photo below. Drag the photo to place it.</span>' : `<span class="pbhint">${esc(cover().name)} cover: your title is pressed on it in gold.</span>`}${s ? zoomUI(s) : ''}`;
-      tl.querySelector('#pbct').oninput = e => { P.title = e.target.value; save(); sp.innerHTML = coverHTML(P, a, cover(), src, { edit: true, sel: sel && sel.pg === 'c' }); wire(); };
-      tl.querySelector('#pbcs').oninput = e => { P.sub = e.target.value; save(); sp.innerHTML = coverHTML(P, a, cover(), src, { edit: true, sel: sel && sel.pg === 'c' }); wire(); };
-    } else {
-      const pg = sel && sel.pg !== 'c' ? sel.pg : pagesOn()[0];
-      tl.innerHTML = `<b>Page ${pg + 1} layout</b><div class="pblay">${Object.entries(PB_LAYOUTS).map(([k, L]) => `<button data-l="${k}" title="${esc(L.name)}" aria-pressed="${P.pages[pg].l === k}"><i style="aspect-ratio:${a.w}/${a.h}">${L.s.map(r => `<u style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></u>`).join('')}${L.text ? '<s></s>' : ''}</i></button>`).join('')}</div>
-        ${s ? zoomUI(s) : ''}<span class="pbsep"></span><button class="pbb sm" id="pbadd">＋ 2 pages here</button>${P.pages.length > a.pages ? '<button class="pbb sm" id="pbdel">Remove these 2 pages</button>' : ''}`;
-      tl.querySelectorAll('[data-l]').forEach(x => x.onclick = () => {
-        const old = P.pages[pg].s.filter(Boolean), L = PB_LAYOUTS[x.dataset.l];
-        P.pages[pg] = { ...P.pages[pg], l: x.dataset.l, s: L.s.map((_, j) => old[j] || null) };
-        sel = null; save(); draw();
-      });
-      tl.querySelector('#pbadd').onclick = () => { const at = 2 * cur; P.pages.splice(at, 0, { l: 'one', s: [null], t: '' }, { l: 'one', s: [null], t: '' }); cur++; sel = null; save(); draw(); };
-      const del = tl.querySelector('#pbdel');
-      if (del) del.onclick = () => { if (!confirm('Remove these 2 pages and take their photos off?')) return; P.pages.splice(2 * cur - 2, 2); sel = null; save(); draw(); };
-    }
-    const z = tl.querySelector('#pbz');
-    if (z) z.oninput = () => { const s2 = slotAt(sel.pg, sel.j); s2.z = +z.value; save(); const im = sp.querySelector(`.pbs[data-pg="${sel.pg}"][data-j="${sel.j}"] img`); if (im) im.style.transform = `scale(${s2.z})`; dpiNote(); };
-    const rm = tl.querySelector('#pbrm');
-    if (rm) rm.onclick = () => { setSlot(sel.pg, sel.j, null); save(); draw(); };
+    if (!s) { sb.innerHTML = ''; sb.hidden = true; return; }
+    const p = photoOf(s.k) || {};
+    sb.hidden = false;
+    sb.innerHTML = `<label class="pbzm">Zoom <input type="range" id="pbz" min="1" max="3" step="0.02" value="${s.z || 1}"></label><button class="pbb sm dk" id="pbsw">⇄ Swap photo</button><button class="pbb sm dk" id="pbrs">Reset crop</button><button class="pbb sm dk" id="pbst2">${p.star ? '★ Starred' : '☆ Star'}</button><button class="pbb sm dk" id="pbrm">Take off</button><span id="pbdpi"></span>`;
+    const z = $('#pbz');
+    z.oninput = () => { s.z = +z.value; const im = sp.querySelector(`.pbs[data-pg="${sel.pg}"][data-j="${sel.j}"] img`); if (im) im.style.transform = `scale(${s.z})`; dpiNote(); };
+    z.onchange = () => done('Zoomed a photo');
+    $('#pbrm').onclick = () => { setSlot(sel.pg, sel.j, null); done('Took a photo off'); };
+    $('#pbrs').onclick = () => { Object.assign(s, { x: 50, y: 50, z: 1 }); done('Reset a crop'); };
+    $('#pbst2').onclick = () => { p.star = !p.star; save(); selBar(); left(); };
+    $('#pbsw').onclick = () => { swapFrom = { ...sel }; hint('Now tap the photo to swap with (on any page).'); $('#pbsw').classList.add('on'); };
     dpiNote();
   };
-  const zoomUI = s => `<label class="pbzm">Zoom <input type="range" id="pbz" min="1" max="3" step="0.02" value="${s.z || 1}"></label><button class="pbb sm" id="pbrm">Take photo off</button><span id="pbdpi"></span>`;
+  const rectOf = (pg, j) => (pg === 'c' ? [0, 0, 100, 100] : pageRects(P.pages[pg].l, P.pages[pg].sp ? { ...P.pages[pg].sp, w: a.w, h: a.h } : gap())[j]);
   const dpiNote = () => {
-    const n = tl.querySelector('#pbdpi'); if (!n || !sel) return;
-    const s = slotAt(sel.pg, sel.j), photo = s && P.photos.find(x => x.k === s.k);
-    const r = sel.pg === 'c' ? [0, 0, 100, 100] : PB_LAYOUTS[P.pages[sel.pg].l].s[sel.j];
-    const d = slotDpi(photo, a, r, s && s.z);
+    const n = $('#pbdpi'); if (!n || !sel) return;
+    const s = slotAt(sel.pg, sel.j), d = slotDpi(s && photoOf(s.k), a, rectOf(sel.pg, sel.j), s && s.z);
     n.className = d >= 150 ? 'ok' : d >= 100 ? 'meh' : 'bad';
     n.textContent = d >= 150 ? '✓ Sharp' : d >= 100 ? 'A little soft at this size' : 'Too small, may print blurry';
   };
-  const strip = () => {
-    st.innerHTML = Array.from({ length: spreads() }, (_, i) => `<button data-s="${i}" aria-pressed="${i === cur}"><span class="pbsth${i ? '' : ' one'}">${i === 0 ? coverHTML(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p })).join('')}</span><small>${i === 0 ? 'Cover' : `${2 * i - 1}–${2 * i}`}</small></button>`).join('');
-    st.querySelectorAll('[data-s]').forEach(x => x.onclick = () => { cur = +x.dataset.s; sel = null; draw(); });
-    const on = st.querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const shuffle = (dir = 1) => {
+    if (cur === 0) return;
+    const [p1, p2] = pagesOn();
+    if (!shuf) {
+      const phs = [...P.pages[p1].s, ...P.pages[p2].s].filter(Boolean).map(s => photoOf(s.k)).filter(Boolean);
+      if (!phs.length) return hint('Put some photos on these pages first.');
+      const opts = spreadOptions(phs, a, 10);
+      if (opts.length < 2) return hint('These photos only fit one way. Add or take off a photo for more layouts.');
+      shuf = { cur, opts, i: -1 };
+    }
+    shuf.i = (shuf.i + dir + shuf.opts.length) % shuf.opts.length;
+    const o = shuf.opts[shuf.i], keep = pg => ({ t: P.pages[pg].t, bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp });
+    P.pages[p1] = { ...o.pages[0], ...keep(p1) }; P.pages[p2] = { ...o.pages[1], ...keep(p2) };
+    sel = null; save(); commit(`Shuffled spread ${cur}`); draw();
+    hint(`Layout ${shuf.i + 1} of ${shuf.opts.length}: ${o.name}`);
   };
-  const tray = () => {
-    const u = usedKeys(), list = P.photos.filter(p => !onlyUnused || !u.has(p.k));
-    el.querySelector('#pbtc').textContent = P.photos.length ? `${P.photos.length} photos` : '';
-    ph.innerHTML = list.length ? list.map(p => `<button data-k="${p.k}" class="${armed === p.k ? 'arm' : ''}" draggable="true" title="${esc(p.name)}"><img src="${src(p.k)}" alt="" loading="lazy">${u.has(p.k) ? `<i>${u.get(p.k)}</i>` : ''}</button>`).join('')
-      : `<label class="pbdrop">${P.photos.length ? 'Every photo is in the book.' : 'Tap here or drop photos to begin. Your photos stay on this device until you order.'}<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label>`;
-    ph.querySelectorAll('[data-k]').forEach(x => {
-      x.onclick = () => place(x.dataset.k);
-      x.ondragstart = e => { e.dataTransfer.setData('text/pbk', x.dataset.k); e.dataTransfer.effectAllowed = 'copy'; };
-    });
+
+  /* ----- right: Layout / Background / Text ----- */
+  const right = () => {
+    if (cur === 0) { rb.innerHTML = `<p class="pbrh">The cover</p><p class="pbmute">${photoCover() ? 'Tap the cover, then a photo on the left. Drag the photo to choose what shows.' : `${esc(cover().name)} cover: your title is pressed on it in gold.`}</p><a class="pbb sm dk" href="#photobook/new">Change the cover</a>`; return; }
+    const pg = pgOf(), page = P.pages[pg];
+    if (panel === 'layout') {
+      const n = page.s.filter(Boolean).length, S = P.sp ? pbSpace(P.sp) : { e: 1.4, g: 0.4 }, own = page.sp ? pbSpace(page.sp) : null, V = own || S;
+      const full = V.e === 0 && V.g === 0;
+      const order = Object.keys(PB_LAYOUTS).sort((x, y) => (PB_LAYOUTS[x].n === n ? 0 : 1) - (PB_LAYOUTS[y].n === n ? 0 : 1) || PB_LAYOUTS[x].n - PB_LAYOUTS[y].n);
+      rb.innerHTML = `<p class="pbrh">Page ${pg + 1} <small>(tap the other page to change it)</small></p>
+        <label class="pbtog"><span>Full bleed</span><input type="checkbox" id="pbfb" ${full ? 'checked' : ''}><i></i></label>
+        <div class="pbsl"><span>Space round the edge</span><input type="range" id="pbse" min="0" max="4" step="0.1" value="${V.e}"><b>${V.e} cm</b></div>
+        <div class="pbsl"><span>Space between photos</span><input type="range" id="pbsg" min="0" max="3" step="0.1" value="${V.g}"><b>${V.g} cm</b></div>
+        <label class="pbtog"><span>Same spacing on every spread</span><input type="checkbox" id="pbev" ${everySp && !page.sp ? 'checked' : ''}><i></i></label>
+        <div class="pblay2">${order.map(k => `<button data-l="${k}" title="${esc(PB_LAYOUTS[k].name)}" aria-pressed="${page.l === k}" class="${PB_LAYOUTS[k].n === n ? 'fit' : ''}">${mini(k)}</button>`).join('')}</div>`;
+      rb.querySelectorAll('[data-l]').forEach(x => x.onclick = () => setLayout(pg, x.dataset.l));
+      const setSp = (v, label) => {
+        if ($('#pbev').checked) { P.sp = v; P.pages.forEach(p => delete p.sp); } else pagesOn().forEach(i => { P.pages[i].sp = v; });
+        save(); draw(); clearTimeout(setSp.t); setSp.t = setTimeout(() => commit(label), 500);
+      };
+      $('#pbse').oninput = e => setSp({ e: +e.target.value, g: V.g }, 'Changed the edge space');
+      $('#pbsg').oninput = e => setSp({ e: V.e, g: +e.target.value }, 'Changed the space between photos');
+      $('#pbfb').onchange = e => setSp(e.target.checked ? { e: 0, g: 0 } : { e: 1.4, g: 0.4 }, e.target.checked ? 'Full bleed' : 'Borders back');
+      $('#pbev').onchange = e => { everySp = e.target.checked; if (everySp) { P.pages.forEach(p => delete p.sp); P.sp = V; done('Same spacing everywhere', true); } };
+    } else if (panel === 'bg') {
+      const B0 = page.bg || {}, cols = SWATCH.map(c => `<button class="pbsw" data-c="${c}" style="background:${c}" aria-pressed="${(B0.c || '#ffffff') === c}"></button>`).join('') + `<label class="pbsw pick" title="Any colour"><input type="color" id="pbcp" value="${/^#[0-9a-f]{6}$/i.test(B0.c || '') ? B0.c : '#ffffff'}"></label>`;
+      const onSpread = [...new Set(pagesOn().flatMap(i => P.pages[i].s.filter(Boolean).map(s => s.k)))];
+      rb.innerHTML = `<div class="pbtabs2 sm">${[['plain', '✎ Plain'], ['tex', '▦ Texture & pattern'], ['photo', '▣ Photo']].map(([k, t]) => `<button data-bt="${k}" aria-pressed="${bgTab === k}">${t}</button>`).join('')}</div>
+        <p class="pbrh">Pages</p><div class="pbseg">${[['both', 'Both pages'], ['l', 'Left page'], ['r', 'Right page']].map(([k, t]) => `<button data-bw="${k}" aria-pressed="${bgWhich === k}">${t}</button>`).join('')}</div>
+        ${bgTab === 'tex' ? `<p class="pbrh">Textures</p><div class="pbtex">${Object.entries(PB_TEX).map(([k, t]) => `<button data-tx="${k}" title="${t}" aria-pressed="${B0.tx === k}" style="${pageBg({ c: B0.c || '#ffffff', tx: k, ts: 70 })}"></button>`).join('')}</div>` : ''}
+        ${bgTab === 'photo' ? `<p class="pbrh">Which photo</p><div class="pbbgs">${onSpread.length ? onSpread.map(k => `<button data-bk="${k}" aria-pressed="${B0.k === k}"><img src="${tsrc(k)}" alt=""></button>`).join('') : '<p class="pbmute">Put photos on this spread first.</p>'}</div>
+          <div class="pbsl"><span>Blur</span><input type="range" id="pbbl" min="0" max="40" value="${B0.bl ?? 20}"><b>${Math.round((B0.bl ?? 20) / 40 * 100)}%</b></div>
+          <div class="pbsl"><span>Fade</span><input type="range" id="pbfd" min="0" max="100" value="${B0.fd ?? 60}"><b>${B0.fd ?? 60}%</b></div>${B0.k ? '<button class="pbb sm dk" id="pbbx">Take the photo off</button>' : ''}` : ''}
+        <p class="pbrh">Colour</p><div class="pbsws">${cols}</div>
+        ${bgTab === 'tex' ? `<div class="pbsl"><span>Strength</span><input type="range" id="pbts" min="0" max="100" value="${B0.ts ?? 30}"><b>${B0.ts ?? 30}%</b></div>` : ''}
+        <p class="pbrh">Colour band</p><div class="pbseg">${[['', 'None'], ['l', 'Left page'], ['r', 'Right page']].map(([k, t]) => `<button data-bd="${k}" aria-pressed="${(k === '' && !P.pages[pagesOn()[0]].band && !P.pages[pagesOn()[1]].band) || (k === 'l' && P.pages[pagesOn()[0]].band) || (k === 'r' && P.pages[pagesOn()[1]].band) ? 'true' : 'false'}">${t}</button>`).join('')}</div>
+        <label class="pbtog"><span>Same background on every spread</span><input type="checkbox" id="pbbev"><i></i></label><p class="pbmute">Off: each spread keeps its own.</p>`;
+      const targets = () => { const [l, r] = pagesOn(); return bgWhich === 'l' ? [l] : bgWhich === 'r' ? [r] : [l, r]; };
+      const setBg = (ch, label, live = false) => {
+        const all = $('#pbbev').checked ? P.pages.map((_, i) => i) : targets();
+        all.forEach(i => { P.pages[i].bg = { ...(P.pages[i].bg || {}), ...ch }; });
+        save(); if (live) { sp.innerHTML = pagesOn().map(i => pageHTML(P.pages[i], a, src, { edit: true, pg: i, sel: sel && sel.pg === i ? sel.j : -1, num: i + 1, gap: gap() })).join('') + '<i class="pbfold"></i>'; wire(); clearTimeout(setBg.t); setBg.t = setTimeout(() => { commit(label); strip(); }, 500); return; }
+        done(label, all.length > 2);
+      };
+      rb.querySelectorAll('[data-bt]').forEach(x => x.onclick = () => { bgTab = x.dataset.bt; right(); });
+      rb.querySelectorAll('[data-bw]').forEach(x => x.onclick = () => { bgWhich = x.dataset.bw; right(); });
+      rb.querySelectorAll('[data-c]').forEach(x => x.onclick = () => setBg({ c: x.dataset.c, ...(bgTab === 'plain' ? { tx: '' } : {}) }, 'Background colour'));
+      $('#pbcp').oninput = e => setBg({ c: e.target.value }, 'Background colour', true);
+      rb.querySelectorAll('[data-tx]').forEach(x => x.onclick = () => setBg({ tx: x.dataset.tx, ts: B0.ts ?? 30 }, 'Background texture'));
+      const ts = $('#pbts'); if (ts) ts.oninput = e => { e.target.nextElementSibling.textContent = e.target.value + '%'; setBg({ ts: +e.target.value }, 'Texture strength', true); };
+      rb.querySelectorAll('[data-bk]').forEach(x => x.onclick = () => setBg({ k: x.dataset.bk, bl: B0.bl ?? 20, fd: B0.fd ?? 60 }, 'Photo background'));
+      const bl = $('#pbbl'); if (bl) bl.oninput = e => { e.target.nextElementSibling.textContent = Math.round(e.target.value / 40 * 100) + '%'; setBg({ bl: +e.target.value }, 'Background blur', true); };
+      const fd = $('#pbfd'); if (fd) fd.oninput = e => { e.target.nextElementSibling.textContent = e.target.value + '%'; setBg({ fd: +e.target.value }, 'Background fade', true); };
+      const bx = $('#pbbx'); if (bx) bx.onclick = () => setBg({ k: '' }, 'Took the photo background off');
+      rb.querySelectorAll('[data-bd]').forEach(x => x.onclick = () => {
+        const [l, r] = pagesOn(), c = (P.pages[l].bg && P.pages[l].bg.c && P.pages[l].bg.c !== '#ffffff') ? P.pages[l].bg.c : '#36013d';
+        P.pages[l].band = x.dataset.bd === 'l' ? c : ''; P.pages[r].band = x.dataset.bd === 'r' ? c : '';
+        done('Colour band');
+      });
+    } else {
+      const W0 = page.w || { t: '', f: 'Poppins', z: 28, a: 'center', c: '#1b1b1d', y: 82 };
+      rb.innerHTML = `<p class="pbrh">Words on page ${pg + 1}</p><textarea id="pbwt" rows="3" maxlength="200" placeholder="Type your words">${esc(W0.t || '')}</textarea>
+        <div class="pbrow"><span>Font</span><select id="pbwf">${Object.keys(PB_FONTS).map(f => `<option ${W0.f === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+        <div class="pbsl"><span>Size</span><input type="range" id="pbwz" min="10" max="96" value="${W0.z || 28}"><b>${W0.z || 28} pt</b></div>
+        <div class="pbrow"><span>Line up</span><div class="pbseg">${['left', 'center', 'right'].map(k => `<button data-wa="${k}" aria-pressed="${(W0.a || 'center') === k}">${k === 'center' ? 'Centre' : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
+        <div class="pbsl"><span>Up / down</span><input type="range" id="pbwy" min="0" max="95" value="${W0.y ?? 82}"><b></b></div>
+        <p class="pbrh">Colour</p><div class="pbsws">${['#1b1b1d', '#ffffff', '#f3ece1', '#5a3d24', '#36013d', '#c9a227'].map(c => `<button class="pbsw" data-wc="${c}" style="background:${c}" aria-pressed="${W0.c === c}"></button>`).join('')}<label class="pbsw pick"><input type="color" id="pbwcp" value="${/^#[0-9a-f]{6}$/i.test(W0.c || '') ? W0.c : '#1b1b1d'}"></label></div>
+        ${page.w && page.w.t ? '<button class="pbb sm dk" id="pbwx">Discard this text</button>' : ''}`;
+      const setW = (ch, label) => { P.pages[pg].w = { ...W0, ...(P.pages[pg].w || {}), ...ch }; save(); const host = sp.querySelectorAll('.pbp')[pagesOn().indexOf(pg)]; if (host) host.outerHTML = pageHTML(P.pages[pg], a, src, { edit: true, pg, sel: sel && sel.pg === pg ? sel.j : -1, num: pg + 1, gap: gap() }); wire(); clearTimeout(setW.t); setW.t = setTimeout(() => { commit(label); strip(); }, 600); };
+      $('#pbwt').oninput = e => setW({ t: e.target.value.slice(0, 200) }, 'Typed words');
+      $('#pbwf').onchange = e => setW({ f: e.target.value }, 'Changed the font');
+      $('#pbwz').oninput = e => { e.target.nextElementSibling.textContent = e.target.value + ' pt'; setW({ z: +e.target.value }, 'Changed the text size'); };
+      $('#pbwy').oninput = e => setW({ y: +e.target.value }, 'Moved the words');
+      rb.querySelectorAll('[data-wa]').forEach(x => x.onclick = () => { setW({ a: x.dataset.wa }, 'Lined up the words'); right(); });
+      rb.querySelectorAll('[data-wc]').forEach(x => x.onclick = () => { setW({ c: x.dataset.wc }, 'Text colour'); right(); });
+      $('#pbwcp').oninput = e => setW({ c: e.target.value }, 'Text colour');
+      const wx = $('#pbwx'); if (wx) wx.onclick = () => { delete P.pages[pg].w; done('Discarded the text'); };
+    }
+  };
+
+  /* ----- left: photos (search, filters, sort, star) and history ----- */
+  const left = () => {
+    if (leftTab === 'hist') {
+      lb.innerHTML = `<ol class="pbhist">${hist.list.map((h, i) => `<li><button data-h="${i}" aria-pressed="${i === hist.at}" class="${i > hist.at ? 'fut' : ''}"><b>${esc(h.label)}</b><small>${new Date(h.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></button></li>`).reverse().join('')}</ol>`;
+      lb.querySelectorAll('[data-h]').forEach(x => x.onclick = () => goHist(+x.dataset.h));
+      return;
+    }
+    const u = usedKeys(), q = query.toLowerCase();
+    let list = P.photos.filter(p => (filt === 'all' || (filt === 'unused' && !u.has(p.k)) || (filt === 'star' && p.star)) && (!q || p.name.toLowerCase().includes(q)));
+    list = sortBy === 'new' ? storyOrder(list).reverse() : sortBy === 'name' ? list.slice().sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true })) : sortBy === 'added' ? list : storyOrder(list);
+    const nU = P.photos.filter(p => !u.has(p.k)).length, nS = P.photos.filter(p => p.star).length;
+    if (!lb.querySelector('#pbq')) {
+      lb.innerHTML = `<input id="pbq" class="pbq" placeholder="Search file names" value="${esc(query)}"><div class="pbseg sm" id="pbfl"></div>
+        <select id="pbso" class="pbso"><option value="old">All photos · Oldest first</option><option value="new">Newest first</option><option value="name">By file name</option><option value="added">The order I added them</option></select>
+        <div class="pbph" id="pbph"></div>`;
+      $('#pbq').oninput = e => { query = e.target.value; left(); };
+      $('#pbso').onchange = e => { sortBy = e.target.value; left(); };
+    }
+    $('#pbso').value = sortBy;
+    $('#pbfl').innerHTML = [['all', `All ${P.photos.length}`], ['unused', `Not used ${nU}`], ['star', `★ Starred ${nS}`]].map(([k, t]) => `<button data-f="${k}" aria-pressed="${filt === k}">${t}</button>`).join('');
+    $('#pbfl').querySelectorAll('[data-f]').forEach(x => x.onclick = () => { filt = x.dataset.f; left(); });
+    const ph = $('#pbph');
+    ph.innerHTML = list.length ? list.map(p => trayBtn(p, u)).join('')
+      : `<label class="pbdrop">${P.photos.length ? 'No photos here.' : 'Tap here or drop a folder of photos to begin. Your photos stay on this device until you order.'}<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label>`;
+    ph.onclick = e => { const st2 = e.target.closest('[data-star]'); if (st2) { const p = photoOf(st2.dataset.star); p.star = !p.star; save(); left(); return; } const x = e.target.closest('[data-k]'); if (x) place(x.dataset.k); };
+    ph.ondblclick = e => { const x = e.target.closest('[data-k]'); if (!x) return; const i = P.pages.findIndex(p => p.s.some(s => s && s.k === x.dataset.k)); if (i >= 0) { cur = Math.floor(i / 2) + 1; sel = { pg: i, j: P.pages[i].s.findIndex(s => s && s.k === x.dataset.k) }; draw(); } };
+    ph.ondragstart = e => { const x = e.target.closest('[data-k]'); if (x) { e.dataTransfer.setData('text/pbk', x.dataset.k); e.dataTransfer.effectAllowed = 'copy'; } };
     const di = ph.querySelector('.pbdrop input'); if (di) di.onchange = e => addFiles(e.target.files);
   };
-  // put a photo in the chosen box, or the first empty box on these pages
+  const trayBtn = (p, u = new Map()) => `<button data-k="${p.k}" class="${armed === p.k ? 'arm' : ''}${p.dup ? ' dup' : ''}${u.has(p.k) ? ' used' : ''}" draggable="true" title="${esc(p.name)}${p.dup ? ' (a near copy of another photo)' : ''}${u.has(p.k) ? ' · in the book (double-click to find it)' : ''}"><img src="${tsrc(p.k)}" alt="" loading="lazy" decoding="async">${u.has(p.k) ? '<i>✓</i>' : ''}<s data-star="${p.k}" class="${p.star ? 'on' : ''}">★</s>${p.w < p.h ? '' : ''}</button>`;
   const place = k => {
     let t = sel;
     if (!t) {
       if (cur === 0) t = photoCover() ? { pg: 'c', j: 0 } : null;
       else for (const pg of pagesOn()) { const j = P.pages[pg].s.findIndex(s => !s); if (j >= 0) { t = { pg, j }; break; } }
     }
-    if (!t) { armed = armed === k ? '' : k; tray(); if (armed) hint('Now tap a box on the page (or change the layout to get more boxes).'); return; }
-    setSlot(t.pg, t.j, { k, x: 50, y: 50, z: 1 }); armed = ''; sel = t; save(); draw();
+    if (!t) { armed = armed === k ? '' : k; left(); if (armed) hint('Now tap a box on the page (or pick a layout with more boxes).'); return; }
+    setSlot(t.pg, t.j, { k, x: 50, y: 50, z: 1 }); armed = ''; sel = t; shuf = null; done('Placed a photo');
   };
+  const swap = (from, to) => {
+    const A1 = slotAt(from.pg, from.j), B1 = slotAt(to.pg, to.j);
+    setSlot(to.pg, to.j, A1 ? { k: A1.k, x: 50, y: 50, z: 1 } : null); setSlot(from.pg, from.j, B1 ? { k: B1.k, x: 50, y: 50, z: 1 } : null);
+    sel = to; shuf = null; done('Swapped two photos', from.pg !== to.pg);
+  };
+
+  /* ----- the strip: spreads, or the story (photos in the moments they were taken) ----- */
+  const stripItem = i => `<button data-s="${i}" aria-pressed="${i === cur}" draggable="${i > 0}"><span class="pbsth${i ? '' : ' one'}">${i === 0 ? coverHTML(P, a, cover(), tsrc) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, tsrc, { pg: p, gap: gap() })).join('')}</span><small>${i === 0 ? 'Cover' : i}</small></button>`;
+  const strip = full => {
+    if (stripMode === 'story') {
+      const onHere = new Set(pagesOn().flatMap(i => P.pages[i].s.filter(Boolean).map(s => s.k)));
+      st.className = 'pbstrip story';
+      st.innerHTML = momentsOf(P.photos).map(g => `<div class="pbmo${g.ph.some(p => onHere.has(p.k)) ? ' on' : ''}">${g.from ? `<small>▯ ${clock(g.from)}${g.to !== g.from ? '–' + clock(g.to) : ''}</small>` : ''}<span>${g.ph.map(p => `<img data-sk="${p.k}" src="${tsrc(p.k)}" alt="" loading="lazy" class="${onHere.has(p.k) ? 'on' : ''}">`).join('')}</span></div>`).join('') || '<p class="pbmute">Import photos to see the story of the day.</p>';
+      st.onclick = e => { const x = e.target.closest('[data-sk]'); if (!x) return; const i = P.pages.findIndex(p => p.s.some(s => s && s.k === x.dataset.sk)); if (i >= 0) { cur = Math.floor(i / 2) + 1; sel = null; draw(); } else place(x.dataset.sk); };
+      const on = st.querySelector('.pbmo.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+      return;
+    }
+    st.className = 'pbstrip';
+    if (full || st.children.length !== spreads() || !st.querySelector('[data-s]')) {
+      st.innerHTML = Array.from({ length: spreads() }, (_, i) => stripItem(i)).join('');
+    } else {
+      const old = st.children[cur]; if (old) old.outerHTML = stripItem(cur);
+      [...st.children].forEach((x, i) => x.setAttribute('aria-pressed', i === cur));
+    }
+    st.onclick = e => { const x = e.target.closest('[data-s]'); if (x) { cur = +x.dataset.s; sel = null; draw(); } };
+    // drag a spread along the strip to move it
+    st.ondragstart = e => { const x = e.target.closest('[data-s]'); if (x) e.dataTransfer.setData('text/pbsp', x.dataset.s); };
+    st.ondragover = e => { if ([...e.dataTransfer.types].includes('text/pbsp')) e.preventDefault(); };
+    st.ondrop = e => { const x = e.target.closest('[data-s]'), f = +e.dataTransfer.getData('text/pbsp'); if (!x || !f) return; e.preventDefault(); moveSpread(f, Math.max(1, +x.dataset.s)); };
+    const on = st.children[cur]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
+  const moveSpread = (from, to) => {
+    if (from === to) return;
+    const two = P.pages.splice(2 * from - 2, 2); P.pages.splice(2 * to - 2, 0, ...two); cur = to; sel = null; done(`Moved spread ${from} to ${to}`, true);
+  };
+  const overview = () => {
+    const m = document.createElement('div'); m.className = 'cgm pbovw';
+    const paint = () => { m.innerHTML = `<div class="pbovb"><header><b>All spreads</b><small>Tap one to open it. Drag to change the order.</small><button class="pbb sm dk" id="ovx">Close ✕</button></header><div class="pbovg">${Array.from({ length: spreads() }, (_, i) => stripItem(i)).join('')}</div></div>`;
+      m.querySelector('#ovx').onclick = () => m.remove();
+      const g = m.querySelector('.pbovg');
+      g.onclick = e => { const x = e.target.closest('[data-s]'); if (x) { cur = +x.dataset.s; sel = null; m.remove(); draw(); } };
+      g.ondragstart = e => { const x = e.target.closest('[data-s]'); if (x) e.dataTransfer.setData('text/pbsp', x.dataset.s); };
+      g.ondragover = e => e.preventDefault();
+      g.ondrop = e => { const x = e.target.closest('[data-s]'), f = +e.dataTransfer.getData('text/pbsp'); if (x && f) { e.preventDefault(); moveSpread(f, Math.max(1, +x.dataset.s)); paint(); } }; };
+    paint(); document.body.appendChild(m); m.onclick = e => { if (e.target === m) m.remove(); };
+  };
+
   const wire = () => {
     sp.querySelectorAll('.pbs').forEach(box => {
-      const pg = box.dataset.pg === 'c' ? 'c' : +box.dataset.pg, j = +box.dataset.j;
-      box.onclick = () => { if (armed) { setSlot(pg, j, { k: armed, x: 50, y: 50, z: 1 }); armed = ''; sel = { pg, j }; save(); draw(); return; } if (!(sel && sel.pg === pg && sel.j === j)) { sel = { pg, j }; draw(); } };
-      box.ondragover = e => { if ([...e.dataTransfer.types].includes('text/pbk')) { e.preventDefault(); box.classList.add('hov'); } };
+      const pg = box.dataset.pg === 'c' ? 'c' : +box.dataset.pg, j = +box.dataset.j, isSel = sel && sel.pg === pg && sel.j === j;
+      if (isSel) box.draggable = false;
+      box.onclick = e => {
+        e.stopPropagation();
+        if (swapFrom) { const f = swapFrom; swapFrom = null; if (!(f.pg === pg && f.j === j)) return swap(f, { pg, j }); }
+        if (armed) { setSlot(pg, j, { k: armed, x: 50, y: 50, z: 1 }); armed = ''; sel = { pg, j }; done('Placed a photo'); return; }
+        if (!isSel) { sel = { pg, j }; draw(); }
+      };
+      box.ondragstart = e => { e.dataTransfer.setData('text/pbslot', JSON.stringify({ pg, j })); e.dataTransfer.effectAllowed = 'move'; };
+      box.ondragover = e => { const t = [...e.dataTransfer.types]; if (t.includes('text/pbk') || t.includes('text/pbslot')) { e.preventDefault(); box.classList.add('hov'); } };
       box.ondragleave = () => box.classList.remove('hov');
-      box.ondrop = e => { e.preventDefault(); const k = e.dataTransfer.getData('text/pbk'); if (k) { setSlot(pg, j, { k, x: 50, y: 50, z: 1 }); sel = { pg, j }; save(); draw(); } };
-      // drag the photo inside its box to choose what shows
+      box.ondrop = e => {
+        e.preventDefault(); e.stopPropagation(); box.classList.remove('hov');
+        const from = e.dataTransfer.getData('text/pbslot');
+        if (from) { const f = JSON.parse(from); if (!(f.pg === pg && f.j === j)) swap(f, { pg, j }); return; }
+        const k = e.dataTransfer.getData('text/pbk'); if (k) { setSlot(pg, j, { k, x: 50, y: 50, z: 1 }); sel = { pg, j }; shuf = null; done('Placed a photo'); }
+      };
       const im = box.querySelector('img');
       if (!im) return;
       box.onpointerdown = e => {
-        if (!(sel && sel.pg === pg && sel.j === j)) return;
+        if (!isSel) return;
         const s = slotAt(pg, j), r = box.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = s.x, oy = s.y;
         box.setPointerCapture(e.pointerId); e.preventDefault();
         box.onpointermove = ev => { s.x = Math.max(0, Math.min(100, ox - (ev.clientX - sx) / r.width * 100 / s.z * 1.6)); s.y = Math.max(0, Math.min(100, oy - (ev.clientY - sy) / r.height * 100 / s.z * 1.6)); im.style.objectPosition = `${s.x}% ${s.y}%`; im.style.transformOrigin = `${s.x}% ${s.y}%`; };
-        box.onpointerup = () => { box.onpointermove = null; save(); strip(); };
+        box.onpointerup = () => { box.onpointermove = null; if (s.x !== ox || s.y !== oy) { save(); commit('Moved a crop'); strip(); } };
       };
     });
-    sp.querySelectorAll('.pbt[contenteditable]').forEach(t => { t.oninput = () => { P.pages[+t.dataset.pg].t = t.textContent.slice(0, 200); save(); }; });
+    // tap a page's background to work on that page in the right-hand panel
+    sp.querySelectorAll('.pbp').forEach((p, i) => { p.onclick = () => { if (cur === 0) return; const pg = pagesOn()[i]; if (pgOf() !== pg || sel) { sel = null; tgt = pg; draw(); } }; });
+    sp.querySelectorAll('.pbt[contenteditable]').forEach(t => { t.oninput = () => { P.pages[+t.dataset.pg].t = t.textContent.slice(0, 200); save(); }; t.onblur = () => commit('Typed a caption'); });
+    sp.querySelectorAll('.pbw.ed').forEach(t => { t.onclick = e => { e.stopPropagation(); panel = 'text'; tgt = +t.dataset.pg; sel = null; draw(); }; });
   };
-  const hint = m => { let h = el.querySelector('.pbtoast'); if (!h) { h = document.createElement('p'); h.className = 'pbtoast'; el.appendChild(h); } h.textContent = m; clearTimeout(hint.t); hint.t = setTimeout(() => h.remove(), 3200); };
+  const hint = m => { let h = el.querySelector('.pbtoast'); if (!h) { h = document.createElement('p'); h.className = 'pbtoast'; el.appendChild(h); } h.textContent = m; clearTimeout(hint.t); hint.t = setTimeout(() => h.remove(), 3600); };
 
+  /* ----- import: a full-screen "reading photos" screen, four photos at a time ----- */
   async function addFiles(files) {
     const list = [...files].filter(f => /^image\/(jpeg|png|webp)$/.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name));
     const skipped = files.length - list.length;
-    hint(`Adding ${list.length} photo${list.length === 1 ? '' : 's'}…`);
-    let saveFail = false;
-    for (const f of list) {
-      const url = URL.createObjectURL(f);
-      const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = url; });
-      if (!dim) { URL.revokeObjectURL(url); continue; }
-      const k = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      urls.set(k, url); P.photos.push({ k, name: f.name.slice(0, 120), w: dim[0], h: dim[1], size: f.size, type: f.type || 'image/jpeg' });
-      try { await kv('ph:' + k, f); } catch { saveFail = true; }
-    }
-    save(); draw();
-    hint(`${list.length} photo${list.length === 1 ? '' : 's'} added.${skipped ? ` ${skipped} could not be used (iPhone HEIC photos: send them as JPG).` : ''}${saveFail ? ' This browser cannot keep them after a refresh, so finish in one go.' : ''}`);
+    if (!list.length) return hint(skipped ? 'Those files are not JPG or PNG photos (iPhone HEIC photos: send them as JPG).' : 'No photos chosen.');
+    const t0 = performance.now(), ov = document.createElement('div');
+    ov.className = 'pbread';
+    ov.innerHTML = `<div class="pbrd"><div class="pbgrid">${'<i></i>'.repeat(48)}</div><p class="pbkick">▢ READING PHOTOS</p><h2>${esc(P.title || a.name)}</h2><p class="pbmute">${esc(b.name || 'jOsei Media Hub')} photobook</p>
+      <p class="pbcnt"><b id="rdn">0</b> / ${list.length} photos</p><div class="pbrbar"><i id="rdb"></i></div><p class="pbmute" id="rdm">Finding your photos…</p><button class="pbb sm dk" id="rdx">Cancel</button></div>`;
+    document.body.appendChild(ov);
+    let stop = false; ov.querySelector('#rdx').onclick = () => { stop = true; };
+    const cells = ov.querySelectorAll('.pbgrid i');
+    let n = 0, saveFail = false, bad = 0;
+    const one = async f => {
+      try {
+        const [d, t] = await Promise.all([derive(f), takenAt(f)]);
+        const k = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        thumbs.set(k, URL.createObjectURL(d.th)); views.set(k, URL.createObjectURL(d.view));
+        try { await Promise.all([kv('ph:' + k, f), kv('th:' + k, d.th), kv('vw:' + k, d.view)]); } catch { saveFail = true; }
+        return { k, name: f.name.slice(0, 120), w: d.w, h: d.h, size: f.size, type: f.type || 'image/jpeg', t, hash: d.hash, q: d.q };
+      } catch { bad++; return null; } finally {
+        n++; ov.querySelector('#rdn').textContent = n; ov.querySelector('#rdb').style.width = Math.round(n / list.length * 100) + '%';
+        ov.querySelector('#rdm').textContent = `Analysing your photos: ${n} of ${list.length}`;
+        const lit = Math.round(n / list.length * cells.length); for (let i = 0; i < lit; i++) cells[i].className = 'on';
+      }
+    };
+    let added = 0;
+    for (let i = 0; i < list.length && !stop; i += 4) { const got = (await Promise.all(list.slice(i, i + 4).map(one))).filter(Boolean); P.photos.push(...got); added += got.length; }
+    ov.querySelector('#rdm').textContent = 'Looking for near copies…';
+    markDups(P.photos);
+    ov.remove(); save(); draw(true);
+    const dups = P.photos.filter(p => p.dup).length, secs = ((performance.now() - t0) / 1000).toFixed(1);
+    hint(`${added} photo${added === 1 ? '' : 's'} added in ${secs} s.${stop ? ' Stopped.' : ''}${dups ? ` ${dups} near cop${dups === 1 ? 'y' : 'ies'} found: Auto build leaves them out.` : ''}${skipped + bad ? ` ${skipped + bad} could not be used (iPhone HEIC photos: send them as JPG).` : ''}${saveFail ? ' This browser cannot keep them after a refresh, so finish in one go.' : ''}`);
+    if (added && !P.pages.some(p => p.s.some(Boolean))) $('#pbauto').click();
   }
-  el.querySelector('#pbin').onchange = e => addFiles(e.target.files);
-  el.querySelector('#pbun').onchange = e => { onlyUnused = e.target.checked; tray(); };
+
+  /* ----- Auto build: spreads, photos per spread, story order ----- */
+  const autoDialog = () => {
+    if (!P.photos.length) return hint('Add your photos first: the ＋ at the top left.');
+    const m = document.createElement('div'); m.className = 'cgm';
+    const hasTime = P.photos.filter(p => p.t).length > P.photos.length / 2, dups = P.photos.filter(p => p.dup).length;
+    let spr = Math.max(a.pages / 2, P.pages.length / 2), per = 0;
+    m.innerHTML = `<div class="cgmb pbnew" role="dialog" aria-modal="true"><h2>✨ Auto build</h2><p class="cgnote">Every spread laid out for you in a second: tall photos in tall boxes, wide in wide, the sharpest shot of each spread as its big photo.</p>
+      <div class="pbstp2"><div><span>Photos</span><b id="abp"></b></div><div><span>Spreads</span><div class="pbstep"><button data-sd="-1">−</button><b id="abs"></b><button data-sd="1">＋</button></div><small id="abpg"></small></div></div>
+      <p class="pbrh">Photos per spread</p><div class="pbseg"><button data-pe="0">Automatic</button><button data-pe="c">Custom</button></div><span id="abpe"></span><small class="pbmute" id="abhint"></small>
+      <div class="pbopt"><label><input type="radio" name="ord" value="t" ${hasTime ? 'checked' : ''}> <b>Story order</b><small>By the time each photo was taken</small></label><label><input type="radio" name="ord" value="a" ${hasTime ? '' : 'checked'}> <b>The order I added them</b><small>Keep my own order</small></label>
+      ${dups ? `<label class="pbchk"><input type="checkbox" name="dup" checked> Leave out ${dups} near cop${dups === 1 ? 'y' : 'ies'} (a burst of the same moment)</label>` : ''}</div>
+      ${P.pages.some(p => p.s.some(Boolean)) ? '<p class="cgerr">Your own changes to the pages will be replaced (Undo brings them back).</p>' : ''}
+      <button class="cgb gold" id="abgo">Build my book</button> <button class="cgskip" id="abx">Cancel</button></div>`;
+    document.body.appendChild(m);
+    const use = () => (m.querySelector('[name=dup]') && m.querySelector('[name=dup]').checked ? P.photos.filter(p => !p.dup).length : P.photos.length) - (photoCover() ? 1 : 0);
+    const paint = () => {
+      const max = Math.max(a.pages / 2, 100);
+      spr = Math.max(a.pages / 2, Math.min(max, spr));
+      m.querySelector('#abp').textContent = use(); m.querySelector('#abs').textContent = spr; m.querySelector('#abpg').textContent = `${spr * 2} pages${spr * 2 > a.pages ? ` · +${fmt((spr * 2 - a.pages) / 2 * (a.extra || 0))}` : ''}`;
+      m.querySelectorAll('[data-pe]').forEach(x => x.setAttribute('aria-pressed', (x.dataset.pe === 'c') === !!per));
+      m.querySelector('#abpe').innerHTML = per ? `<div class="pbstep"><button data-pd="-1">−</button><b>${per}</b><button data-pd="1">＋</button></div>` : '';
+      const each = use() / spr, room = spr * 12;
+      m.querySelector('#abhint').textContent = use() > room ? `Too many photos for ${spr} spreads: ${use() - room} will be left out. Add spreads.` : `About ${Math.max(1, Math.round(each))} on each spread.${each < 1 ? ' Some spreads will be empty.' : ''}`;
+      m.querySelectorAll('[data-pd]').forEach(x => x.onclick = () => { per = Math.max(1, Math.min(12, per + +x.dataset.pd)); spr = Math.ceil(use() / per); paint(); });
+    };
+    m.querySelectorAll('[data-sd]').forEach(x => x.onclick = () => { spr += +x.dataset.sd; per = 0; paint(); });
+    m.querySelectorAll('[data-pe]').forEach(x => x.onclick = () => { per = x.dataset.pe === 'c' ? Math.max(1, Math.round(use() / spr)) || 4 : 0; if (per) spr = Math.ceil(use() / per); paint(); });
+    const dupBox = m.querySelector('[name=dup]'); if (dupBox) dupBox.onchange = paint;
+    paint();
+    const close = () => m.remove();
+    m.onclick = e => { if (e.target === m) close(); };
+    m.querySelector('#abx').onclick = close;
+    m.querySelector('#abgo').onclick = () => {
+      const t0 = performance.now(), byTime = m.querySelector('[name=ord]:checked').value === 't';
+      let list = byTime ? storyOrder(P.photos) : P.photos.slice();
+      if (dupBox && !dupBox.checked) list = list.map(p => ({ ...p, dup: false }));
+      if (photoCover() && !P.cs) { const best = list.filter(p => !p.dup && p.w >= p.h * 0.6).reduce((x, y) => ((y.q || 0) > (x.q || 0) ? y : x), list[0]); P.cs = { k: best.k, x: 50, y: 40, z: 1 }; }
+      const rest = photoCover() && P.cs ? list.filter(p => p.k !== P.cs.k) : list;
+      const keep = P.pages.map(p => ({ bg: p.bg, band: p.band, w: p.w, sp: p.sp }));
+      P.pages = autoBuild(rest, spr * 2, a).map((p, i) => ({ ...p, ...(keep[i] || {}) }));
+      cur = 1; sel = null; shuf = null; close(); save(); commit('Auto build'); draw(true);
+      const n = P.pages.flatMap(p => p.s).filter(Boolean).length, blank = P.pages.filter(p => !p.s.some(Boolean)).length;
+      hint(`Done in ${((performance.now() - t0) / 1000).toFixed(2)} s: ${spr} spreads, ${n + (P.cs ? 1 : 0)} photos.${blank ? ` ${blank} pages at the end are empty.` : ''} Tap 🔀 Shuffle to try other layouts.`);
+      if (!localStorage.getItem('pbtour')) setTimeout(() => tour(el), 400);
+    };
+  };
+
+  $('#pbin').onchange = e => addFiles(e.target.files);
   el.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); };
   el.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } };
-  el.querySelector('#pbl').onclick = () => { cur--; sel = null; draw(); };
-  el.querySelector('#pbr').onclick = () => { cur++; sel = null; draw(); };
-  el.querySelector('#pbauto').onclick = () => {
-    if (!P.photos.length) return hint('Import your photos first.');
-    if (P.pages.some(p => p.s.some(Boolean)) && !confirm('Auto build lays out all your photos again, in the order you added them. Your own changes to the pages will be replaced. Go on?')) return;
-    const rest = P.cs ? P.photos.filter(p => p.k !== P.cs.k) : P.photos.slice(1);
-    if (!P.cs && photoCover()) P.cs = { k: P.photos[0].k, x: 50, y: 50, z: 1 };
-    P.pages = autoBuild(photoCover() ? rest : P.photos, a.pages);
-    cur = 1; sel = null; save(); draw();
-    hint(`Done: ${P.pages.length} pages. Change any page's layout below, or drag photos to swap them.`);
+  $('#pbl').onclick = () => { cur--; sel = null; tgt = null; draw(); };
+  $('#pbr').onclick = () => { cur++; sel = null; tgt = null; draw(); };
+  $('#pbauto').onclick = autoDialog;
+  $('#pbun1').onclick = () => goHist(hist.at - 1);
+  $('#pbre1').onclick = () => goHist(hist.at + 1);
+  $('#pball').onclick = overview;
+  $('#pbmt').onclick = () => { const x = el.querySelector('.pbx2'); x.classList.toggle('tools'); $('#pbmt').textContent = x.classList.contains('tools') ? 'Photos' : 'Tools'; draw(); };
+  $('#pbadd').onclick = () => { const at = Math.max(0, 2 * cur); P.pages.splice(at, 0, { l: 'one', s: [null], t: '' }, { l: 'one', s: [null], t: '' }); cur = at / 2 + 1; sel = null; done('Added a spread', true); };
+  el.querySelectorAll('[data-pt]').forEach(x => x.onclick = () => { panel = x.dataset.pt; draw(); });
+  el.querySelectorAll('[data-lt]').forEach(x => x.onclick = () => { leftTab = x.dataset.lt; lb.innerHTML = ''; draw(); });
+  el.querySelectorAll('[data-sm]').forEach(x => x.onclick = () => { stripMode = x.dataset.sm; draw(true); });
+  $('#pbprev').onclick = () => preview(a);
+  $('#pbord').onclick = () => check(a, b, n => { cur = n; sel = null; draw(); });
+  const key = e => {
+    if (!document.body.contains(sp)) return window.removeEventListener('keydown', key);
+    if (e.target.closest('input,textarea,select,[contenteditable]') || document.querySelector('.cgm,.pbread')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return goHist(hist.at + (e.shiftKey ? 1 : -1)); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); return goHist(hist.at + 1); }
+    if (e.key === 'ArrowLeft' && cur > 0) { cur--; sel = null; tgt = null; draw(); }
+    if (e.key === 'ArrowRight' && cur < spreads() - 1) { cur++; sel = null; tgt = null; draw(); }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && cur > 0) { e.preventDefault(); shuffle(e.key === 'ArrowDown' ? 1 : -1); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel && slotAt(sel.pg, sel.j)) { setSlot(sel.pg, sel.j, null); done('Took a photo off'); }
+    if (e.key === 'Escape') { sel = null; swapFrom = null; armed = ''; draw(); }
   };
-  el.querySelector('#pbprev').onclick = () => preview(a);
-  el.querySelector('#pbord').onclick = () => check(a, b, n => { cur = n; sel = null; draw(); });
-  const key = e => { if (!document.body.contains(sp)) return window.removeEventListener('keydown', key); if (e.target.closest('input,textarea,[contenteditable]') || document.querySelector('.cgm')) return; if (e.key === 'ArrowLeft' && cur > 0) { cur--; sel = null; draw(); } if (e.key === 'ArrowRight' && cur < spreads() - 1) { cur++; sel = null; draw(); } };
   window.addEventListener('keydown', key);
-  draw();
+  const ro = new ResizeObserver(() => { if (!document.body.contains(sp)) return ro.disconnect(); clearTimeout(ro.t); ro.t = setTimeout(() => draw(), 120); });
+  ro.observe(sp.parentElement);
+  draw(true);
   window.scrollTo(0, 0);
+  if (!P.photos.length) setTimeout(() => hint('Start with ＋ at the top left: choose all the photos from the shoot.'), 300);
 }
 
-/* ---------- flip-through preview ---------- */
-function preview(a) {
+/* ---------- a short tour of the editor, shown once ---------- */
+function tour(el) {
+  const stops = [
+    ['.pbL', 'Your photos', 'Every photo from the shoot. ✓ means it is in the book. Drag one onto a page, star the best, search by file name.'],
+    ['#pbsp', 'The spread', 'Tap a photo to choose it, then drag inside it to crop. Drag it onto another photo to swap them.'],
+    ['#pbft', 'Shuffle and swap', '🔀 Shuffle tries other layouts for these two pages (or press ↑ ↓). ‹ › changes one page at a time.'],
+    ['.pbR', 'Layout, background, text', 'Spacing in centimetres, full bleed, colours, textures, a blurred photo behind the page, and your own words.'],
+    ['#pbst', 'Every spread', 'Jump to a spread, drag one to move it, or switch to Story to see the photos in the moments they were taken.'],
+  ];
+  const m = document.createElement('div'); m.className = 'pbtour';
+  m.innerHTML = `<div class="pbtc pbtc0"><p class="pbkick">YOUR BOOK</p><h2>Your album <em>is ready.</em></h2><p class="pbmute">Here's the editor in 5 quick stops, each shown on this book.</p><button class="pbb gold" id="tgo">Start the tour →</button> <button class="cgskip" id="tno">Not now</button></div>`;
+  document.body.appendChild(m);
+  const end = () => { localStorage.setItem('pbtour', '1'); m.remove(); document.querySelectorAll('.pbspot').forEach(x => x.classList.remove('pbspot')); };
+  m.querySelector('#tno').onclick = end;
   let i = 0;
-  const m = document.createElement('div'); m.className = 'cgm pbpv';
-  const draw = () => {
-    const n = spreads();
-    m.innerHTML = `<div class="pbpvb"><button class="pbpx" aria-label="Close">×</button><div class="pbpvs${i ? '' : ' one'}">${i === 0 ? coverHTML(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1 })).join('')}</div>
-      <div class="pbpvn"><button data-d="-1" ${i ? '' : 'disabled'}>‹ Back</button><span>${i === 0 ? 'Cover' : `Pages ${2 * i - 1}–${2 * i}`} · ${i + 1} of ${n}</span><button data-d="1" ${i < n - 1 ? '' : 'disabled'}>Next ›</button></div></div>`;
-    m.querySelectorAll('[data-d]').forEach(x => x.onclick = () => { i += +x.dataset.d; draw(); });
-    m.querySelector('.pbpx').onclick = close;
+  const show = () => {
+    document.querySelectorAll('.pbspot').forEach(x => x.classList.remove('pbspot'));
+    const [sel2, h, t] = stops[i], tg = el.querySelector(sel2);
+    if (!tg) { i++; return i < stops.length ? show() : end(); }
+    tg.classList.add('pbspot');
+    const r = tg.getBoundingClientRect(), w = 300, left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)), below = r.top + r.height / 2 < innerHeight / 2;
+    m.innerHTML = `<div class="pbtc" style="width:${w}px;left:${left}px;${below ? `top:${Math.min(innerHeight - 220, r.bottom + 12)}px` : `bottom:${Math.min(innerHeight - 220, innerHeight - r.top + 12)}px`}"><p class="pbkick">${i + 1} of ${stops.length}</p><h3>${h}</h3><p class="pbmute">${t}</p><div class="pbtn"><span>${stops.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</span>${i ? '<button class="cgskip" id="tbk">Back</button>' : ''}<button class="pbb gold" id="tnx">${i === stops.length - 1 ? 'Got it' : 'Next →'}</button></div><button class="pbtx" id="tsk">Skip</button></div>`;
+    m.querySelector('#tnx').onclick = () => { i++; if (i < stops.length) show(); else end(); };
+    const bk = m.querySelector('#tbk'); if (bk) bk.onclick = () => { i--; show(); };
+    m.querySelector('#tsk').onclick = end;
   };
-  const key = e => { if (e.key === 'ArrowRight' && i < spreads() - 1) { i++; draw(); } if (e.key === 'ArrowLeft' && i > 0) { i--; draw(); } if (e.key === 'Escape') close(); };
+  m.querySelector('#tgo').onclick = show;
+}
+
+/* ---------- flip through like a real book (the designer's preview and the shared proof page) ---------- */
+/**
+ * host: element to draw in. B: { n: number of spreads, spread(i, nums) → [html of each page] (one page for the cover),
+ *   label(i), notes?: (i) → count, onSpread?: (i) }. Swipe, arrow keys and the buttons turn the pages.
+ */
+function bookViewer(host, B) {
+  let i = 0, nums = null, busy = false;
+  host.innerHTML = `<div class="pbbook"><div class="pbpvs" id="bvs"></div></div>
+    <div class="pbpvn"><button data-d="-1">‹</button><span id="bvl"></span><button data-d="1">›</button></div>
+    <div class="pbpvt"><button class="pbb sm" id="bvn" title="Show a number on every photo, to tell us changes like “swap photo 14 on spread 6”"># Photo numbers</button></div>`;
+  const box = host.querySelector('#bvs'), lab = host.querySelector('#bvl');
+  const paint = () => {
+    const pages = B.spread(i, nums);
+    box.className = 'pbpvs' + (pages.length === 1 ? ' one' : '');
+    box.innerHTML = pages.join('');
+    lab.innerHTML = `${esc(B.label(i))} · ${i + 1} of ${B.n}${B.notes && B.notes(i) ? ` · <b>📌 ${B.notes(i)}</b>` : ''}`;
+    host.querySelector('[data-d="-1"]').disabled = i === 0; host.querySelector('[data-d="1"]').disabled = i >= B.n - 1;
+    B.onSpread && B.onSpread(i);
+  };
+  // the turning page: the old page on its front, the new one on its back, folding over the spine
+  const go = d => {
+    const j = i + d; if (busy || j < 0 || j >= B.n) return;
+    const oldPages = B.spread(i, nums), newPages = B.spread(j, nums);
+    if (oldPages.length < 2 || newPages.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) { i = j; box.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 260 }); return paint(); }
+    busy = true; i = j;
+    const front = d > 0 ? oldPages[1] : oldPages[0], back = d > 0 ? newPages[0] : newPages[1];
+    // what shows under the turning page: the new spread, with the page still to land kept hidden; the old page stays on the other side until covered
+    box.innerHTML = d > 0 ? oldPages[0] + newPages[1] : newPages[0] + oldPages[1];
+    const leaf = document.createElement('div'); leaf.className = 'pbleaf ' + (d > 0 ? 'r' : 'l');
+    leaf.innerHTML = `<div class="pbf">${front}</div><div class="pbk">${back}</div>`;
+    box.appendChild(leaf);
+    const a = leaf.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${d > 0 ? -180 : 180}deg)` }], { duration: 650, easing: 'cubic-bezier(.45,.05,.3,1)' });
+    a.onfinish = () => { busy = false; paint(); };
+  };
+  host.querySelectorAll('[data-d]').forEach(x => x.onclick = () => go(+x.dataset.d));
+  host.querySelector('#bvn').onclick = e => { nums = nums ? null : true; e.target.classList.toggle('on', !!nums); paint(); };
+  let sx = null;
+  box.onpointerdown = e => { sx = e.clientX; };
+  box.onpointerup = e => { if (sx !== null && Math.abs(e.clientX - sx) > 40) go(e.clientX < sx ? 1 : -1); sx = null; };
+  paint();
+  return { go, at: () => i, paint };
+}
+/** Number every photo in the order it appears in the book (the cover photo is 0), for feedback by number. */
+const numbering = (pages, cs) => { const m = new Map(); if (cs) m.set(cs.k, 0); let n = 0; pages.forEach(p => p.s.forEach(s => { if (s && !m.has(s.k)) m.set(s.k, ++n); })); return m; };
+
+function preview(a) {
+  const m = document.createElement('div'); m.className = 'cgm pbpv';
+  m.innerHTML = '<div class="pbpvb"><button class="pbpx" aria-label="Close">×</button><div id="pbvh"></div><p class="pbpvh">Swipe or use ← → to turn the pages.</p></div>';
+  document.body.appendChild(m);
+  const nums = numbering(P.pages, P.cs);
+  const v = bookViewer(m.querySelector('#pbvh'), {
+    n: spreads(),
+    spread: (i, on) => (i === 0 ? [coverHTML(P, a, cover(), src)] : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1, gap: bookGap(P, a), nums: on ? nums : null }))),
+    label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
+  });
+  const key = e => { if (e.key === 'ArrowRight') v.go(1); if (e.key === 'ArrowLeft') v.go(-1); if (e.key === 'Escape') close(); };
   const close = () => { m.remove(); window.removeEventListener('keydown', key); };
+  m.querySelector('.pbpx').onclick = close;
   m.onclick = e => { if (e.target === m) close(); };
   window.addEventListener('keydown', key);
-  document.body.appendChild(m); draw();
+}
+
+/* ---------- the shared link: #photobook/proof/<tracking code> — flip through, pin notes, approve ---------- */
+async function proofPage(el, b, code) {
+  el.innerHTML = `${top(b)}<p class="empty">Opening the book…</p>`;
+  let d;
+  try { d = await api({ a: 'pproof', code }); } catch (e) { el.innerHTML = `${top(b)}<div class="pbproof"><h1>Photobook</h1><p class="empty">${esc(e.message)}</p></div>`; return; }
+  const ph = k => (d.photos[k] ? `https://lh3.googleusercontent.com/d/${d.photos[k]}=w1400` : '');
+  const Pp = { title: d.title, sub: d.sub, cs: d.cs ? { ...d.cs, k: d.cs.i } : null };
+  const pages = d.pages.map(p => ({ ...p, s: p.s.map(s => (s ? { ...s, k: s.i } : null)), bg: p.bg ? { ...p.bg, k: p.bg.i } : undefined }));
+  const nums = numbering(pages, Pp.cs), n = 1 + pages.length / 2;
+  const notesOn = i => (d.notes || []).filter(x => x.s === i);
+  const draw = () => {
+    el.innerHTML = `${top(b)}<section class="pbproof"><p class="pbkick">PHOTOBOOK ${esc(d.code || '')}</p><h1>${esc(d.title || d.album.name)}</h1><p class="sub">${esc(d.album.name)}${d.cover ? ` · ${esc(d.cover.name)}` : ''} · ${pages.length} pages${d.first ? ` · made by ${esc(d.first)}` : ''}</p>
+      ${d.ok ? `<p class="pbok">✓ Approved${d.ok.name ? ` by ${esc(d.ok.name)}` : ''} on ${esc(new Date(d.ok.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}. We print it next.</p>` : ''}
+      <div id="pfv"></div>
+      <div class="pbnotes"><h3>📌 Notes on this spread</h3><ul id="pfnl"></ul>
+        ${d.ok ? '' : `<form id="pfnf"><textarea name="t" rows="2" maxlength="500" required placeholder="e.g. swap photo 14 for a smiling one; make photo 3 bigger"></textarea><input name="by" maxlength="60" placeholder="Your name" value="${esc(localStorage.getItem('jsg-name') || '')}"><button class="pbb pri">Pin note</button><p class="cgerr" id="pfne"></p></form>`}</div>
+      ${d.ok ? '' : `<div class="pbappr"><p>Happy with every page? Approve it and we will print it.</p><button class="pbgo" id="pfok">✓ Approve my book</button></div>`}
+      <p class="fnote">Turn on <b># Photo numbers</b> to tell us changes by number, like “swap photo 14 on spread 6”.${wa(b) ? ` Or <a href="${wa(b)}?text=${encodeURIComponent(`About photobook ${d.code}: `)}" target="_blank" rel="noopener">WhatsApp us</a>.` : ''}</p></section>`;
+    const listNotes = i => { el.querySelector('#pfnl').innerHTML = notesOn(i).map(x => `<li><b>${esc(x.by || 'Note')}</b> ${esc(x.t)}<small>${esc(new Date(x.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('') || '<li class="none">No notes here yet.</li>'; };
+    const v = bookViewer(el.querySelector('#pfv'), {
+      n,
+      spread: (i, on) => (i === 0 ? [coverHTML(Pp, d.album, d.cover, ph)] : [2 * i - 2, 2 * i - 1].map(p => pageHTML(pages[p], d.album, ph, { pg: p, num: p + 1, gap: bookGap(d, d.album), nums: on ? nums : null }))),
+      label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
+      notes: i => notesOn(i).length, onSpread: listNotes,
+    });
+    const key = e => { if (!document.body.contains(el.querySelector('#pfv'))) return window.removeEventListener('keydown', key); if (e.target.closest('input,textarea')) return; if (e.key === 'ArrowRight') v.go(1); if (e.key === 'ArrowLeft') v.go(-1); };
+    window.addEventListener('keydown', key);
+    const f = el.querySelector('#pfnf');
+    if (f) f.onsubmit = async e => {
+      e.preventDefault(); const btn = f.querySelector('button'); btn.disabled = true;
+      try { localStorage.setItem('jsg-name', f.by.value.trim()); const r = await api({ a: 'pnote', code, s: v.at(), t: f.t.value.trim(), by: f.by.value.trim() }); d.notes = r.notes; f.t.value = ''; listNotes(v.at()); v.paint(); }
+      catch (x) { el.querySelector('#pfne').textContent = x.message; }
+      btn.disabled = false;
+    };
+    const ok = el.querySelector('#pfok');
+    if (ok) ok.onclick = async () => {
+      const who = (localStorage.getItem('jsg-name') || '').trim() || prompt('Your name, please') || '';
+      if (!confirm('Approve this book for printing? After this we print it exactly as it is.')) return;
+      try { const r = await api({ a: 'papprove', code, by: who }); d.ok = r.ok; draw(); } catch (x) { alert(x.message); }
+    };
+  };
+  draw();
+  window.scrollTo(0, 0);
 }
 
 /* ---------- check, then order ---------- */
 function check(a, b, goTo) {
   const empty = [], soft = [];
-  const photo = k => P.photos.find(x => x.k === k);
   if ((!cover() || cover().type === 'photo') && !P.cs) empty.push({ at: 0, t: 'The cover has no photo' });
   P.pages.forEach((p, i) => {
-    const L = PB_LAYOUTS[p.l];
+    const R = pageRects(p.l, p.sp ? { ...p.sp, w: a.w, h: a.h } : bookGap(P, a));
     const e = p.s.filter(s => !s).length;
     if (e) empty.push({ at: Math.floor(i / 2) + 1, t: `Page ${i + 1}: ${e} empty box${e === 1 ? '' : 'es'}` });
-    p.s.forEach((s, j) => { if (!s) return; const d = slotDpi(photo(s.k), a, L.s[j], s.z); if (d && d < 100) soft.push({ at: Math.floor(i / 2) + 1, t: `Page ${i + 1}: a photo may print blurry (${d} dpi)` }); });
+    p.s.forEach((s, j) => { if (!s) return; const d = slotDpi(photoOf(s.k), a, R[j], s.z); if (d && d < 100) soft.push({ at: Math.floor(i / 2) + 1, t: `Page ${i + 1}: a photo may print blurry (${d} dpi)` }); });
   });
-  if (P.cs) { const d = slotDpi(photo(P.cs.k), a, [0, 0, 100, 100], P.cs.z); if (d && d < 100) soft.push({ at: 0, t: `Cover photo may print blurry (${d} dpi)` }); }
+  if (P.cs) { const d = slotDpi(photoOf(P.cs.k), a, [0, 0, 100, 100], P.cs.z); if (d && d < 100) soft.push({ at: 0, t: `Cover photo may print blurry (${d} dpi)` }); }
   const pr = albumPrice(a, cover(), P.pages.length, P.qty);
   const help = P.help && P.photos.length;
   const block = !pr.ok || (!help && empty.length) || !P.photos.length;
   const m = document.createElement('div'); m.className = 'cgm';
   const list = (arr, cls) => arr.length ? `<ul class="pbiss ${cls}">${arr.slice(0, 12).map(x => `<li><button data-at="${x.at}">${esc(x.t)} →</button></li>`).join('')}${arr.length > 12 ? `<li>…and ${arr.length - 12} more</li>` : ''}</ul>` : '';
   m.innerHTML = `<div class="cgmb wide" role="dialog" aria-modal="true"><h2>${block ? 'Almost there' : 'Ready to order'}</h2>
-    <div class="fosum"><span class="pbcth">${coverHTML(P, a, cover(), src)}</span><p><b>${esc(P.title || a.name)}</b><br>${esc(a.name)}${cover() ? ` · ${esc(cover().name)}` : ''} · ${P.pages.length} pages<br>${pr.ok ? `<b>${fmt(pr.one)}</b> a book` : esc(pr.msg)}</p></div>
+    <div class="fosum"><span class="pbcth">${coverHTML(P, a, cover(), tsrc)}</span><p><b>${esc(P.title || a.name)}</b><br>${esc(a.name)}${cover() ? ` · ${esc(cover().name)}` : ''} · ${P.pages.length} pages<br>${pr.ok ? `<b>${fmt(pr.one)}</b> a book` : esc(pr.msg)}</p></div>
     ${!P.photos.length ? '<p class="cgerr">Import your photos first.</p>' : ''}
     ${empty.length ? `<p class="cgnote">${help ? 'You asked us to design it, so we will fill these for you:' : 'Fill these boxes, or pick a layout with fewer boxes:'}</p>${list(empty, 'e')}` : ''}
     ${soft.length ? `<p class="cgnote">These photos are small for their box. Make the box smaller (another layout) or zoom out:</p>${list(soft, 's')}` : ''}
     ${block ? '<button class="cgskip" id="pbcx">Back to my book</button>' : `<form id="pbof" class="cgck">
       <label class="pbqty">Copies <input name="qty" type="number" min="1" max="20" value="${P.qty}"></label><p class="pbsum" id="pbsum"></p>
       <input name="name" placeholder="Full name" autocomplete="name" required value="${esc(localStorage.getItem('jsg-name') || '')}">
-      <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp" autocomplete="tel" required>
+      <input name="phone" type="tel" inputmode="tel" placeholder="Phone / WhatsApp (we SMS your order code here)" autocomplete="tel" required>
       <input name="email" type="email" placeholder="Email (optional)" autocomplete="email">
       <div class="cgseg"><label><input type="radio" name="del" value="pickup" checked> Pick up at the studio</label><label><input type="radio" name="del" value="delivery"> Deliver to me</label></div>
       <textarea name="address" rows="2" placeholder="Delivery address / landmark" hidden></textarea>
@@ -330,7 +836,7 @@ function check(a, b, goTo) {
     P.help = fm.help.checked; save();
     try {
       // the photos in the book (all of them if we are designing it), each sent once even if the order is retried
-      const inBook = new Set([...P.pages.flatMap(p => p.s), P.cs].filter(Boolean).map(s => s.k));
+      const inBook = new Set([...P.pages.flatMap(p => p.s), P.cs, ...P.pages.map(p => p.bg && p.bg.k ? { k: p.bg.k } : null)].filter(Boolean).map(s => s.k));
       const send = P.photos.filter(p => inBook.has(p.k) || P.help);
       let done = send.filter(p => P.up[p.k]).length;
       const todo = send.filter(p => !P.up[p.k]);
@@ -353,17 +859,24 @@ function check(a, b, goTo) {
       const slot = s => (s && idx.has(s.k) ? { i: idx.get(s.k), x: Math.round(s.x), y: Math.round(s.y), z: +(+s.z || 1).toFixed(2) } : null);
       const v = visitor();
       const r = await api({
-        a: 'porder', v, proj: P.id, album: a.id, cover: P.cover, title: P.title, sub: P.sub, qty: P.qty, help: P.help,
-        photos: send.map(p => ({ id: P.up[p.k], n: p.name, w: p.w, h: p.h })), cs: slot(P.cs), pages: P.pages.map(p => ({ l: p.l, s: p.s.map(slot), t: p.t || '' })),
+        a: 'porder', v, proj: P.id, album: a.id, cover: P.cover, title: P.title, sub: P.sub, qty: P.qty, help: P.help, gap: P.gap,
+        photos: send.map(p => ({ id: P.up[p.k], n: p.name, w: p.w, h: p.h })), cs: slot(P.cs), pages: P.pages.map(p => ({ l: p.l, s: p.s.map(slot), t: p.t || '', ...(p.sp ? { sp: pbSpace(p.sp) } : {}), ...(p.bg ? { bg: { ...p.bg, k: undefined, i: p.bg.k && idx.has(p.bg.k) ? idx.get(p.bg.k) : undefined } } : {}), ...(p.band ? { band: p.band } : {}), ...(p.w && p.w.t ? { w: p.w } : {}) })), sp: P.sp ? pbSpace(P.sp) : null,
         name: who, phone: fm.phone.value.trim(), email: fm.email.value.trim(), delivery: fm.del.value, address: fm.address.value.trim(), notes: fm.notes.value.trim(),
+        link: location.origin + location.pathname,
       });
       P.ordered = r.code; save();
-      m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 📖</h2><p>Your book <b>${esc(r.code)}</b> is with us: ${esc(a.name)}, ${P.pages.length} pages. Total <b>${fmt(r.total)}</b>. ${P.help ? 'Our designers will tidy it up and send it to you to approve.' : 'We will check it and WhatsApp you before we print.'}</p>
+      const proof = r.track ? `${location.origin}${location.pathname}#photobook/proof/${r.track}` : '';
+      const day = x => new Date(x + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 📖</h2><p>Your book is with us: ${esc(a.name)}, ${P.pages.length} pages. Total <b>${fmt(r.total)}</b>. ${P.help ? 'Our designers will tidy it up and send you the link below to approve.' : 'We will check it and WhatsApp you before we print.'}</p>
+        ${r.track ? `<p class="pbcode">▣ ORDER CODE <b>${esc(r.track)}</b><small>We sent it to your phone.${r.ready ? ` Ready between ${esc(day(r.ready.from))} and ${esc(day(r.ready.to))}.` : ''}</small></p>
+          <div class="pbshare"><a class="cgb" href="#photobook/proof/${esc(r.track)}">📖 Open my book link</a><a class="cgskip" href="#frames/track/${esc(r.track)}">🚚 Track my order</a>
+          <a class="cgskip" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`See our photobook "${P.title || a.name}": ${proof}`)}">Share with family</a></div>` : `<p>Order <b>${esc(r.code)}</b>.</p>`}
         ${r.payOn && r.id ? payButton('', r.total) : ''}
-        ${b.momo ? `<p class="cgnote">${r.payOn ? 'Or pay' : 'To pay now:'} MoMo <b>${esc(b.momo)}</b>${b.momoName ? ` (${esc(b.momoName)})` : ''}, reference <b>${esc(r.code)}</b>.</p>` : ''}
-        ${b.whatsapp ? `<a class="cgb" target="_blank" rel="noopener" href="https://wa.me/${esc(String(b.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello, I just sent photobook ${r.code}.`)}">WhatsApp us</a>` : ''}
+        ${b.momo ? `<p class="cgnote">${r.payOn ? 'Or pay' : 'To pay now:'} MoMo <b>${esc(b.momo)}</b>${b.momoName ? ` (${esc(b.momoName)})` : ''}, reference <b>${esc(r.track || r.code)}</b>.</p>` : ''}
+        ${b.whatsapp ? `<a class="cgskip" target="_blank" rel="noopener" href="https://wa.me/${esc(String(b.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello, I just sent photobook ${r.track || r.code}.`)}">WhatsApp us</a>` : ''}
         <button class="cgskip" id="pbnew">Start a new book</button> <button class="cgskip" id="okx">Close</button>`;
       m.querySelector('#okx').onclick = close;
+      m.querySelectorAll('.pbshare a[href^="#"]').forEach(x => x.addEventListener('click', close));
       m.querySelector('#pbnew').onclick = async () => { await clearProject(); close(); location.hash = '#photobook'; };
       if (r.payOn && r.id) wirePay(m, api, { for: 'order', id: r.id, v });
     } catch (x) { btn.disabled = false; msg.textContent = ''; err.textContent = x.message; }
@@ -371,14 +884,16 @@ function check(a, b, goTo) {
 }
 
 async function clearProject() {
-  for (const p of P.photos) { kv('ph:' + p.k, null).catch(() => {}); const u = urls.get(p.k); if (u) URL.revokeObjectURL(u); }
-  urls.clear(); P = blank(); cur = 0; sel = null;
+  for (const p of P.photos) { for (const pre of ['ph:', 'th:', 'vw:']) kv(pre + p.k, null).catch(() => {}); }
+  for (const u of [...views.values(), ...thumbs.values()]) URL.revokeObjectURL(u);
+  views.clear(); thumbs.clear(); P = blank(); cur = 0; sel = null; shuf = null;
   await kv('proj', null).catch(() => {});
 }
 
 /** Big photos are made smaller before sending (4200 px on the long side is plenty for print), to save data. */
 async function shrink(p) {
-  const blob = await kv('ph:' + p.k).catch(() => null) || await fetch(src(p.k)).then(r => r.blob());
+  const blob = await kv('ph:' + p.k).catch(() => null);
+  if (!blob) throw new Error(`The photo ${p.name} is no longer on this device. Take it off the book or import it again.`);
   if (Math.max(p.w, p.h) <= 4200 && blob.size <= 12 * 1024 ** 2) return blob;
   const s = 4200 / Math.max(p.w, p.h), c = document.createElement('canvas');
   c.width = Math.round(p.w * Math.min(1, s)); c.height = Math.round(p.h * Math.min(1, s));

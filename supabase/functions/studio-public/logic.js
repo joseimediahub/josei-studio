@@ -335,42 +335,162 @@ export function albumPrice(album, cover, pages, qty = 1) {
 export const PB_LAYOUTS = {
   full: { n: 1, name: 'Full page', s: [[0, 0, 100, 100]] },
   one: { n: 1, name: 'One, with border', s: [[8, 8, 84, 84]] },
+  center: { n: 1, name: 'Gallery, lots of white', s: [[18, 12, 64, 76]] },
   cap: { n: 1, name: 'One, with words', s: [[8, 7, 84, 70]], text: true },
   two: { n: 2, name: 'Two side by side', s: [[5, 10, 43.5, 80], [51.5, 10, 43.5, 80]] },
   twoh: { n: 2, name: 'Two, one above the other', s: [[10, 5, 80, 43.5], [10, 51.5, 80, 43.5]] },
+  twob: { n: 2, name: 'Big and small', s: [[5, 5, 58, 90], [66, 30, 29, 40]] },
   three: { n: 3, name: 'One big, two small', s: [[5, 5, 56, 90], [64, 5, 31, 43.5], [64, 51.5, 31, 43.5]] },
   threer: { n: 3, name: 'Two small, one big', s: [[5, 5, 31, 43.5], [5, 51.5, 31, 43.5], [39, 5, 56, 90]] },
+  trio: { n: 3, name: 'Three in a row', s: [[4, 12, 29.3, 76], [35.35, 12, 29.3, 76], [66.7, 12, 29.3, 76]] },
+  trioh: { n: 3, name: 'Three stacked', s: [[12, 4, 76, 29.3], [12, 35.35, 76, 29.3], [12, 66.7, 76, 29.3]] },
+  feat: { n: 3, name: 'Big on top, two below', s: [[5, 5, 90, 56], [5, 64, 43.5, 31], [51.5, 64, 43.5, 31]] },
   four: { n: 4, name: 'Four', s: [[5, 5, 43.5, 43.5], [51.5, 5, 43.5, 43.5], [5, 51.5, 43.5, 43.5], [51.5, 51.5, 43.5, 43.5]] },
+  fourg: { n: 4, name: 'Big on top, three below', s: [[5, 5, 90, 58], [5, 66, 28.67, 29], [35.67, 66, 28.67, 29], [66.33, 66, 28.67, 29]] },
+  fourl: { n: 4, name: 'Big left, three right', s: [[5, 5, 58, 90], [66, 5, 29, 28], [66, 36, 29, 28], [66, 67, 29, 28]] },
+  five: { n: 5, name: 'Big left, four small', s: [[5, 5, 50, 90], [58, 5, 17.5, 43.5], [77.5, 5, 17.5, 43.5], [58, 51.5, 17.5, 43.5], [77.5, 51.5, 17.5, 43.5]] },
   six: { n: 6, name: 'Six', s: [[4, 5, 29, 43.5], [35.5, 5, 29, 43.5], [67, 5, 29, 43.5], [4, 51.5, 29, 43.5], [35.5, 51.5, 29, 43.5], [67, 51.5, 29, 43.5]] },
 };
+/** Spacing for the whole book: the classic borders, thin lines between photos, or photos edge to edge. */
+export const PB_GAPS = { classic: 'Classic borders', thin: 'Thin lines', none: 'Edge to edge' };
+/** Spacing in centimetres, the way a designer sets it: the space round the page edge and between photos. */
+export const pbSpace = sp => {
+  const e = Math.max(0, Math.min(4, +(sp && sp.e) || 0)), g = Math.max(0, Math.min(3, +(sp && sp.g) || 0));
+  return { e: Math.round(e * 10) / 10, g: Math.round(g * 10) / 10 };
+};
 /**
- * Lay out photos over the pages, in order. photos: [{ k, w, h }]; pages: how many pages (even) at least.
- * Fills every page, using bigger layouts where there are more photos; adds pages (in twos) when needed.
- * Returns pages: [{ l, s: [{ k, x: 50, y: 50, z: 1 } | null], t: '' }].
+ * The slots of a layout with the book's spacing applied. gap: classic / thin / none, or
+ * { e, g, w, h }: edge and gap in cm on a page w × h cm (each page can be set apart).
  */
-export function autoBuild(photos, pages) {
-  const list = (photos || []).filter(p => p && p.k);
-  const need = Math.ceil(list.length / 4); // about 4 photos a page at most when the book runs out of pages
-  let n = Math.max(2, Math.round(num(pages)) || 2, need + (need % 2));
+export function pageRects(l, gap) {
+  const L = PB_LAYOUTS[l] || PB_LAYOUTS.one;
+  const cm = gap && typeof gap === 'object' && gap.w > 0 && gap.h > 0;
+  if (L.text || l === 'center' || (!cm && (!PB_GAPS[gap] || gap === 'classic' || l === 'full'))) return L.s;
+  // close the gaps between neighbouring photos (edges less than 6% apart meet in the middle), then add the new gap
+  const O = L.s.map(([x, y, w, h]) => [x, y, x + w, y + h]), E = O.map(r => r.slice());
+  O.forEach((a, i) => O.forEach((b, j) => {
+    if (b[0] - a[2] >= 0 && b[0] - a[2] <= 6) E[i][2] = E[j][0] = (a[2] + b[0]) / 2;
+    if (b[1] - a[3] >= 0 && b[1] - a[3] <= 6) E[i][3] = E[j][1] = (a[3] + b[1]) / 2;
+  }));
+  const x0 = Math.min(...E.map(r => r[0])), y0 = Math.min(...E.map(r => r[1])), x1 = Math.max(...E.map(r => r[2])), y1 = Math.max(...E.map(r => r[3]));
+  const S = cm ? pbSpace(gap) : null;
+  const Mx = cm ? S.e / gap.w * 100 : gap === 'none' ? 0 : 3, My = cm ? S.e / gap.h * 100 : Mx;
+  const Gx = cm ? S.g / gap.w * 100 : gap === 'none' ? 0.5 : 1.4, Gy = cm ? S.g / gap.h * 100 : Gx;
+  const ax = v => Mx + v * (100 - 2 * Mx), ay = v => My + v * (100 - 2 * My), r2 = v => Math.round(v * 100) / 100;
+  return E.map(([x, y, xe, ye]) => {
+    const nx = (x - x0) / (x1 - x0), ny = (y - y0) / (y1 - y0), nx2 = (xe - x0) / (x1 - x0), ny2 = (ye - y0) / (y1 - y0);
+    let a = ax(nx), b = ay(ny), c = ax(nx2), d = ay(ny2);
+    if (nx > 0.001) a += Gx / 2; if (nx2 < 0.999) c -= Gx / 2; if (ny > 0.001) b += Gy / 2; if (ny2 < 0.999) d -= Gy / 2;
+    return [r2(a), r2(b), r2(c - a), r2(d - b)];
+  });
+}
+const aspect = p => (p && p.w > 0 && p.h > 0 ? p.w / p.h : 1);
+/** How badly photos fit a layout's boxes (0 = perfect), and which photo goes in which box (tall in tall, wide in wide). */
+export function layoutFit(l, photos, page = { w: 30, h: 30 }) {
+  const L = PB_LAYOUTS[l]; if (!L || L.n !== photos.length) return { cost: Infinity, order: [] };
+  const sa = L.s.map((r, j) => [j, Math.log((r[2] * (page.w || 30)) / (r[3] * (page.h || 30)))]).sort((a, b) => a[1] - b[1]);
+  const pa = photos.map((p, i) => [i, Math.log(aspect(p))]).sort((a, b) => a[1] - b[1]);
+  const order = Array(L.n); let cost = 0;
+  sa.forEach(([j, v], n) => { order[j] = pa[n][0]; cost += Math.abs(v - pa[n][1]); });
+  // a photo that fills a whole page reads as a "feature": a little bonus so single photos are not all bordered
+  if (l === 'full') cost += aspect(photos[0]) > 1.15 * (page.w / page.h) || aspect(photos[0]) < 0.87 * (page.w / page.h) ? 0.25 : -0.05;
+  return { cost, order };
+}
+/** Fill a layout with photos: the best box for each, the crop kept high on tall photos so heads stay in. */
+export function fillPage(l, photos, page, t = '') {
+  const { order } = layoutFit(l, photos, page), L = PB_LAYOUTS[l];
+  return { l, s: L.s.map((r, j) => { const p = photos[order[j]]; if (!p) return null; const tall = aspect(p) < (r[2] * page.w) / (r[3] * page.h) * 0.92; return { k: p.k, x: 50, y: tall ? 35 : 50, z: 1 }; }), t };
+}
+const SINGLE = ['full', 'one', 'center'];
+/** The layouts that suit these photos best, best first. */
+export function bestLayouts(photos, page, avoid = []) {
+  const n = photos.length;
+  if (!n) return ['one'];
+  return Object.keys(PB_LAYOUTS).filter(l => PB_LAYOUTS[l].n === n && !PB_LAYOUTS[l].text)
+    .map(l => [l, layoutFit(l, photos, page).cost + (avoid.includes(l) ? 0.35 : 0)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+}
+/** Photos in story order: by the time they were taken, then by name. */
+export const storyOrder = photos => photos.slice().sort((a, b) => (a.t || 0) - (b.t || 0) || String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
+/** How many photos go on each page: a rhythm of feature pages and fuller pages, never empty while photos last. */
+export function pageCounts(total, pages) {
+  const out = Array(pages).fill(0);
+  if (!total) return out;
+  if (total <= pages) { for (let i = 0; i < total; i++) out[i] = 1; return out; } // one photo a page; the empty pages wait at the end for more photos
+  let left = total;
+  for (let sp = 0; sp < pages / 2; sp++) {
+    const spLeft = pages / 2 - sp, t = Math.min(12, Math.max(2, Math.round(left / spLeft)));
+    let a, b;
+    if (t <= 2) [a, b] = [1, 1];
+    else if (t === 3) [a, b] = sp % 2 ? [2, 1] : [1, 2];
+    else if (t === 4) [a, b] = [[1, 3], [2, 2], [3, 1]][sp % 3];
+    else if (t <= 7) { const f = sp % 3 === 0 ? 1 : Math.floor(t / 2); [a, b] = sp % 2 ? [t - f, f] : [f, t - f]; }
+    else [a, b] = [Math.ceil(t / 2), Math.floor(t / 2)];
+    a = Math.min(6, a); b = Math.min(6, b);
+    const take = Math.min(left, a + b);
+    out[2 * sp] = Math.min(a, take); out[2 * sp + 1] = take - out[2 * sp]; left -= take;
+  }
+  for (let i = 0; left > 0 && i < pages * 6; i++) { const j = i % pages; if (out[j] < 6) { out[j]++; left--; } } // anything left over
+  return out;
+}
+/**
+ * Lay out a whole book. photos: [{ k, w, h, t (time taken), dup (a near copy of the one before), q (sharpness) }].
+ * Near copies are left out when there are enough photos; in each spread with a single-photo page, the sharpest photo gets it.
+ */
+export function autoBuild(photos, pages, page = { w: 30, h: 30 }) {
+  let list = (photos || []).filter(p => p && p.k);
+  let n = Math.max(2, Math.round(num(pages)) || 2);
   if (n % 2) n++;
-  const out = [];
+  const keep = list.filter(p => !p.dup);
+  if (keep.length >= n) list = keep;
+  const need = Math.ceil(list.length / 6);
+  if (need > n) n = need + (need % 2);
+  const counts = pageCounts(list.length, n), out = [];
   let i = 0;
-  for (let pg = 0; pg < n; pg++) {
-    const left = list.length - i, pagesLeft = n - pg;
-    let k = left <= 0 ? 0 : Math.min(6, Math.max(1, Math.ceil(left / pagesLeft)));
-    if (k === 5) k = 4;
-    const ph = list.slice(i, i + k);
-    let l = 'one';
-    if (k === 1) l = pg % 3 === 0 ? 'full' : 'one';
-    else if (k === 2) l = ph.every(p => p.w > p.h) ? 'twoh' : 'two';
-    else if (k === 3) l = pg % 2 ? 'threer' : 'three';
-    else if (k === 4) l = 'four';
-    else if (k === 6) l = 'six';
-    const L = PB_LAYOUTS[l];
-    out.push({ l, s: L.s.map((_, j) => (ph[j] ? { k: ph[j].k, x: 50, y: 50, z: 1 } : null)), t: '' });
-    i += ph.length;
+  for (let sp = 0; sp < n / 2; sp++) {
+    const a = counts[2 * sp], b = counts[2 * sp + 1], grp = list.slice(i, i + a + b);
+    i += a + b;
+    // the sharpest photo of the spread goes on its single-photo page
+    if ((a === 1 || b === 1) && grp.length > 2) {
+      const best = grp.reduce((x, y) => ((y.q || 0) > (x.q || 0) ? y : x), grp[0]);
+      grp.splice(grp.indexOf(best), 1); grp.splice(a === 1 ? 0 : a, 0, best);
+    }
+    const L1 = grp.slice(0, a), L2 = grp.slice(a);
+    const prev = out.length ? out[out.length - 1].l : '';
+    const l1 = L1.length ? bestLayouts(L1, page, [prev])[0] : 'one';
+    const l2 = L2.length ? bestLayouts(L2, page, [l1, prev])[0] : 'one';
+    out.push(L1.length ? fillPage(l1, L1, page) : { l: 'one', s: [null], t: '' });
+    out.push(L2.length ? fillPage(l2, L2, page) : { l: 'one', s: [null], t: '' });
   }
   return out;
+}
+/** Shuffle: other ways to lay out the photos on a spread (split between the two pages, then layouts), best first. */
+export function spreadOptions(photos, page, max = 8) {
+  const n = photos.length, opts = [];
+  if (!n) return opts;
+  for (let a = Math.max(n >= 2 ? 1 : 0, n - 6); a <= Math.min(6, n >= 2 ? n - 1 : n); a++) {
+    const L1 = photos.slice(0, a), L2 = photos.slice(a);
+    const c1 = L1.length ? bestLayouts(L1, page).slice(0, 3) : ['one'], c2 = L2.length ? bestLayouts(L2, page).slice(0, 3) : ['one'];
+    for (const l1 of c1) for (const l2 of c2) {
+      if (L1.length && L2.length && l1 === l2 && c2.length > 1 && a * 2 === n && l1 !== 'full') continue;
+      const cost = (L1.length ? layoutFit(l1, L1, page).cost : 0) + (L2.length ? layoutFit(l2, L2, page).cost : 0) + Math.abs(a - n / 2) * 0.04;
+      opts.push({ cost, name: `${L1.length ? PB_LAYOUTS[l1].name : 'Empty'} + ${L2.length ? PB_LAYOUTS[l2].name : 'Empty'}`,
+        pages: [L1.length ? fillPage(l1, L1, page) : { l: 'one', s: [null], t: '' }, L2.length ? fillPage(l2, L2, page) : { l: 'one', s: [null], t: '' }] });
+    }
+  }
+  return opts.sort((x, y) => x.cost - y.cost).slice(0, max);
+}
+/** Marks near copies (a burst of the same moment): a similar picture (hash) taken within 20 seconds. The sharper one is kept. */
+export function markDups(photos) {
+  const L = storyOrder(photos);
+  L.forEach(p => { p.dup = false; });
+  const ham = (a, b) => { if (!a || !b || a.length !== b.length) return 99; let d = 0; for (let i = 0; i < a.length; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { d += x & 1; x >>= 1; } } return d; };
+  let keep = L[0];
+  for (let i = 1; i < L.length; i++) {
+    const p = L[i], near = keep && ham(p.hash, keep.hash) <= 10 && (!p.t || !keep.t || Math.abs(p.t - keep.t) <= 20000);
+    if (!near) { keep = p; continue; }
+    if ((p.q || 0) > (keep.q || 0)) { keep.dup = true; keep = p; } else p.dup = true;
+  }
+  return photos;
 }
 /** Print sharpness (dpi) of a photo in a slot. page: { w, h } in cm; slot: [l, t, w, h] in %. */
 export const slotDpi = (photo, page, slot, z = 1) => (photo && page && slot ? printDpi(photo.w, photo.h, page.w * slot[2] / 100 / 2.54, page.h * slot[3] / 100 / 2.54, z) : 0);

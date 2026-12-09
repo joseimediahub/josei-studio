@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, parseLocs, PB_LAYOUTS, readyWindow, scheduleState } from './logic.js';
+import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, parseLocs, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -393,6 +393,42 @@ Deno.serve(async req => {
 
     /* ----- portfolio ----- */
     /* ----- photobook maker: #photobook (books and covers, a Drive upload session per photo, the order with its page layout) ----- */
+    /* ----- the photobook link (#photobook/proof/<tracking code>): flip through the ordered book, pin notes, approve ----- */
+    if (b.a === 'pproof' || b.a === 'pnote' || b.a === 'papprove') {
+      const tc = clean(b.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (tc.length < 6) return reply(400, { error: 'This link is not complete. Please open it from your SMS again.' });
+      const { data: row } = await db.from('studio_rows').select('id,data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
+      const d = row?.data as Record<string, any> | undefined;
+      if (!row || !d?.pbook) return reply(404, { error: 'We could not find this photobook. Please check the link, or WhatsApp us.' });
+      const pf = (d.proof && typeof d.proof === 'object' ? d.proof : {}) as Record<string, any>;
+      const notes = Array.isArray(pf.notes) ? pf.notes : [];
+      if (b.a === 'pnote') {
+        const t = clean(b.t, 500), by = clean(b.by, 60), sp = Math.round(+b.s);
+        if (pf.ok) return reply(400, { error: 'This book is already approved. Please WhatsApp us for changes.' });
+        if (t.length < 2) return reply(400, { error: 'Please type your note.' });
+        if (!(sp >= 0 && sp <= 101)) return reply(400, { error: 'Please choose a spread.' });
+        if (notes.length >= 80) return reply(429, { error: 'There are a lot of notes on this book. Please WhatsApp us the rest.' });
+        notes.push({ s: sp, t, by, at: new Date().toISOString() });
+        await db.from('studio_rows').update({ data: { ...d, proof: { ...pf, notes } } }).eq('id', row.id);
+        return reply(200, { ok: true, notes });
+      }
+      if (b.a === 'papprove') {
+        if (!pf.ok) {
+          pf.ok = { at: new Date().toISOString(), name: clean(b.by, 60) };
+          await db.from('studio_rows').update({ data: { ...d, proof: { ...pf, notes } } }).eq('id', row.id);
+          const biz = (await settings()).business || {}, to = String(biz.notifyPhone || '').trim();
+          if (to) await sendSMS(intl(to), `jOsei Studio: ${pf.ok.name || d.name} approved photobook ${d.code} (${notes.length} note${notes.length === 1 ? '' : 's'}). Ready to print.`).catch(() => {});
+        }
+        return reply(200, { ok: pf.ok });
+      }
+      const B = d.pbook;
+      return reply(200, {
+        code: clean(d.code, 20), first: clean(String(d.name || '').split(' ')[0], 40), status: clean(d.status, 20),
+        album: B.album, cover: B.cover, title: clean(B.title, 60), sub: clean(B.sub, 60), gap: PB_GAPS[B.gap] ? B.gap : 'classic', sp: B.sp || null,
+        cs: B.cs || null, pages: (B.pages || []).slice(0, 200), photos: (B.photos || []).map((p: any) => clean(p.id, 80)), notes, ok: pf.ok || null,
+      });
+    }
+
     if (b.a === 'pbook' || b.a === 'pbup' || b.a === 'porder') {
       const s = await settings(), biz = s.business || {};
       const albums = (s.store?.albums || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), w: +x.w || 30, h: +x.h || 30, price: +x.price, pages: Math.max(2, Math.round(+x.pages || 20)), extra: +x.extra || 0, desc: clean(x.desc, 200) }));
@@ -444,7 +480,18 @@ Deno.serve(async req => {
       const slot = (x: any) => (x && Number.isInteger(x.i) && x.i >= 0 && x.i < photos.length ? { i: x.i, x: Math.max(0, Math.min(100, +x.x || 50)), y: Math.max(0, Math.min(100, +x.y || 50)), z: Math.max(1, Math.min(3, +x.z || 1)) } : null);
       const pagesIn = Array.isArray(b.pages) ? b.pages : [];
       if (pagesIn.some((p: any) => !p || !PB_LAYOUTS[p.l])) return reply(400, { error: 'A page of your book is not right. Please open it again.' });
-      const pages = pagesIn.slice(0, 200).map((p: any) => ({ l: p.l, s: PB_LAYOUTS[p.l].s.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200) }));
+      // backgrounds, a colour band, the page's own spacing and free words, each checked
+      const col = (c: any) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? String(c) : '');
+      const lim = (v: any, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? +v : d));
+      const extras = (p: any) => {
+        const o: any = {};
+        if (p.sp && typeof p.sp === 'object') o.sp = pbSpace(p.sp);
+        if (p.bg && typeof p.bg === 'object') o.bg = { c: col(p.bg.c), tx: /^[a-z]{1,12}$/.test(String(p.bg.tx || '')) ? p.bg.tx : '', ts: lim(p.bg.ts, 0, 100, 30), bl: lim(p.bg.bl, 0, 40, 20), fd: lim(p.bg.fd, 0, 100, 60), ...(Number.isInteger(p.bg.i) && p.bg.i >= 0 && p.bg.i < photos.length ? { i: p.bg.i } : {}) };
+        if (col(p.band)) o.band = col(p.band);
+        if (p.w && typeof p.w === 'object' && clean(p.w.t, 200)) o.w = { t: clean(p.w.t, 200), f: clean(p.w.f, 30), z: lim(p.w.z, 10, 96, 28), a: ['left', 'center', 'right'].includes(p.w.a) ? p.w.a : 'center', c: col(p.w.c) || '#1b1b1d', y: lim(p.w.y, 0, 95, 82) };
+        return o;
+      };
+      const pages = pagesIn.slice(0, 200).map((p: any) => ({ l: p.l, s: PB_LAYOUTS[p.l].s.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200), ...extras(p) }));
       const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), pr = albumPrice(al, cv, pages.length, qty);
       if (!pr.ok) return reply(400, { error: pr.msg });
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
@@ -453,17 +500,23 @@ Deno.serve(async req => {
       const { data: pv } = await db.from('studio_private').select('value').eq('key', 'pbook').maybeSingle();
       const folder = ((pv?.value || {}) as any).dirs?.[proj]?.[0] || '';
       const help = !!b.help, title = clean(b.title, 60), sub = clean(b.sub, 60);
-      const code = nextCode(await rows('order'), 'OR-');
+      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(biz.pbDays || '5-7', today());
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', track = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join('');
+      const gap = PB_GAPS[b.gap] ? b.gap : 'classic';
       const id = await insert('order', {
-        code, date: today(), gtitle: 'Photobook maker', vid, name: who, phone, email,
+        code, track, ready, date: today(), gtitle: 'Photobook maker', vid, name: who, phone, email,
         delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
-        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, cs: slot(b.cs), pages, photos, folder, help, qty },
+        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, gap, sp: b.sp && typeof b.sp === 'object' ? pbSpace(b.sp) : null, cs: slot(b.cs), pages, photos, folder, help, qty },
         items: [{ id: photos[0].id, n: `${pages.length} pages`, p: al.id, product: `Photobook: ${al.name}${cv ? ' · ' + cv.name : ''} · ${pages.length} pages`, price: pr.one, qty }],
         subtotal: pr.total, total: pr.total, paid: 0, status: 'New',
       });
       const to = String(biz.notifyPhone || '').trim();
       if (to) await sendSMS(intl(to), `jOsei Studio: ${who} sent a photobook (${al.name}, ${pages.length} pages${help ? ', wants us to design it' : ''}). ${code}, ${pr.total} cedis.`).catch(() => {});
-      return reply(200, { ok: true, code, id, total: pr.total, payOn: !!(await psKey()) });
+      // The client's SMS: the order code, with links to track it and to share the book (only to a page on our own site).
+      const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
+      const fmtD = (x: string) => new Date(x + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, we have your photobook. ${help ? 'We will design it and send it to you to approve.' : `It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}.`} Order code: ${track}.${link ? ` See your book: ${link}#photobook/proof/${track} Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
+      return reply(200, { ok: true, code, track, ready, id, total: pr.total, payOn: !!(await psKey()) });
     }
 
     /* ----- frames shop: #frames (frame list, a Drive upload session for the client's photo, the order) ----- */
@@ -485,7 +538,7 @@ Deno.serve(async req => {
         const { data: o } = await db.from('studio_rows').select('data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
         if (!o) return reply(404, { error: 'We could not find that order code. Please check it, or WhatsApp us.' });
         const d = o.data as Record<string, any>;
-        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
+        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: d.pbook ? [{ name: `Photobook: ${clean(d.pbook.album?.name, 60)}`, size: `${(d.pbook.pages || []).length} pages`, qty: +d.pbook.qty || 1 }] : (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
       }
       if (!frames.length) return reply(400, { error: 'Frames are not on sale yet. Please WhatsApp us.' });
       if (b.a === 'fup') {
