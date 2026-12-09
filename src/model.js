@@ -323,6 +323,7 @@ export const FORMS = {
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],
     ['order', 'Order', 'num', { def: 1 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }], ['desc', 'Short description', 'area', { wide: 1 }],
+    ['photos', 'Photos (one per line: photo link | caption)', 'area', { wide: 1, hint: 'With photos here the album opens its own page on your portfolio. Leave empty to use the album link instead.' }],
   ],
   payment: [
     ['booking', 'Booking', 'pick', { req: 1, items: 'booking', wide: 1 }], ['date', 'Payment date', 'date', { req: 1 }], ['amount', 'Amount (GH₵)', 'money', { req: 1 }],

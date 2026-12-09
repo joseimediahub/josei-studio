@@ -78,7 +78,8 @@ const pfParas = s => String(s || '').split(/\n\s*\n|\n/).map(x => x.trim()).filt
 /** Small pictures use the 720px copies kept beside the portfolio photos in Storage; Drive links go through imgSrc. */
 function pfImg(src, small) {
   const s = String(src || '').trim();
-  if (/\/storage\/v1\/object\/public\/portfolio\/canvas\/[^/]+$/.test(s)) return small ? s.replace('/canvas/', '/canvas/t/') : s;
+  const st = s.match(/\/storage\/v1\/object\/public\/portfolio\/(canvas|albums)\/(t\/)?[^/]+$/);
+  if (st) return small ? (st[2] ? s : s.replace(`/${st[1]}/`, `/${st[1]}/t/`)) : s.replace(`/${st[1]}/t/`, `/${st[1]}/`);
   const u = imgSrc(s);
   return u && !small ? u.replace(/=w600$/, '=w1800').replace(/sz=w1200$/, 'sz=w1800') : u;
 }
@@ -95,6 +96,9 @@ async function portfolio(el, id) {
   if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); }
   const wa = b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '';
   if (id) { const s = S.find(x => x.id === id); if (s) return pfDetail(el, d, s); }
+  // Albums with their own photos open as a page here (#portfolio/al-<id>), like a section.
+  const AL = (d.albums || []).filter(a => a.photos).map(a => ({ id: 'al-' + a.id, type: 'album', label: 'ALBUM', title: a.title, intro: a.desc, photos: a.photos }));
+  if (id) { const s = AL.find(x => x.id === id); if (s) return pfDetail(el, { ...d, sections: AL }, s); }
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const intro = S.find(s => s.type === 'intro');
   // Sections come in George's order; neighbours of one kind become one block (all the films together, and so on).
@@ -155,7 +159,7 @@ async function portfolio(el, id) {
     ${intro && (intro.intro || stats.length) ? `<section class="pfsec pfabout"><div>${intro.about ? `<p class="pfk pfrv">ABOUT</p><h2 class="pfrv">${esc(intro.about)}</h2>` : ''}<div class="pfrv">${pfParas(intro.intro)}</div></div>${stats.length ? `<div class="pfstats">${stats.map(([k, v], i) => `<div class="pfrv" style="--i:${i}"><b data-count="${esc(k)}">${esc(k)}</b><small>${esc(v)}</small></div>`).join('')}</div>` : ''}</section>` : ''}
     ${logos ? `<div class="pfmarq" aria-label="Clients"><div>${[0, 1].map(n => `<span${n ? ' aria-hidden="true"' : ''}>${pfPhotos(logos).filter(p => p.src).map(p => `<img src="${esc(pfImg(p.src, 1))}" alt="${n ? '' : esc(p.cap.split(' — ')[0])}" loading="lazy">`).join('')}</span>`).join('')}</div></div>` : ''}
     ${blocks.map(bl => `<section class="pfsec" id="pf-${bl.g}">${render[bl.g](bl)}${bl.extra.map(textBlock).join('')}</section>`).join('')}
-    ${d.albums && d.albums.length ? `<section class="pfsec">${head('ALBUMS', 'More of our work')}<div class="palb">${d.albums.map((a, i) => `<a class="gcard pa" ${a.link ? `href="${esc(a.link)}" target="_blank" rel="noopener"` : ''}><span class="gimg" style="background:${esc(coverBg(a.cover, art(i)))}"><em>›</em><span>${esc(a.title)}</span></span></a>`).join('')}</div></section>` : ''}
+    ${d.albums && d.albums.length ? `<section class="pfsec">${head('ALBUMS', 'More of our work')}<div class="palb">${d.albums.map((a, i) => `<a class="gcard pa" ${a.photos ? `href="#portfolio/al-${esc(a.id)}"` : a.link ? `href="${esc(a.link)}" target="_blank" rel="noopener"` : ''}><span class="gimg" style="background:${esc(coverBg(pfImg(a.cover, 1) || a.cover, art(i)))}"><em>›</em><span>${esc(a.title)}</span></span></a>`).join('')}</div></section>` : ''}
     <section id="pf-reviews" class="prev rvsec-${esc(d.theme || 'pixo')}"><h2>Real reviews. Happy clients.</h2><p class="pintro">See why clients love ${esc(b.name || 'jOsei Media Hub')} and keep coming back ✨</p>
       ${d.count ? `<div class="pscore"><b>${num(d.avg).toFixed(1)}</b>${starsHTML(d.avg)}<small>${d.count} review${d.count === 1 ? '' : 's'}</small></div>
       <div class="rvs rvs-${esc(d.theme || 'pixo')}">${d.reviews.map((r, i) => reviewCard(r, i, d.theme || 'pixo')).join('')}</div>` : '<p class="empty">Reviews are on their way.</p>'}</section>
