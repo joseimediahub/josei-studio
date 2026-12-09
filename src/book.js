@@ -104,7 +104,7 @@ async function portfolio(el, id) {
   // Albums with their own photos open as a page here (#portfolio/al-<id>), like a section.
   const AL = (d.albums || []).filter(a => a.photos).map(a => ({ id: 'al-' + a.id, type: 'album', label: 'ALBUM', title: a.title, intro: a.desc, photos: a.photos }));
   if (id) { const s = AL.find(x => x.id === id); if (s) return pfDetail(el, { ...d, sections: AL }, s); }
-  const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
+  const art = i => ['linear-gradient(135deg,#36013d,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#420a4d)', 'linear-gradient(135deg,#b10303,#36013d)', 'linear-gradient(135deg,#420a4d,#2f5fd0)'][i % 4];
   const intro = S.find(s => s.type === 'intro');
   // Sections come in George's order; neighbours of one kind become one block (all the films together, and so on).
   const blocks = [];
