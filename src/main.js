@@ -1296,6 +1296,7 @@ function galMenu(anchor, id) {
     ed && { label: sel ? 'Switch to delivery gallery' : 'Switch to selection gallery', icon: 'swap', fn: () => { M.save('gallery', id, { sel: sel ? 'No' : 'Yes' }); toast(sel ? 'Now a delivery gallery' : 'Now a selection gallery: the client chooses photos', 'ok'); } },
     ed && { label: g.gfold ? `Move to folder (in “${g.gfold}”)` : 'Move to folder', icon: 'archive', fn: () => galMoveTo([g]) },
     can('gallery', true) && { label: 'Duplicate', icon: 'copy', fn: () => galDuplicate(g) },
+    galleryFiles(g).length && { label: `Download all (${galleryFiles(g).length} photos)`, icon: 'up', fn: () => galDownloadAll(g) },
     g.folder && { label: 'Open in Drive', icon: 'out', fn: () => window.open(folderUrl(g.folder), '_blank', 'noopener') },
     ed && { label: g.arch === 'Yes' ? 'Unarchive gallery' : 'Archive gallery', icon: 'archive', fn: () => { M.save('gallery', id, { arch: g.arch === 'Yes' ? '' : 'Yes' }); toast(g.arch === 'Yes' ? 'Back with your galleries' : 'Archived. Find it at the bottom of the list. The client link still works.', 'ok'); } },
     ed && { label: 'Move to trash', icon: 'trash', danger: 1, fn: () => galDelete(g) },
@@ -1371,7 +1372,7 @@ let dlBusy = false;
 async function photosDownload(gid, ids) {
   const g = M.get(gid); if (!g || dlBusy || !ids.length) return;
   const files = galleryFiles(g).filter(f => ids.includes(f.id)); if (!files.length) return;
-  const btn = () => $('pbdl'), say = t => { const b = btn(); if (b) { b.disabled = true; b.textContent = t; } };
+  const btn = () => $('pbdl'), say = t => { const b = btn(); if (b) { b.disabled = true; b.textContent = t; } else toast(t); };
   dlBusy = true;
   try {
     if (files.length === 1) { say('Downloading…'); saveBlob(await driveBlob(store, files[0].id), files[0].n || 'photo.jpg'); toast('Downloaded', 'ok'); return; }
@@ -1394,6 +1395,14 @@ async function photosDownload(gid, ids) {
     toast(fails ? `Zip saved. ${fails} photo${fails === 1 ? '' : 's'} could not be fetched from Drive.` : `Zip of ${files.length} photos saved`, fails ? 'error' : 'ok');
   } catch (e) { toast('Download failed: ' + e.message, 'error'); }
   finally { dlBusy = false; const b = btn(); if (b) { b.disabled = false; b.innerHTML = `${ic('up')}Download${ids.length > 1 ? ' (zip)' : ''}`; } }
+}
+function galDownloadAll(g) {
+  const ids = galleryFiles(g).map(f => f.id);
+  if (!driveOn()) { toast('Connect Google Drive first (Settings)', 'error'); return; }
+  if (dlBusy) { toast('A download is already running', 'error'); return; }
+  if (ids.length > 150 && !confirm(`${ids.length} photos is a big zip to build in the browser and may be slow. For very large galleries, “Open in Drive” and downloading from there is faster. Download here anyway?`)) return;
+  toast(`Getting ${ids.length} photos ready…`);
+  photosDownload(g.id, ids);
 }
 function photoCover(gid, fid) { M.save('gallery', gid, { cover: fid }); toast('Cover photo set', 'ok'); }
 async function photoRemove(gid, fid) {
