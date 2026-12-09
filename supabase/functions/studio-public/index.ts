@@ -575,7 +575,7 @@ Deno.serve(async req => {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
           faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
-          wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '',
+          wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: clean(g.wmPos, 6),
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
           dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
           sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No',

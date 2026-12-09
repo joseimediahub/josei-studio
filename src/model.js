@@ -209,7 +209,7 @@ export const FORMS = {
   client: [
     ['name', 'Full name', 'text', { req: 1, hint: 'For companies, NGOs and churches: the contact person' }], ['nick', 'Preferred name', 'text', { hint: 'Used in messages, e.g. Auntie Judy' }],
     ['phone', 'Phone', 'tel', { req: 1 }], ['wa', 'WhatsApp (if different)', 'tel'], ['email', 'Email', 'email'],
-    ['ctype', 'Client type', 'list:Client Types', { def: 'Individual' }], ['org', 'Company / organisation'], ['loc', 'Town / location'],
+    ['ctype', 'Client type', 'list:Client Types', { def: 'Individual' }], ['org', 'Company / organisation'], ['photo', 'Profile photo (image link, optional)', 'url', { hint: 'A Drive photo link or any image link. Empty = their latest gallery cover.' }], ['loc', 'Town / location'],
     ['bday', 'Birthday', 'date', { hint: 'Any year is fine. It powers birthday messages.' }], ['wed', 'Wedding anniversary', 'date'], ['coann', 'Company anniversary', 'date'],
     ['child', "Child's name"], ['chbday', "Child's birthday", 'date'], ['odate', 'Other important date', 'date'], ['olabel', 'Other date is for'],
     ['pref', 'Preferred contact', 'list:Contact Methods', { def: 'WhatsApp' }], ['source', 'How they found us', 'list:Lead Sources'],
@@ -252,6 +252,7 @@ export const FORMS = {
     ['showdate', 'Show the date on the cover?', 'yesno', { def: 'Yes' }],
     ['music', 'Background music (link)', 'url', { wide: 1, hint: 'Optional. A Drive audio file shared “Anyone with the link”, or a direct .mp3 link. Plays softly when the client taps View gallery; they can turn it off. Use music you have the right to use.' }],
     ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
+    ['wmPos', 'Watermark position', 'select', { options: [['lr', 'Lower right'], ['ll', 'Lower left'], ['c', 'Centre'], ['tile', 'Tiled across the photo']], def: 'lr' }],
     ['s2', 'Who can view', 'sect'],
     ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
     ['otp', 'Check their phone with an SMS code?', 'yesno', { def: 'No', hint: 'Only real numbers get in. Needs SMS codes set up in Settings (Arkesel).' }],

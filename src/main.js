@@ -28,8 +28,10 @@ const P = {
   gift: 'M4 11h16v9H4zM2 7h20v4H2zM12 7v13M12 7H8a2 2 0 1 1 0-4c3 0 4 4 4 4M12 7h4a2 2 0 1 0 0-4c-3 0-4 4-4 4', edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z', print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
   heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z', eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6', up: 'M12 21V9M7 14l5-5 5 5M5 3h14', trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15',
   link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z', follow: 'M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z',
+  mail: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 7l9 6 9-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4', swap: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7', share: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+  pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
 };
-const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+const ic = k =>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
 
 /* ---------- state ---------- */
 const store = new Store({ onChange: () => render(), onStatus: (t, k) => setSync(t, k) });
@@ -593,27 +595,50 @@ function clientView() {
   const sp = specialDays([c], dates, t, 366);
   const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
   const wa = M.wa(c, `Hello ${(c.nick || c.name || '').split(' ')[0]}, `);
-  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button><h1>${esc(c.name)} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(c.code)}</small></h1><p class="sub">${esc([c.ctype, c.org, c.loc].filter(Boolean).join(' · '))}</p></div>
-    <div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${can('client') ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
-    <div class="row mb">${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c.phone ? `<a class="btn" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}
-      ${can('booking', true) ? `<button class="btn pri" data-new="booking" data-preset='${esc(JSON.stringify({ client: c.id }))}'>${ic('plus')}New booking</button>` : ''}${can('followup', true) ? `<button class="btn" data-new="followup" data-preset='${esc(JSON.stringify({ client: c.id }))}'>Follow-up</button>` : ''}${can('date', true) ? `<button class="btn" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}'>Important date</button>` : ''}</div>
-    <div class="stats">
-      <div class="stat"><div class="t"><span class="ico i-purple">${ic('book')}</span><div><div class="l">Bookings</div><div class="v">${s.bookings}</div></div></div></div>
-      <div class="stat"><div class="t"><span class="ico i-blue">${ic('work')}</span><div><div class="l">Jobs done</div><div class="v">${s.jobs}</div></div></div></div>
-      ${money() ? `<div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Total spent</div><div class="v">${fmt(s.spent)}</div></div></div></div>
-      <div class="stat"><div class="t"><span class="ico i-red">${ic('inv')}</span><div><div class="l">Owes</div><div class="v">${fmt(s.owed)}</div></div></div></div>` : ''}
-      <div class="stat"><div class="t"><span class="ico i-gold">${ic('clock')}</span><div><div class="l">Last contact</div><div class="v" style="font-size:16px">${s.lastContact ? esc(dayLabel(s.lastContact)) : '—'}</div></div></div></div>
+  const gl = M.L('gallery').filter(g => g.client === c.id).sort((x, y) => String(y.date || y._at).localeCompare(String(x.date || x._at)));
+  const g0 = gl.find(g => g.cover), pic = c.photo ? imgSrc(c.photo) : g0 ? thumb(g0.cover, 1400) : '';
+  const ed = can('client'), pen = ed ? `<button class="cpen" data-edit="${c.id}" aria-label="Edit">${ic('edit')}</button>` : '';
+  const R = (icon, l, v) => v ? `<div class="cprow"><span class="cpi">${ic(icon)}</span><div><small>${l}</small><b>${esc(v)}</b></div>${pen}</div>` : '';
+  const tags = [c.ctype, c.org, s.tier, c.source, ...String(c.wants || '').split(/[,;]/)].map(x => String(x || '').trim()).filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).slice(0, 8);
+  const mail = c.email ? `mailto:${encodeURIComponent(c.email)}` : '';
+  const act = [c.phone && `<a class="cpb" href="tel:${esc(c.phone)}" title="Call">${ic('phone')}</a>`, wa && `<a class="cpb wa" href="${wa}" target="_blank" rel="noopener" title="WhatsApp">${ic('wa')}</a>`, mail && `<a class="cpb" href="${mail}" title="Email">${ic('mail')}</a>`,
+    can('booking', true) && `<button class="cpb" data-new="booking" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="New booking">${ic('book')}</button>`, can('followup', true) && `<button class="cpb" data-new="followup" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Follow-up">${ic('follow')}</button>`,
+    can('date', true) && `<button class="cpb" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Important date">${ic('gift')}</button>`].filter(Boolean).join('');
+  const ST = (icon, cls, l, v, small) => `<div class="cpst"><span class="ico ${cls}">${ic(icon)}</span><div><small>${l}</small><b${small ? ' style="font-size:16px"' : ''}>${v}</b></div></div>`;
+  const yes = v => v ? `<b class="${/^yes/i.test(v) ? 'ok' : /^no/i.test(v) ? 'no' : ''}">${esc(v)}</b>` : '<b>Not asked</b>';
+  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    <div class="cpro mb">
+      <section class="card cpcard">
+        <div class="cphd"><h2>Profile details</h2><small class="sub">${esc(c.code)}</small></div>
+        <div class="cpav"${pic ? ` style="background-image:url('${esc(pic)}')"` : ''}>${pic ? '' : esc(initials(c.name))}</div>
+        <h1 class="cpname">${esc(c.nick && c.nick !== c.name ? c.nick : c.name)}</h1><p class="sub cpsub">${esc([c.ctype, c.org].filter(Boolean).join(' · ') || 'Client')}</p>
+        <div class="cpact">${act}</div>
+        ${tags.length ? `<div class="cptags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+        <h3 class="cph3">Detailed information</h3>
+        ${R('users', 'Full name', c.name)}${R('phone', 'Phone number', c.phone)}${R('wa', 'WhatsApp', c.wa)}${R('mail', 'Email', c.email)}${R('pin', 'Town', c.loc)}${R('follow', 'Preferred contact', c.pref)}${R('tag', 'Found us through', c.source)}${R('clock', 'Client since', c.added && dayLabel(c.added))}${R('users', 'Knows us as', c.knows)}${R('clock', 'Known us for', c.since)}
+      </section>
+      <section class="cphero"${pic ? ` style="background-image:url('${esc(pic)}')"` : ''}>${pic ? '' : `<span class="cpbig">${esc(initials(c.name))}</span>`}
+        <div class="cphov"><small>${g0 && !c.photo ? 'Latest gallery' : 'Client'}</small><b>${esc(g0 && !c.photo ? g0.title || '' : c.name)}</b>${g0 && !c.photo ? `<button class="btn sm" data-go="gal" data-arg="${g0.id}">Open gallery</button>` : ''}${!pic && ed ? `<button class="btn sm" data-edit="${c.id}">Add a profile photo</button>` : ''}</div>
+      </section>
+      <section class="cpside">
+        <div class="card"><h2>At a glance</h2>${ST('book', 'i-purple', 'Bookings', s.bookings)}${ST('work', 'i-blue', 'Jobs done', s.jobs)}${ST('gallery', 'i-purple', 'Galleries', gl.length)}${money() ? ST('money', 'i-green', 'Total spent', fmt(s.spent)) + ST('inv', 'i-red', 'Owes', fmt(s.owed)) : ''}${ST('clock', 'i-gold', 'Last contact', s.lastContact ? esc(dayLabel(s.lastContact)) : '—', 1)}</div>
+        <div class="card"><h2>Permissions</h2><div class="cpperm"><div><small>May share their photos</small>${yes(c.postwork)}</div><div><small>Special-day posts</small>${yes(c.postday)}</div><div><small>Messages agreed</small>${yes(c.updates)}</div><div><small>Status</small><b>${esc(c.active || 'Active')}</b></div></div></div>
+      </section>
     </div>
+    ${c.notes || c.stfnote ? `<section class="card mb"><h2>Notes</h2>${c.notes ? `<p class="note">${esc(c.notes)}</p>` : ''}${c.stfnote ? `<p class="hint" style="margin-top:8px">From the Stay in Touch form: ${esc(c.stfnote)}</p>` : ''}</section>` : ''}
+    ${gl.length ? `<h2 class="sect2">Galleries <small class="sub">${gl.length}</small></h2><div class="grid g3 gg mb">${gl.map(galCard).join('')}</div>` : ''}
     <div class="grid g2 mb">
-      ${card('Details', `<div class="det">${D('Preferred name', c.nick)}${D('Phone', c.phone)}${D('WhatsApp', c.wa)}${D('Email', c.email)}${D('Preferred contact', c.pref)}${D('Found us through', c.source)}${D('Client since', c.added && dayLabel(c.added))}
-        ${D('May share their work', c.postwork)}${D('Special-day posts', c.postday)}${D('Messages agreed', c.updates)}${D('Services they may need', c.wants)}${D('Knows us as', c.knows)}${D('Known us for', c.since)}${D('Town', c.loc)}${D('Status', c.active)}</div>${c.stfnote ? `<p class="hint" style="margin-top:8px">From the Stay in Touch form: ${esc(c.stfnote)}</p>` : ''}${c.notes ? `<p class="note" style="margin-top:10px">${esc(c.notes)}</p>` : ''}`)}
       ${card('Special days', sp.length ? `<div class="list">${sp.map(x => `<div class="li"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(x.occasion)}${x.age ? ' (' + x.age + ')' : ''}</b><small>${esc(x.who)} · ${esc(dayLabel(x.date))} · in ${x.days} days</small></div><div class="r">${x.id ? `<button class="btn sm" data-edit="${x.id}">Edit</button>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No birthdays or anniversaries saved.</p>')}
+      ${card('Bookings', listOr(bks, b => bookingLi(b), 'No bookings yet.'))}
     </div>
     <div class="grid g2 mb">
-      ${card('Bookings', listOr(bks, b => bookingLi(b), 'No bookings yet.'))}
       ${card('Follow-ups', listOr(fus, fuLi, 'No follow-ups.'))}
     </div>`;
 }
+clientView.after = () => {
+  document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
+  document.querySelectorAll('.gcard [data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
+};
 
 /* ==========================================================
    Jobs & tasks ("Work")
@@ -1106,7 +1131,7 @@ function galShare(g) {
   return M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your photos are ready! 🎉\n\n${g.title}\n${galLink(g)}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\nTap a photo to see it big, and the heart to mark your favourites.`));
 }
 /* Named gallery presets (Pixsilos-style): design + protection + download + selection settings, reused. */
-const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music'];
+const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music'];
 const gPresets = () => ((store.settings.system || {}).gpresets || []).filter(p => p && p.name);
 /** Photos for look previews: this gallery's, then other galleries', then random stand-ins. */
 function samplePhotos(g) {
@@ -1133,16 +1158,16 @@ function presetPick(then, g) {
 function galCard(g, i) {
   const n = galleryFiles(g).length, st = gstat(g), c = M.client(g.client), wa = galShare(g);
   const bg = g.cover ? `url("${thumb(g.cover, 800)}") center/cover` : ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)'][i % 2];
-  const sw = selWaiting(g);
-  return `<article class="gcard" data-row="gl" data-find="${esc((c && c.name) || '')}"><button class="dots" data-gmenu="${esc(g.id)}" aria-label="More options for ${esc(g.title || 'this gallery')}" title="More">⋯</button><button class="gimg" data-go="gal" data-arg="${g.id}" style="background:${esc(bg)}"><span>${esc(g.title || 'Untitled')}</span>${sw ? `<em class="gsel">📋 ${sw} selection${sw > 1 ? 's' : ''} to do</em>` : ''}</button>
-    <div class="gmeta"><div><b>${esc(g.title || 'Untitled')}</b><small>${esc([c && c.name, g.date && dayLabel(g.date)].filter(Boolean).join(' · '))}</small><small>${n} photo${n === 1 ? '' : 's'} · ${num(st.views)} view${num(st.views) === 1 ? '' : 's'}${favCount(st) ? ` · ♥ ${favCount(st)}` : ''}</small></div>
+  const sw = selWaiting(g), fl = galleryFiles(g), mos = !g.cover && fl.length > 1 ? `<span class="gmos n${Math.min(4, fl.length)}">${fl.slice(0, 4).map(f => `<img loading="lazy" alt="" src="${thumb(f.id, 400)}">`).join('')}</span>` : '';
+  return `<article class="gcard" data-row="gl" data-find="${esc((c && c.name) || '')}"><button class="dots" data-gmenu="${esc(g.id)}" aria-label="More options for ${esc(g.title || 'this gallery')}" title="More">⋯</button><button class="gimg" data-go="gal" data-arg="${g.id}" style="background:${esc(bg)}">${mos}<span>${esc(g.title || 'Untitled')}</span>${sw ? `<em class="gsel">📋 ${sw} selection${sw > 1 ? 's' : ''} to do</em>` : ''}</button>
+    <div class="gmeta"><div><b>${esc(g.title || 'Untitled')} <em class="gkind${g.sel === 'Yes' ? ' sel' : ''}">${g.sel === 'Yes' ? 'Selection' : 'Delivery'}</em>${g.arch === 'Yes' ? ' ' + chip('c-grey', 'Archived') : ''}</b><small>${esc([c && c.name, g.date && dayLabel(g.date)].filter(Boolean).join(' · '))}</small><small>${n} photo${n === 1 ? '' : 's'} · ${num(st.views)} view${num(st.views) === 1 ? '' : 's'}${favCount(st) ? ` · ♥ ${favCount(st)}` : ''}</small></div>
     <span class="row"><button class="btn sm" data-copy="${esc(galLink(g))}" title="Copy link" aria-label="Copy link">${ic('link')}</button>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Send</a>` : ''}</span></div></article>`;
 }
 function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'all' && can('gallery', true) ? `<button class="btn" id="gnewp">New from a preset</button>` : ''}${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'all' && can('gallery', true) ? `<button class="btn" id="gnewp">New from a preset</button>` : ''}${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" id="gnew">${ic('plus')}New gallery</button>` : ''}</div></div>
     ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['drop', 'Upload links'], ['kit', 'Brand kits'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
   if (g === 'drop' || g === 'kit') {
     const l = M.L(g).sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
@@ -1172,7 +1197,7 @@ function gallery() {
   }
   if (g === 'albums') {
     const al = M.L('album').sort((a, b) => num(a.order) - num(b.order));
-    return head + (al.length ? `<div class="grid g3">${al.map((a, i) => `<article class="gcard"><button class="gimg" data-open="${a.id}" style="background:${esc(coverBg(a.cover, art(i)))}"><span>${esc(a.title)}</span></button>
+    return head + (al.length ? `<div class="grid g3 gg">${al.map((a, i) => `<article class="gcard"><button class="gimg" data-open="${a.id}" style="background:${esc(coverBg(a.cover, art(i)))}"><span>${esc(a.title)}</span></button>
       <div class="gmeta">${chip(a.show === 'No' ? 'c-grey' : 'c-green', a.show === 'No' ? 'Hidden' : 'On portfolio')}${a.link ? `<a class="btn sm" href="${esc(a.link)}" target="_blank" rel="noopener">Open</a>` : ''}</div></article>`).join('')}</div>`
       : `<div class="card"><p class="empty">No albums yet. Add one per category (Weddings, Kids, Funerals, NGO…) with a cover photo and a link. They show on your public portfolio page.</p></div>`);
   }
@@ -1183,10 +1208,12 @@ function gallery() {
     return head + `<section class="card">${w.length ? `<div class="list">${w.map(j => { const b = M.booking(j.booking), c = M.clientOf(b); return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m"><b>${esc(c ? c.name : j.code)}</b><small>${esc([j.code, b && b.service, b && b.sdate && dayLabel(b.sdate), j.status].filter(Boolean).join(' · '))}</small></div><div class="r">${can('gallery', true) ? `<button class="btn sm pri" data-new="gallery" data-preset='${esc(JSON.stringify({ job: j.id, client: c ? c.id : '', title: c ? c.name : '', date: (b && b.sdate) || '' }))}'>${ic('plus')}Gallery</button>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">Every job has its gallery.</p>'}</section>`;
   }
   gals.sort((a, b) => String(b.date || b._at).localeCompare(String(a.date || a._at)));
+  const arch = gals.filter(x => x.arch === 'Yes'); for (const x of arch) gals.splice(gals.indexOf(x), 1);
   const old = M.L('job').filter(j => j.link).map(j => ({ j, b: M.booking(j.booking) })).sort((a, b) => String((b.b && b.b.sdate) || b.j._at).localeCompare(String((a.b && a.b.sdate) || a.j._at)));
   const banner = driveOn() ? '' : `<div class="card mb note-card"><b>Connect Google Drive to upload photos.</b> <span class="sub">Photos go into your Drive (2 TB), in a folder called “jOsei Studio Galleries”.</span>${A() === 'admin' ? ` <button class="btn sm pri" data-go="settings">Set up Drive</button>` : ' Ask George to connect it under Settings.'}</div>`;
   return head + banner + filt('gl', 'Search galleries by title or client…')
-    + (gals.length ? `<div class="grid g3 mb">${gals.map(galCard).join('')}</div>` : `<div class="card mb"><p class="empty">No galleries yet. Tap “New gallery”, add the photos, then send the link to the client. They see a cover, the photos in a grid, can heart favourites and download.</p></div>`)
+    + (gals.length ? `<div class="grid g3 gg mb">${gals.map(galCard).join('')}</div>` : `<div class="card mb"><p class="empty">No galleries yet. Tap “New gallery”, add the photos, then send the link to the client. They see a cover, the photos in a grid, can heart favourites and download.</p></div>`)
+    + (arch.length ? `<details class="mb"><summary class="sect2" style="cursor:pointer">Archived galleries <small class="sub">${arch.length}</small></summary><div class="grid g3 gg" style="margin-top:10px">${arch.map(galCard).join('')}</div></details>` : '')
     + (old.length ? `<h2 class="sect2">Older delivery links (Pixo, Drive, WeTransfer)</h2><div class="grid g3">${old.map(({ j, b }, i) => {
       const c = b && M.clientOf(b), title = j.gtitle || (c ? c.name : j.code);
       const wa = c ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your ${(b && b.service) || 'photos'} gallery is ready 🎉\n\n${j.link}`)) : '';
@@ -1196,7 +1223,7 @@ function gallery() {
 }
 gallery.after = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
 
-{ const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); }); }; }
+{ const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); }); const n = $('gnew'); if (n) n.onclick = newGallery; }; }
 
 /* OurPixo-style ⋯ menus: a small list of actions that opens under the dots. */
 function popMenu(anchor, items) {
@@ -1221,16 +1248,83 @@ function galDelete(g) {
 }
 function galMenu(anchor, id) {
   const g = M.get(id); if (!g) return;
-  const link = galLink(g), wa = galShare(g), ed = can('gallery');
+  const link = galLink(g), ed = can('gallery'), sel = g.sel === 'Yes';
   popMenu(anchor, [
     { label: 'Open', icon: 'gallery', fn: () => go('gal', id) },
-    ed && { label: 'Edit settings', icon: 'edit', fn: () => edit('gallery', id) },
-    { label: 'Copy link', icon: 'link', fn: () => navigator.clipboard.writeText(link).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', link)) },
-    { label: 'View as client', icon: 'out', fn: () => window.open(link, '_blank', 'noopener') },
-    wa && { label: 'Send on WhatsApp', icon: 'out', fn: () => window.open(wa, '_blank', 'noopener') },
+    { label: 'Share', icon: 'share', fn: () => galShareSheet(g) },
+    { label: 'Preview client gallery', icon: 'eye', fn: () => window.open(link, '_blank', 'noopener') },
+    ed && { label: 'Quick edit', icon: 'edit', fn: () => galQuick(g) },
+    ed && { label: 'All settings', icon: 'set', fn: () => edit('gallery', id) },
+    ed && { label: sel ? 'Switch to delivery gallery' : 'Switch to selection gallery', icon: 'swap', fn: () => { M.save('gallery', id, { sel: sel ? 'No' : 'Yes' }); toast(sel ? 'Now a delivery gallery' : 'Now a selection gallery: the client chooses photos', 'ok'); } },
+    can('gallery', true) && { label: 'Duplicate', icon: 'copy', fn: () => galDuplicate(g) },
     g.folder && { label: 'Open in Drive', icon: 'out', fn: () => window.open(folderUrl(g.folder), '_blank', 'noopener') },
-    ed && { label: 'Delete gallery', icon: 'trash', danger: 1, fn: () => galDelete(g) },
+    ed && { label: g.arch === 'Yes' ? 'Unarchive gallery' : 'Archive gallery', icon: 'archive', fn: () => { M.save('gallery', id, { arch: g.arch === 'Yes' ? '' : 'Yes' }); toast(g.arch === 'Yes' ? 'Back with your galleries' : 'Archived. Find it at the bottom of the list. The client link still works.', 'ok'); } },
+    ed && { label: 'Move to trash', icon: 'trash', danger: 1, fn: () => galDelete(g) },
   ]);
+}
+/* Share: copy the link, WhatsApp, email, or the phone's own share menu. */
+function galShareSheet(g) {
+  const link = galLink(g), c = M.client(g.client), wa = galShare(g);
+  const mail = `mailto:${encodeURIComponent((c && c.email) || '')}?subject=${encodeURIComponent(g.title || 'Your photos')}&body=${encodeURIComponent(`Hello${c ? ' ' + (c.nick || c.name || '').split(' ')[0] : ''},\n\nYour photos are ready:\n${link}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\n${M.biz.name || 'jOsei Media Hub'}`)}`;
+  open(`<div class="sh"><h2>Share “${esc(g.title || 'Gallery')}”</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <label class="fld wide"><span>Gallery link</span><input readonly value="${esc(link)}" id="gshl"></label>${g.pin ? `<p class="hint">Password: <b>${esc(g.pin)}</b></p>` : ''}
+    <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn pri" id="gshc">${ic('link')}Copy link</button>${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp ${esc((c.nick || c.name || '').split(' ')[0])}</a>` : ''}<a class="btn" href="${mail}">${ic('mail')}Email</a>${navigator.share ? `<button class="btn" id="gshn">${ic('share')}More…</button>` : ''}</div>
+    ${c ? '' : '<p class="hint" style="margin-top:10px">Tip: pick the client in Quick edit to send it on WhatsApp in one tap.</p>'}`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('gshl').onfocus = e => e.target.select();
+    $('gshc').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', link));
+    const n = $('gshn'); if (n) n.onclick = () => navigator.share({ title: g.title || 'Gallery', url: link }).catch(() => {});
+  });
+}
+function galDuplicate(g) {
+  const skip = new Set(['id', 'code', 'slug', 'sets', 'cover', 'folder', 'stars', 'opx', 'opxLink', 'faces', 'arch', '_at', '_by', 'selSent', 'picks']);
+  const d = Object.fromEntries(Object.entries(g).filter(([k]) => !skip.has(k) && !k.startsWith('_')));
+  const id = M.add('gallery', { ...d, title: (g.title || 'Gallery') + ' (copy)', faces: g.faces });
+  toast('Copied the settings into a new, empty gallery', 'ok'); go('gal', id);
+}
+/* New gallery, the OurPixo way: first what it is for, then the few things that matter. */
+function newGallery() {
+  open(`<div class="sh"><div><p class="pfk" style="margin:0">NEW GALLERY</p><h2>What is this gallery for?</h2></div><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="gtypes"><button data-gt="d"><span class="gti d">${ic('share')}</span><span><b>Photos / videos delivery</b><small>Send files to your client for downloading</small></span><i>›</i></button>
+    <button data-gt="s"><span class="gti s">${ic('check')}</span><span><b>Selections</b><small>The client chooses files for editing, framing, printing or a photo book</small></span><i>›</i></button></div>
+    <p class="hint" style="margin-top:10px">Want a saved look? <button class="more" id="gtpre">Start from a preset</button></p>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-gt]').forEach(b => b.onclick = () => galQuick(null, b.dataset.gt === 's'));
+    $('gtpre').onclick = () => { close(); presetPick(p => edit('gallery', null, { ...p.values })); };
+  });
+}
+const WMPOS = [['lr', 'Lower right'], ['ll', 'Lower left'], ['c', 'Centre'], ['tile', 'Tiled across']];
+/* Quick create / quick edit: name, date, client, watermark (and what the client may choose). */
+function galQuick(g, selNew) {
+  const isNew = !g, x = g || { ...(store.settings.gdef || {}), sel: selNew ? 'Yes' : 'No' }, sel = x.sel === 'Yes';
+  const wmName = x.wmText || M.biz.short || M.biz.name || 'jOsei';
+  const wmVal = x.wm === 'Yes' ? (x.wmPos || 'lr') : '';
+  const cl = M.L('client').filter(c => c.name).sort((a, b) => a.name.localeCompare(b.name));
+  const cNow = x.client ? M.client(x.client) : null;
+  open(`<div class="sh"><div><p class="pfk" style="margin:0">${isNew ? 'NEW ' : ''}${sel ? 'SELECTION' : 'DELIVERY'} GALLERY</p><h2>${isNew ? 'Create the gallery' : 'Quick edit'}</h2></div><button class="x" data-close aria-label="Close">×</button></div>
+    <form id="gqf" class="form">
+      <label class="fld wide"><span>Gallery name</span><input name="title" required maxlength="80" placeholder="e.g. Jessie & Ryan" value="${esc(x.title || '')}"></label>
+      <label class="fld"><span>Event date</span><input name="date" type="date" value="${esc(x.date || '')}"></label>
+      <label class="fld"><span>Client (optional)</span><input name="client" list="gqcl" autocomplete="off" placeholder="Type a name" value="${esc(cNow ? `${cNow.name} (${cNow.code})` : '')}"><datalist id="gqcl">${cl.map(c => `<option value="${esc(`${c.name} (${c.code})`)}"></option>`).join('')}</datalist></label>
+      <label class="fld wide"><span>Watermark</span><select name="wm"><option value="">No watermark</option>${WMPOS.map(([v, l]) => `<option value="${v}"${wmVal === v ? ' selected' : ''}>${esc(wmName)} · ${l}</option>`).join('')}</select><small class="hint">Shows while clients look. Downloads stay clean.</small></label>
+      ${sel ? `<label class="fld"><span>Photos included</span><input name="selMax" type="number" min="0" inputmode="numeric" placeholder="e.g. 40" value="${esc(x.selMax || '')}"></label><label class="fld"><span>Choose by</span><input name="selDue" type="date" value="${esc(x.selDue || '')}"></label>` : ''}
+    </form>
+    <div class="fa">${isNew ? '' : '<button class="btn l" id="gqall">All settings</button>'}<button class="btn" data-close>Cancel</button><button class="btn pri" id="gqok">${isNew ? 'Create gallery' : 'Save'}</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('gqf'), F = f.elements; F.title.focus();
+    const all = $('gqall'); if (all) all.onclick = () => { close(); edit('gallery', g.id); };
+    const save = () => {
+      if (!F.title.value.trim()) { F.title.focus(); F.title.reportValidity(); return; }
+      const cv = F.client.value.trim(), code = (cv.match(/\(([A-Z]+-\d+)\)\s*$/) || [])[1];
+      const c = code ? cl.find(y => y.code === code) : cl.find(y => y.name.toLowerCase() === cv.toLowerCase());
+      if (cv && !c) { toast('Pick the client from the list, or leave it empty', 'error'); F.client.focus(); return; }
+      const d = { title: F.title.value.trim(), date: F.date.value, client: c ? c.id : '', wm: F.wm.value ? 'Yes' : 'No', ...(F.wm.value ? { wmPos: F.wm.value } : {}) };
+      if (sel) Object.assign(d, { selMax: F.selMax.value, selDue: F.selDue.value });
+      if (isNew) { const id = M.add('gallery', { ...d, sel: sel ? 'Yes' : 'No' }); close(); toast('Gallery created. Add the photos next.', 'ok'); go('gal', id); }
+      else { M.save('gallery', g.id, d); close(); toast('Saved', 'ok'); }
+    };
+    $('gqok').onclick = save; f.onsubmit = e => { e.preventDefault(); save(); };
+  });
 }
 function photoCover(gid, fid) { M.save('gallery', gid, { cover: fid }); toast('Cover photo set', 'ok'); }
 async function photoRemove(gid, fid) {
@@ -1300,7 +1394,7 @@ galView.after = () => {
   const g = M.get(arg); if (!g) return;
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => prompt('Copy this', b.dataset.copy)); });
   document.querySelectorAll('[data-gset]').forEach(b => b.onclick = () => { galSet = +b.dataset.gset; tabs.gpick = ''; render(); });
-  const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'slide', 'social']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
+  const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'slide', 'social']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const gp = document.querySelector('[data-gpick]'); if (gp) gp.onclick = () => { tabs.gpick = 'y'; render(); };
   document.querySelectorAll('[data-gstar]').forEach(b => b.onclick = () => { tabs.gstar = b.dataset.gstar; render(); });
   const gps = $('gpsave'); if (gps) gps.onclick = async () => {

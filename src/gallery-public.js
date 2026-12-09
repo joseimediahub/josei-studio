@@ -124,7 +124,8 @@ export async function galleryPage(el, slug) {
   const setFiles = () => (st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const shown = () => (st.not ? setFiles().filter(x => !favs.has(x.id)) : st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const limit = +d.flimit || 0;
-  const wmark = d.wm ? `<span class="cgwm">${esc(d.wm)}</span>` : '';
+  const wpos = ['lr', 'll', 'c', 'tile'].includes(d.wmPos) ? d.wmPos : 'lr';
+  const wmark = d.wm ? (wpos === 'tile' ? `<span class="cgwm p-tile" aria-hidden="true">${Array(12).fill(`<i>${esc(d.wm)}</i>`).join('')}</span>` : `<span class="cgwm p-${wpos}">${esc(d.wm)}</span>`) : '';
 
   el.innerHTML = hero(titleBlock('<button class="cgb" id="vg">View gallery</button>'), d.cover)
     + `<div class="cgbar" id="bar"><div><b>${esc(d.title)}</b><small>${esc(d.biz.name)}</small></div><span class="cgic">
