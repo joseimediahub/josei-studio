@@ -69,6 +69,7 @@ function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
 function fromHash() {
   const h = location.hash.replace(/^#/, '');
   const [v, a] = h.split('/');
+  if (v === 'eq' && a) { view = 'equipment'; arg = ''; if (isOpen()) close(); render(); setTimeout(() => eqSheet(a), 60); return; }
   view = v || 'home'; arg = a || '';
   if (isOpen()) close();
   render(); window.scrollTo(0, 0);
@@ -215,6 +216,7 @@ function openRecord(id) {
   if (k === 'contract') return contractSheet(id);
   if (k === 'quest') return questSheet(id);
   if (k === 'vr') return go('vr', id);
+  if (k === 'equipment') return eqSheet(id);
   edit(k, id);
 }
 function quickSet(id, k, v) {
@@ -410,7 +412,7 @@ function home() {
   const owing = live.filter(b => b.status !== 'Awaiting Deposit').map(b => ({ b, m: M.money(b) })).filter(x => x.m.balance > 0).sort((a, b) => b.m.balance - a.m.balance);
   const owed = sum(owing, x => x.m.balance);
   const openJobs = M.L('job').filter(j => !JOB_DONE.includes(j.status));
-  const eq = M.L('equipment'), cos = M.L('checkout'), free = eq.filter(e => equipStatus(e, cos, t).free).length;
+  const eq = M.L('equipment'), cos = M.L('checkout'), free = eq.filter(e => eqStat(e, cos, t).free).length;
   const att = attention();
   const myTasks = M.L('task').filter(x => !['Completed', 'Delivered'].includes(x.status) && (A() !== 'staff' || x.who === me.name)).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
   const special = specialDays(M.L('client'), M.L('date'), t, S.specialDays);
@@ -559,7 +561,7 @@ function bookingView() {
           <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
           <div class="bar"><i style="width:${m.total ? Math.min(100, m.paid / m.total * 100) : 0}%"></i></div>${chip(statusCls(m.pstat), m.pstat)}
           ${schedRows(b)}
-          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
+          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}${c && can('payment', true) && M.creditOf(c.id) > 0 && m.balance > 0 ? `<button class="btn sm" id="usecr">Use client credit (${fmt(Math.min(M.creditOf(c.id), m.balance))})</button>` : ''}${can('refund', true) && m.paid > 0 ? `<button class="btn sm" data-new="refund" data-preset='${esc(JSON.stringify({ booking: b.id }))}'>Refund / credit</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
           ${m.balance > 0 && c ? `<a class="btn sm wa" href="${M.wa(c, M.reminderText(b))}" target="_blank" rel="noopener">Remind to pay</a>` : ''}</div>`) : ''}
     </div>
     <div class="grid g2 mb">
@@ -572,6 +574,12 @@ function bookingView() {
 bookingView.after = () => {
   const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
   const sb = $('schb'); if (sb) sb.onclick = () => schedSheet(arg);
+  const uc = $('usecr'); if (uc) uc.onclick = () => {
+    const b = M.booking(arg), cr = M.creditOf(b.client), v = Math.min(cr, M.money(b).balance); if (!(v > 0)) return;
+    if (!confirm(`Use ${fmt(v)} of ${cname(b.client)}'s credit (${fmt(cr)}) to pay this booking?`)) return;
+    M.add('payment', { booking: b.id, date: today(), amount: Math.round(v * 100) / 100, method: 'Client credit', notes: 'Paid from client credit' });
+    toast(`${fmt(v)} credit applied`, 'ok');
+  };
   const mk = $('mkjob'); if (mk) mk.onclick = () => { const b = M.booking(arg); const id = M.ensureJob(b); if (id) toast('Job created', 'ok'); };
 };
 
@@ -859,13 +867,34 @@ function invoices() {
 function payments() {
   if (!money()) return noAccess();
   const t = today(), ym = tabs.pm || t.slice(0, 7);
+  const pt = tabs.pt || 'list';
+  if (pt === 'ref' || pt === 'acc') return payTabs(pt);
   const rows = M.L('payment').filter(p => String(p.date).slice(0, 7) === ym).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const months = [...new Set(M.L('payment').map(p => String(p.date).slice(0, 7)).filter(Boolean).concat(t.slice(0, 7)))].sort().reverse();
   return `<div class="ph"><div><h1>Payments</h1><p class="sub">${fmt(sum(rows, p => p.amount))} received in ${MN[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</p></div>${can('payment', true) ? `<button class="btn pri" data-new="payment">${ic('plus')}Record payment</button>` : ''}</div>
-    <div class="filters"><select id="pmm" aria-label="Month">${months.map(x => `<option value="${x}"${x === ym ? ' selected' : ''}>${MN[+x.slice(5) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></div>
-    <section class="card">${rows.length ? `<div class="list">${rows.map(p => { const b = M.booking(p.booking); return `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.id}" style="cursor:pointer"><b>${fmt(p.amount)} · ${esc(b ? cname(b.client) : '')}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, b && b.code, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r">${b ? `<button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No payments this month.</p>'}</section>`;
+    ${payBar('list')}<div class="filters"><select id="pmm" aria-label="Month">${months.map(x => `<option value="${x}"${x === ym ? ' selected' : ''}>${MN[+x.slice(5) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></div>
+    <section class="card">${rows.length ? `<div class="list">${rows.map(p => { const b = M.booking(p.booking); return `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.refund || p.id}" style="cursor:pointer"><b>${p.amount < 0 ? '−' + fmt(-p.amount) : fmt(p.amount)} · ${esc(b ? cname(b.client) : '')}${p.refund ? ` ${chip('c-red', p.rpart === 'credit' ? 'Credit held' : 'Refund')}` : p.method === 'Client credit' ? ` ${chip('c-blue', 'Paid with credit')}` : ''}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, b && b.code, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r">${b && p.amount > 0 ? `<button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No payments this month.</p>'}</section>`;
 }
 payments.after = () => { const s = $('pmm'); if (s) s.onchange = () => { tabs.pm = s.value; render(); }; };
+const payBar = cur => tabBar('pt', [['list', 'Payments'], ['ref', 'Refunds & credits'], ['acc', 'Accounts']], cur);
+/* Refunds & client credits, and money accounts (MoMo, bank, cash…) worked out from payments, refunds and expenses. */
+function payTabs(pt) {
+  const head = `<div class="ph"><div><h1>Payments</h1><p class="sub">${pt === 'ref' ? 'Money returned, cancellation fees kept and credit held for future bookings' : 'What came in and went out of each account'}</p></div>${pt === 'ref' && can('refund', true) ? `<button class="btn pri" data-new="refund">${ic('plus')}Refund / credit</button>` : ''}</div>${payBar(pt)}`;
+  if (pt === 'ref') {
+    const rf = M.L('refund').sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const credits = M.L('client').map(c => ({ c, v: M.creditOf(c.id) })).filter(x => x.v > 0.004).sort((a, b) => b.v - a.v);
+    const amt = (l, v) => `<div><small>${l}</small><b>${fmt(v || 0)}</b></div>`;
+    return head + `${credits.length ? `<section class="card mb"><h3>Client credits</h3><div class="list">${credits.map(({ c, v }) => `<button class="li" data-open="${c.id}"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(c.name)}</b><small>Use it from the client's next booking (Money → Use client credit)</small></div><div class="r"><b>${fmt(v)}</b></div></button>`).join('')}</div></section>` : ''}
+      <section class="card">${rf.length ? `<div class="list">${rf.map(r => { const b = M.booking(r.booking); return `<button class="li rfli" data-open="${r.id}"><span class="actv">${ic('money')}</span><div class="m"><b>${esc(r.code)} · ${esc(b ? cname(b.client) : '')}</b><small>${esc([dayLabel(r.date), b && b.code, r.method, r.reason].filter(Boolean).join(' · '))}</small><div class="rfa">${amt('Cash refunded', r.cash)}${amt('Fee kept', r.fee)}${amt('Client credit', r.credit)}</div></div><div class="r"><b>${fmt(num(r.cash) + num(r.credit))}</b></div></button>`; }).join('')}</div>` : '<p class="empty">No refunds yet. Open a booking and use “Refund / credit” when a client cancels: say how much goes back, what fee you keep and what stays as credit.</p>'}</section>`;
+  }
+  const ym = today().slice(0, 7), acc = new Map();
+  const row = k => { if (!acc.has(k)) acc.set(k, { k, inn: 0, out: 0, minn: 0, mout: 0 }); return acc.get(k); };
+  M.L('payment').filter(p => p.method !== 'Client credit').forEach(p => { const a = row(p.method || 'Other'), v = num(p.amount), m = String(p.date).slice(0, 7) === ym; if (v >= 0) { a.inn += v; if (m) a.minn += v; } else { a.out -= v; if (m) a.mout -= v; } });
+  M.L('expense').forEach(x => { const a = row(x.method || 'Other'), v = num(x.amount); a.out += v; if (String(x.date).slice(0, 7) === ym) a.mout += v; });
+  const list = [...acc.values()].sort((a, b) => (b.inn - b.out) - (a.inn - a.out));
+  return head + `<div class="acg">${list.map(a => `<section class="card acc"><p class="hint">${esc(a.k)}</p><b class="big">${fmt(a.inn - a.out)}</b><small>Balance from all records</small><dl class="kv"><dt>Money in</dt><dd>${fmt(a.inn)}</dd><dt>Money out</dt><dd>−${fmt(a.out)}</dd><dt>This month</dt><dd>+${fmt(a.minn)} / −${fmt(a.mout)}</dd></dl></section>`).join('') || '<p class="empty">No payments or expenses yet.</p>'}</div>
+    <p class="hint">Money in is payments received by that method; money out is expenses paid and refunds sent back that way. Credit kept for clients is not counted as cash.</p>`;
+}
 function expenses() {
   if (!money()) return noAccess();
   const t = today(), ym = tabs.ex || t.slice(0, 7);
@@ -1118,14 +1147,51 @@ vrView.after = () => {
 
 function equipment() {
   const t = today(), g = tabs.eq || 'gear', cos = M.L('checkout');
-  const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">${M.L('equipment').filter(e => equipStatus(e, cos, t).free).length} of ${M.L('equipment').length} available</p></div><div class="row">${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
-    ${tabBar('eq', [['gear', 'All gear'], ['out', 'Out now'], ['log', 'Check-out log']], 'gear')}`;
+  const all = M.L('equipment'), st = all.map(e => eqStat(e, cos, t)), mts = M.L('maint'), openFix = mts.filter(m => m.status !== 'Done');
+  const tile = (n, l, c) => `<div class="eqt ${c}"><b>${n}</b><small>${l}</small></div>`;
+  const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">Know what you own, where it is and whether it's ready for the next shoot</p></div><div class="row">${all.length ? `<button class="btn" id="eqlab">${ic('print')}Print QR labels</button>` : ''}${can('maint', true) ? `<button class="btn" data-new="maint">${ic('plus')}Maintenance</button>` : ''}${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
+    <div class="eqts">${tile(all.length, 'Total items', 'c0')}${tile(st.filter(s => s.free).length, 'Available', 'c1')}${tile(st.filter(s => ['out', 'overdue'].includes(s.state)).length, 'Checked out', 'c2')}${tile(st.filter(s => s.state === 'repair').length, 'In maintenance', 'c3')}</div>
+    ${tabBar('eq', [['gear', 'All gear'], ['out', 'Out now'], ['log', 'Check-out log'], ['maint', `Maintenance${openFix.length ? ` (${openFix.length})` : ''}`]], 'gear')}`;
+  if (g === 'maint') {
+    const rows = mts.sort((a, b) => (a.status === 'Done') - (b.status === 'Done') || String(b.date).localeCompare(String(a.date)));
+    return head + `<section class="card">${filt('mt', 'Search maintenance…')}${rows.length ? `<div class="list">${rows.map(m => { const e = M.get(m.equip) || {}; return `<button class="li" data-open="${m.id}" data-row="mt"><span class="actv">${ic('set')}</span><div class="m"><b>${esc(e.name || 'Equipment')} · ${esc(m.type || 'Repair')}</b><small>${esc([m.code, dayLabel(m.date), m.who, m.back && m.status !== 'Done' ? 'back ' + dayLabel(m.back) : '', m.done ? 'done ' + dayLabel(m.done) : '', m.notes].filter(Boolean).join(' · '))}</small></div><div class="r">${money() && +m.cost ? `<b>${fmt(m.cost)}</b>` : ''}${chip(m.status === 'Done' ? 'c-green' : 'c-red', m.status || 'In maintenance')}</div></button>`; }).join('')}</div>` : '<p class="empty">No maintenance logged. Use “Maintenance” when a camera goes for repair or cleaning: it shows as unavailable until it is done.</p>'}</section>`;
+  }
   if (g === 'gear') {
     const rows = M.L('equipment').sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    return head + `<section class="card">${filt('eq', 'Search gear…')}${rows.length ? `<div class="list">${rows.map(e => { const s = equipStatus(e, cos, t); return `<button class="li" data-open="${e.id}" data-row="eq"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.name)}</b><small>${esc([e.code, e.cat, e.serial, s.with ? 'with ' + s.with : '', s.due ? 'back ' + dayLabel(s.due) : '', s.next ? 'booked ' + dayLabel(s.next.out) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(s.state === 'free' ? 'c-green' : s.state === 'out' ? 'c-amber' : 'c-red', s.label.replace(/^\S+\s/, ''))}</div></button>`; }).join('')}</div>` : '<p class="empty">No equipment yet.</p>'}</section>`;
+    return head + `<section class="card">${filt('eq', 'Search gear…')}${rows.length ? `<div class="list">${rows.map(e => { const s = eqStat(e, cos, t); return `<button class="li" data-open="${e.id}" data-row="eq"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.name)}</b><small>${esc([e.code, e.cat, e.serial, e.loc ? '📍 ' + e.loc : '', s.with ? 'with ' + s.with : '', s.due ? 'back ' + dayLabel(s.due) : '', s.next ? 'booked ' + dayLabel(s.next.out) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(s.state === 'free' ? 'c-green' : s.state === 'out' ? 'c-amber' : 'c-red', s.label.replace(/^\S+\s/, ''))}</div></button>`; }).join('')}</div>` : '<p class="empty">No equipment yet.</p>'}</section>`;
   }
   const rows = cos.filter(c => g === 'out' ? ['Out', 'Overdue', 'Booked'].includes(checkoutState(c, t)) : true).sort((a, b) => String(b.out).localeCompare(String(a.out)));
   return head + `<section class="card">${filt('co', 'Search…')}${listOr(rows, coLi, 'Nothing checked out.')}</section>`;
+}
+equipment.after = () => { const b = $('eqlab'); if (b) b.onclick = () => eqLabels(M.L('equipment')); };
+/** Equipment status, counting open maintenance. */
+const eqStat = (e, cos = M.L('checkout'), t = today()) => equipStatus(e, cos, t, M.L('maint'));
+const eqUrl = e => `${location.origin}${location.pathname}#eq/${e.id}`;
+const eqQR = async (e, w) => (w ? QRCode.toDataURL(eqUrl(e), { width: w, margin: 2, color: { dark: '#1b1520' } }) : QRCode.toString(eqUrl(e), { type: 'svg', margin: 1, color: { dark: '#1b1520', light: '#ffffff' } }));
+/* One piece of gear: its QR label, details, where it has been and what to do next. */
+async function eqSheet(id) {
+  const e = M.get(id); if (!e) return toast('That item is not in the list (it may have been deleted).', 'error');
+  const s = eqStat(e), svg = await eqQR(e);
+  const cos = M.L('checkout').filter(c => c.equip === id).sort((a, b) => String(b.out).localeCompare(String(a.out))).slice(0, 5);
+  const mts = M.L('maint').filter(m => m.equip === id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+  const fact = (k, v) => v ? `<div><small>${k}</small><b>${esc(v)}</b></div>` : '';
+  open(`<div class="sh"><h2>${esc(e.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="eqs"><div class="eqqr"><p class="eqb">${esc(M.biz.name || 'jOsei Media')}</p>${svg}<b>${esc(e.code)}</b>${chip(s.state === 'free' ? 'c-green' : s.state === 'repair' ? 'c-red' : 'c-amber', s.label.replace(/^\S+\s/, ''))}</div>
+    <div class="eqf">${fact('Category', e.cat)}${fact('Condition', e.cond)}${fact('Serial number', e.serial)}${fact('Storage location', e.loc)}${s.with ? fact('With', s.with) : ''}${s.due ? fact('Due back', dayLabel(s.due)) : ''}${s.fix ? fact('In maintenance', `${s.fix.type || 'Repair'}${s.fix.back ? ', back ' + dayLabel(s.fix.back) : ''}`) : ''}</div></div>
+    <p class="hint">Stick the printed label on the item. Anyone on the team can scan it with their phone camera to open this page.</p>
+    ${cos.length ? `<h3>Recent check-outs</h3><div class="list">${cos.map(coLi).join('')}</div>` : ''}
+    ${mts.length ? `<h3>Maintenance</h3><div class="list">${mts.map(m => `<button class="li" data-open="${m.id}"><div class="m"><b>${esc(m.type || 'Repair')} · ${dayLabel(m.date)}</b><small>${esc([m.who, m.notes].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(m.status === 'Done' ? 'c-green' : 'c-red', m.status || 'In maintenance')}</div></button>`).join('')}</div>` : ''}
+    <div class="fa">${can('equipment') ? `<button class="btn" data-edit="${e.id}">${ic('edit')}Edit</button>` : ''}<button class="btn" id="eqdl">Download QR</button><button class="btn" id="eqpr">${ic('print')}Print label</button>${can('maint', true) ? `<button class="btn" data-new="maint" data-preset='${esc(JSON.stringify({ equip: e.id }))}'>Log maintenance</button>` : ''}${s.free && can('checkout', true) ? `<button class="btn pri" data-new="checkout" data-preset='${esc(JSON.stringify({ equip: e.id, out: today() }))}'>Check out</button>` : ''}</div>`, sh => {
+    wire(sh);
+    sh.querySelector('#eqpr').onclick = () => eqLabels([e]);
+    sh.querySelector('#eqdl').onclick = async () => { const a = document.createElement('a'); a.href = await eqQR(e, 1000); a.download = `${e.code} ${e.name} QR.png`.replace(/[\\/:*?"<>|]/g, '_'); a.click(); };
+  });
+}
+/* Printable QR labels: a sheet of small stickers, one per item. */
+async function eqLabels(list) {
+  const items = list.slice().sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const cards = await Promise.all(items.map(async e => `<div class="eql">${await eqQR(e)}<div><small>${esc(M.biz.name || 'jOsei Media')}</small><b>${esc(e.name)}</b><span>${esc(e.code)}${e.cat ? ' · ' + esc(e.cat) : ''}</span>${e.serial ? `<span>S/N ${esc(e.serial)}</span>` : ''}</div></div>`));
+  printDoc(`<style>.eqls{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;font-family:Poppins,Arial,sans-serif}.eql{display:flex;gap:3mm;align-items:center;border:1px dashed #999;border-radius:3mm;padding:3mm;break-inside:avoid}.eql svg{width:24mm;height:24mm;flex:none}.eql small{display:block;font-size:7pt;color:#666;text-transform:uppercase;letter-spacing:.08em}.eql b{display:block;font-size:10pt;margin:1mm 0}.eql span{display:block;font-size:8pt;color:#333}</style><div class="eqls">${cards.join('')}</div>`, `Equipment QR labels (${items.length})`);
 }
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
 const driveOn = () => !!(store.settings.drive && store.settings.drive.connected);

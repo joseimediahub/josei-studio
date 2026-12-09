@@ -8,7 +8,7 @@ import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstNa
 export const KINDS = {
   client: ['CL-', 4, 'Client'], booking: ['BK-', 4, 'Booking'], job: ['JB-', 4, 'Job'], payment: ['RC-', 4, 'Payment'],
   expense: ['EX-', 4, 'Expense'], task: ['TK-', 4, 'Task'], followup: ['FU-', 4, 'Follow-up'], date: ['CD-', 4, 'Important date'],
-  equipment: ['EQ-', 3, 'Equipment'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
+  equipment: ['EQ-', 3, 'Equipment'], maint: ['MT-', 4, 'Maintenance'], refund: ['RFN-', 4, 'Refund'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
   contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'],
@@ -92,6 +92,8 @@ export class Model {
     if (kind === 'followup' && !d.created) d.created = today;
     if (kind === 'payment' && !d.date) d.date = today;
     if (kind === 'expense' && !d.date) d.date = today;
+    if (kind === 'maint' && !d.date) d.date = today;
+    if (kind === 'refund' && !d.date) d.date = today;
     if (kind === 'gallery') { Object.entries(this.S.gdef || {}).forEach(([k, v]) => { if (d[k] === undefined || d[k] === '') d[k] = v; }); if (!d.slug) d.slug = newSlug(); if (!d.sets) d.sets = [{ name: 'Highlights', files: [] }]; }
     const id = this.s.put(kind, d);
     this.rules(kind, { ...d, id }, null);
@@ -104,7 +106,23 @@ export class Model {
     this.rules(kind, { ...d, id }, prev);
     return id;
   }
-  remove(id) { this.s.remove(id); }
+  remove(id) { this.L('payment').filter(p => p.refund === id).forEach(p => this.s.remove(p.id)); this.s.remove(id); }
+  /** A refund writes minus payments (cash back, credit kept) so balances, income and reports stay right. */
+  syncRefund(x) {
+    const linked = this.L('payment').filter(p => p.refund === x.id);
+    const want = [['cash', -num(x.cash), x.method || 'MoMo'], ['credit', -num(x.credit), 'Client credit']].filter(w => w[1] < 0);
+    want.forEach(([part, amount, method]) => {
+      const d = { booking: x.booking, date: x.date, amount, method, ref: x.code, refund: x.id, rpart: part, notes: `${part === 'cash' ? 'Refund' : 'Credit held'} ${x.code}${x.reason ? ': ' + x.reason : ''}` };
+      const p = linked.find(l => l.rpart === part);
+      if (p) this.s.put('payment', { ...p, ...d }, p.id); else this.add('payment', d);
+    });
+    linked.filter(l => !want.some(w => w[0] === l.rpart)).forEach(l => this.s.remove(l.id));
+  }
+  /** Credit a client holds: credit kept from refunds minus credit already used on bookings. */
+  creditOf(clientId) {
+    const mine = new Set(this.L('booking').filter(b => b.client === clientId).map(b => b.id));
+    return -this.L('payment').filter(p => p.method === 'Client credit' && mine.has(p.booking)).reduce((t, p) => t + num(p.amount), 0);
+  }
 
   rules(kind, x, prev) {
     const today = todayISO(), changed = k => !prev || prev[k] !== x[k];
@@ -126,6 +144,8 @@ export class Model {
       if (!x.done) this.s.put('followup', { ...x, done: today }, x.id);
       if (x.client) this.touchClient(x.client);
     }
+    if (kind === 'refund') this.syncRefund(x);
+    if (kind === 'maint' && x.status === 'Done' && !x.done) this.s.put('maint', { ...x, done: today }, x.id);
     if (kind === 'checkout' && x.returned === 'Yes' && !x.retdate) this.s.put('checkout', { ...x, retdate: today }, x.id);
     if (kind === 'payment' && x.booking) { const b = this.booking(x.booking); if (b && b.client) this.touchClient(b.client); }
   }
@@ -349,9 +369,20 @@ export const FORMS = {
     ['date', 'Date', 'date', { req: 1 }], ['repeat', 'Repeats every year?', 'yesno', { def: 'Yes' }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   equipment: [
-    ['name', 'Equipment name', 'text', { req: 1 }], ['cat', 'Category', 'list:Equipment Categories'], ['serial', 'Serial no.'], ['cond', 'Condition', 'list:Condition', { def: 'Good' }],
+    ['name', 'Equipment name', 'text', { req: 1 }], ['cat', 'Category', 'list:Equipment Categories'], ['serial', 'Serial no.'], ['cond', 'Condition', 'list:Condition', { def: 'Good' }], ['loc', 'Storage location (e.g. Studio cabinet A)'],
     ['rate', 'Rental rate per day (GH₵)', 'money'], ['owned', 'Owned or rented-in', 'select', { options: ['Owned', 'Rented-in'], def: 'Owned' }],
     ['pdate', 'Purchase date', 'date'], ['pcost', 'Purchase cost (GH₵)', 'money'], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  refund: [
+    ['booking', 'Booking', 'pick', { req: 1, items: 'booking', wide: 1 }], ['date', 'Date', 'date', { req: 1 }],
+    ['cash', 'Cash returned to the client (GH₵)', 'money'], ['fee', 'Cancellation fee kept (GH₵)', 'money'], ['credit', 'Credit held for a future booking (GH₵)', 'money'],
+    ['method', 'Cash returned by', 'list:Payment Methods', { def: 'MoMo' }], ['ref', 'Reference / MoMo ID'], ['reason', 'Reason', 'area', { wide: 1 }],
+  ],
+  maint: [
+    ['equip', 'Equipment', 'pick', { req: 1, items: 'equipment', wide: 1 }], ['date', 'Date', 'date', { req: 1 }],
+    ['type', 'Work', 'select', { options: ['Repair', 'Service', 'Sensor clean', 'Calibration', 'Cleaning', 'Inspection', 'Other'], def: 'Repair' }],
+    ['status', 'Status', 'select', { options: ['In maintenance', 'Done'], def: 'In maintenance' }], ['who', 'Done by (person or repair shop)'],
+    ['cost', 'Cost (GH₵)', 'money'], ['back', 'Expected back', 'date'], ['notes', 'What was wrong and what was done', 'area', { wide: 1 }],
   ],
   checkout: [
     ['equip', 'Equipment', 'pick', { req: 1, items: 'equipment', wide: 1 }], ['use', 'Used for', 'list:Equipment Use', { def: 'Job' }], ['ref', 'Booking / job / renter details'],

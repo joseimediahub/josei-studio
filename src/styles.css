@@ -991,3 +991,19 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .itr .rise{opacity:0;transform:translateY(26px);transition:opacity .8s,transform .8s}.itr .rise.in{opacity:1;transform:none}
 @media (max-width:900px){.itr-hero{grid-template-columns:1fr}.itr-demo{max-width:460px;width:100%;margin:0 auto}.itr-hd nav{display:none}.itr-num{grid-template-columns:1fr 1fr}.itr-sg{grid-template-columns:1fr 1fr}}
 @media (max-width:600px){.itr-top span{display:none}.itr-top{justify-content:flex-end}.itr-pair{grid-template-columns:1fr}.itr-hb .itr-ghost{display:none}.itr-cta,.itr-ghost{padding:11px 18px}.itr-float.f1{left:-6px}.itr-float.f2{right:-6px}.itr-sg{grid-template-columns:1fr}.itr-sg a{aspect-ratio:4/3}.itr-hero h1{font-size:40px}}
+/* equipment: stat tiles, item sheet with QR */
+.eqts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 14px}
+.eqt{background:var(--card,#fff);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:14px;padding:12px 14px}
+.eqt b{display:block;font-size:24px;line-height:1.1}.eqt small{color:var(--muted,#777);font-size:12px}
+.eqt.c0{--c:#6d1f7c}.eqt.c1{--c:#1a8f4c}.eqt.c2{--c:#c9a227}.eqt.c3{--c:#b10303}
+@media (max-width:640px){.eqts{grid-template-columns:1fr 1fr}}
+.eqs{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:start;margin-bottom:10px}
+.eqqr{text-align:center;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff;color:#1b1520}
+.eqqr svg{width:150px;height:150px;display:block;margin:4px auto}.eqqr>b{display:block;letter-spacing:.12em;margin:4px 0 6px}
+.eqb{margin:0;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#6d1f7c;font-weight:700}
+.eqf{display:grid;grid-template-columns:1fr 1fr;gap:12px}.eqf small{display:block;color:var(--muted,#777);font-size:11.5px}.eqf b{font-size:14px}
+@media (max-width:560px){.eqs{grid-template-columns:1fr}}
+/* refunds and accounts */
+.rfa{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px}.rfa small{display:block;color:var(--muted,#777);font-size:11px}.rfa b{font-size:13px}
+.acg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:10px}
+.acc .big{display:block;font-size:26px;margin:2px 0}.acc>small{color:var(--muted,#777);font-size:12px}.acc .kv{margin-top:10px}

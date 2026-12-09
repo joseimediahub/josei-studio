@@ -168,7 +168,9 @@ export function clashes(co, all) {
 export const checkoutDays = co => (okDate(co.out) && okDate(co.due) ? Math.max(1, daysBetween(co.out, co.due)) : 0);
 export const rentalCharge = (co, eq) => (co.use === 'Rental to Client' ? checkoutDays(co) * num(eq && eq.rate) : 0);
 
-export function equipStatus(eq, checkouts, today) {
+export function equipStatus(eq, checkouts, today, maints = []) {
+  const fix = maints.find(m => m.equip === eq.id && m.status !== 'Done');
+  if (fix) return { state: 'repair', label: '🔧 In maintenance', free: false, fix };
   if (['Needs Repair', 'Out of Service'].includes(eq.cond)) return { state: 'repair', label: '🔧 ' + eq.cond, free: false };
   const mine = checkouts.filter(c => c.equip === eq.id && c.returned !== 'Yes');
   const now = mine.find(c => ['Out', 'Overdue'].includes(checkoutState(c, today)));
