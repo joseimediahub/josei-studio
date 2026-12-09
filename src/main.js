@@ -4,7 +4,8 @@ import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, photoFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
 import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
-import { parseBooks, booksText } from './logic.js';
+import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES } from './logic.js';
+import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
@@ -103,7 +104,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -1856,7 +1857,7 @@ function orders() {
   const list = all.filter(o => (t === 'open' ? !['Delivered', 'Cancelled'].includes(o.status) : t === 'all' ? true : o.status === t));
   const owed = sum(all.filter(o => o.status !== 'Cancelled'), o => Math.max(0, num(o.total) - num(o.paid)));
   return `<div class="ph"><div><h1>Print & frame orders</h1><p class="sub">Prints, frames and photobook requests from your galleries, each with the buyer's own details</p></div>
-    <div class="row">${A() === 'admin' ? `<button class="btn" data-go="settings" data-arg="store">${ic('set')}Price list</button>` : ''}<button class="btn" id="ocsv">${ic('out')}Export</button></div></div>
+    <div class="row"><a class="btn" href="${publicLink('frames')}" target="_blank" rel="noopener">${ic('link')}Frames page</a>${A() === 'admin' ? `<button class="btn" data-go="settings" data-arg="store">${ic('set')}Price list</button>` : ''}<button class="btn" id="ocsv">${ic('out')}Export</button></div></div>
     <div class="stats mb">
       <div class="stat"><div class="t"><span class="ico i-red">${ic('bell')}</span><div><div class="l">New</div><div class="v">${all.filter(o => o.status === 'New').length}</div></div></div><div class="f">waiting to be confirmed</div></div>
       <div class="stat"><div class="t"><span class="ico i-purple">${ic('print')}</span><div><div class="l">In progress</div><div class="v">${all.filter(o => ['Confirmed', 'Paid', 'Printing', 'Ready'].includes(o.status)).length}</div></div></div><div class="f">confirmed to ready</div></div>
@@ -1864,7 +1865,7 @@ function orders() {
     </div>
     ${tabBar('ord', [['open', 'Open'], ...ORDER_FLOW.map(s => [s, s]), ['all', 'All']], 'open')}
     <section class="card">${filt('ord', 'Search orders…')}${list.length ? `<div class="list">${list.map(o => `<div class="li" data-row="ord" data-order="${o.id}" tabindex="0"><div class="av">${initials(o.name)}</div>
-      <div class="m"><b>${esc(o.name)} <small style="font-weight:500;color:var(--mute)">${esc(o.code)}</small></b><small>${esc([o.gtitle, o.book ? `📖 ${o.book.name} · ${(o.book.photos || []).length} photos` : `${(o.items || []).reduce((n, i) => n + num(i.qty), 0)} item(s)`, o.delivery, o.date && dayLabel(o.date)].filter(Boolean).join(' · '))}</small></div>
+      <div class="m"><b>${esc(o.name)} <small style="font-weight:500;color:var(--mute)">${esc(o.code)}</small></b><small>${esc([o.gtitle, o.book ? `📖 ${o.book.name} · ${(o.book.photos || []).length} photos` : o.frame ? `🖼️ ${o.frame.name} · ${o.frame.size}` : `${(o.items || []).reduce((n, i) => n + num(i.qty), 0)} item(s)`, o.delivery, o.date && dayLabel(o.date)].filter(Boolean).join(' · '))}</small></div>
       <div class="r">${chip(orderCls(o.status), o.status)}${money() ? `<small>${fmt(o.total)}${num(o.paid) ? ' · paid ' + fmt(o.paid) : ''}</small>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No orders here. Turn on “Sell prints and frames” or “Offer photobooks” in a gallery’s settings.</p>'}</section>`;
 }
 orders.after = () => {
@@ -1873,11 +1874,11 @@ orders.after = () => {
 };
 function orderSheet(id) {
   const o = M.get(id); if (!o) return;
-  const wa = M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, thank you for your ${o.book ? 'photobook request' : 'print order'} ${o.code} from "${o.gtitle}". Total ${fmt(o.total)}.${M.biz.momo ? ` You can pay by MoMo to ${M.biz.momo}${M.biz.momoName ? ' (' + M.biz.momoName + ')' : ''}, reference ${o.code}.` : ''}`));
+  const wa = M.wa({ phone: o.phone, wa: o.phone }, M.sign(`Hello ${String(o.name || '').split(' ')[0]}, thank you for your ${o.book ? 'photobook request' : o.frame ? 'frame order' : 'print order'} ${o.code} from "${o.gtitle}". Total ${fmt(o.total)}.${M.biz.momo ? ` You can pay by MoMo to ${M.biz.momo}${M.biz.momoName ? ' (' + M.biz.momoName + ')' : ''}, reference ${o.code}.` : ''}`));
   open(`<div class="sh"><h2>${esc(o.code)} · ${esc(o.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">${esc([o.gtitle, o.date && dayLabel(o.date, true), o.delivery, o.address].filter(Boolean).join(' · '))}</p>
     <div class="tabs mb" role="group" aria-label="Status">${ORDER_FLOW.map(s => `<button data-ost="${s}" aria-pressed="${o.status === s}">${s}</button>`).join('')}</div>
-    ${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
+    ${o.frame ? frameView(o) : ''}${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
     <div class="pgrid mb">${[...(o.book.cover ? [{ id: o.book.cover, n: (o.book.photos.find(p => p.id === o.book.cover) || {}).n || 'Cover' }] : []), ...(o.book.photos || []).filter(p => p.id !== o.book.cover)].map((p, k) => `<figure>${tImg(p.id, 300)}<figcaption>${k === 0 && o.book.cover ? '★ Cover · ' : ''}${esc(p.n)}</figcaption></figure>`).join('')}</div>` : `<div class="olist">${(o.items || []).map(i => `<div><img loading="lazy" alt="" src="${thumb(i.id, 200)}"><span><b>${esc(i.qty)}× ${esc(i.product)}</b><small>${esc(i.n)}</small></span>${money() ? `<em>${fmt(num(i.price) * num(i.qty))}</em>` : ''}</div>`).join('')}</div>`}
     ${money() ? `<p class="cgtot">${num(o.discount) ? `Subtotal ${fmt(o.subtotal)} · code ${esc(o.coupon || '')} −${fmt(o.discount)} · ` : ''}Total <b>${fmt(o.total)}</b> · paid ${fmt(o.paid || 0)}</p>` : ''}${o.notes ? `<p class="note">${esc(o.notes)}</p>` : ''}
     <p>${esc(o.phone)}${o.email ? ' · ' + esc(o.email) : ''}</p>
@@ -1887,6 +1888,13 @@ function orderSheet(id) {
     $('ofn').onclick = () => navigator.clipboard.writeText(o.book ? (o.book.photos || []).map(p => p.n + (p.id === o.book.cover ? ' (cover)' : '')).join('\n') : (o.items || []).map(i => `${i.n} (${i.qty}× ${i.product})`).join('\n')).then(() => toast('File names copied', 'ok'));
     const ed = $('oed'); if (ed) ed.onclick = () => { close(); edit('order', id); };
   });
+}
+
+/** A frame order: the client's photo in the frame they chose, cropped the way they placed it. */
+function frameView(o) {
+  const f = o.frame, size = printSize(f.size, f.orient);
+  return `<div class="fov">${framed(f, size, thumb(f.photo, 1200), f.crop || {}, 220)}<div><b>🖼️ ${esc(f.name)}</b><p>${esc(FRAME_STYLES[f.style] || 'Frame')} · ${esc(f.size)} · ${f.orient === 'land' ? 'landscape' : 'portrait'}<br>Photo ${esc(f.n)}${f.px ? ` · ${f.px}×${f.py}px` : ''}<br>Placed at ${Math.round(f.crop?.x ?? 50)}% across, ${Math.round(f.crop?.y ?? 50)}% down${(f.crop?.z || 1) > 1 ? `, zoom ${(+f.crop.z).toFixed(2)}×` : ''}</p>
+    <a class="btn sm" href="https://drive.google.com/uc?export=download&id=${encodeURIComponent(f.photo)}" target="_blank" rel="noopener">${ic('out')}Download the original</a> <a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(f.photo)}/view" target="_blank" rel="noopener">Open in Drive</a></div></div>`;
 }
 
 /* ---------- QR code for a gallery (print it for events) ---------- */
@@ -1929,13 +1937,14 @@ function storeSheet() {
   open(`<div class="sh"><h2>Prints, frames & photobooks</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">One product per line: <b>name | price | short description</b>. These show in galleries where “Sell prints and frames” is on.</p>
     <form class="form"><label class="fld wide"><span>Prints and frames</span><textarea id="pl" rows="8" placeholder="4×6 print | 10 | Glossy photo paper&#10;8×10 print | 25&#10;A4 frame | 150 | Black or white wooden frame&#10;A3 canvas | 350 | Ready to hang">${esc(txt)}</textarea></label>
-    <label class="fld wide"><span>Photobooks</span><textarea id="bkl" rows="5" placeholder="Classic 8×8 photobook | 600 | 30 | 15 | Hard cover, 20 pages&#10;Mini 6×6 album | 250 | 20 | | Soft cover">${esc(booksText((store.settings.store || {}).books))}</textarea><small class="hint">One book per line: <b>name | price | photos included | price per extra photo | description</b>. Leave the extra price empty to stop clients going over. Shown in galleries where “Offer photobooks” is on; clients pick the photos from their favourites.</small></label></form>
+    <label class="fld wide"><span>Photobooks</span><textarea id="bkl" rows="5" placeholder="Classic 8×8 photobook | 600 | 30 | 15 | Hard cover, 20 pages&#10;Mini 6×6 album | 250 | 20 | | Soft cover">${esc(booksText((store.settings.store || {}).books))}</textarea><small class="hint">One book per line: <b>name | price | photos included | price per extra photo | description</b>. Leave the extra price empty to stop clients going over. Shown in galleries where “Offer photobooks” is on; clients pick the photos from their favourites.</small></label>
+    <label class="fld wide"><span>Frames & canvas (the Frames page)</span><textarea id="frl" rows="6" placeholder="Classic black | frame | black | 5x7 A5: 86, 8x12 A4: 151, 12x16 A3: 242, 24x36: 857 | Solid wood, glass front&#10;Gallery white | mat | white | 8x12 A4: 200, 12x16 A3: 320 | White frame with a mount&#10;Gold ornate | frame | gold | 8x12 A4: 220, 16x20 A2: 480&#10;Canvas wrap | canvas | white | 12x16 A3: 190, 16x20 A2: 280, 24x36: 599 | Texture finish, no glare">${esc(framesText((store.settings.store || {}).frames))}</textarea><small class="hint">One frame per line: <b>name | style | colour | sizes | description</b>. Style: frame, mat (with a white mount), float, canvas or mount. Colour: black, white, gold, silver, walnut, oak or a colour code like #7c1d1d. Sizes in inches, each with its price: <b>8x12 A4: 151, 12x16 A3: 242</b>. Clients see them at <a href="${publicLink('frames')}" target="_blank" rel="noopener">your Frames page</a>, upload a photo to see it framed, and order.</small></label></form>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="pls">Save</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('pls').onclick = async () => {
       const products = $('pl').value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && num(x[1]) > 0).map(([name, price, desc], i) => ({ id: 'p' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name, price: num(price), desc: desc || '' }));
-      const books = parseBooks($('bkl').value);
-      try { await store.saveSettings({ ...store.settings, store: { ...(store.settings.store || {}), products, books } }); close(); toast(`${products.length} products and ${books.length} photobook${books.length === 1 ? '' : 's'} saved`, 'ok'); } catch (e) { toast(e.message, 'error'); }
+      const books = parseBooks($('bkl').value), frames = parseFrames($('frl').value);
+      try { await store.saveSettings({ ...store.settings, store: { ...(store.settings.store || {}), products, books, frames } }); close(); toast(`Saved: ${products.length} print products, ${books.length} photobook${books.length === 1 ? '' : 's'}, ${frames.length} frame${frames.length === 1 ? '' : 's'}`, 'ok'); } catch (e) { toast(e.message, 'error'); }
     };
   });
 }
@@ -2095,6 +2104,9 @@ function settings() {
   const BF = [['name', 'Business name', 'text', { def: 'jOsei Media Hub' }], ['tin', 'TIN'], ['phones', 'Phones (footer)'], ['email', 'Email (footer)', 'email'], ['address', 'Address (footer)', 'text', { wide: 1 }],
     ['services', 'Services line (footer)', 'text', { wide: 1 }], ['site', 'Portfolio / Pixo link', 'url', { wide: 1 }],
     ['whatsapp', 'WhatsApp number for clients', 'tel'], ['intro', 'Portfolio introduction', 'area', { wide: 1 }], ['pdf', 'Portfolio PDF link (shows a Download PDF button)', 'url', { wide: 1 }], ['notifyPhone', 'Text me on this number when a client sends a selection or pays (needs SMS set up)', 'tel'],
+    ['instagram', 'Instagram link (portfolio footer)', 'url'], ['facebook', 'Facebook link', 'url'], ['tiktok', 'TikTok link', 'url'], ['youtube', 'YouTube link', 'url'],
+    ['hours', 'Opening hours (portfolio footer)', 'text', { ph: 'Mon–Sat, 8am–6pm' }], ['replyTime', 'We reply within (portfolio)', 'text', { ph: '24 hours' }],
+    ['frameNote', 'Frames page: delivery and turnaround', 'text', { wide: 1, ph: 'Ready in 2–3 working days. Pick up in Bolga or we deliver.' }],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
   const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'], ['bookFrom', 'Booking page: first start time (hour, e.g. 8)', 'num'], ['bookTo', 'Booking page: last start time (hour, e.g. 17)', 'num'], ['slotMins', 'Booking page: minutes between start times', 'num'],
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
@@ -2105,7 +2117,7 @@ function settings() {
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
     </div>
-    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
+    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button><a href="${publicLink('frames')}" target="_blank" rel="noopener"><span class="ico i-gold">${ic('link')}</span>Frames page</a>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
@@ -2122,7 +2134,7 @@ settings.after = () => {
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
-  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
+  const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
   const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
   wireSkins($('main')); wireHeroPics();
@@ -2504,7 +2516,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

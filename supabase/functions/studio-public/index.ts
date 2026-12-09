@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { bookingMoney, bookPrice, couponCheck, findCoupon, scheduleState } from './logic.js';
+import { bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -115,7 +115,7 @@ async function payable(b: Record<string, any>) {
     if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
     const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
     if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
-    return { amount, label: `${o.data.book ? "Photobook" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
+    return { amount, label: `${o.data.book ? "Photobook" : o.data.frame ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
   }
   if (what === 'photos') {
     const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', clean(b.s, 24)).limit(1).maybeSingle();
@@ -392,6 +392,74 @@ Deno.serve(async req => {
     }
 
     /* ----- portfolio ----- */
+    /* ----- frames shop: #frames (frame list, a Drive upload session for the client's photo, the order) ----- */
+    if (b.a === 'frames' || b.a === 'fup' || b.a === 'forder') {
+      const s = await settings(), biz = s.business || {};
+      const frames = (s.store?.frames || []).filter((f: any) => f && f.name && Array.isArray(f.sizes) && f.sizes.length).map((f: any) => ({
+        id: clean(f.id, 24), name: clean(f.name, 80), style: clean(f.style, 10), colour: clean(f.colour, 12), desc: clean(f.desc, 200),
+        sizes: f.sizes.filter((z: any) => z && +z.price > 0).map((z: any) => ({ label: clean(z.label, 30), price: +z.price })).slice(0, 30),
+      }));
+      if (b.a === 'frames') {
+        const albums = (await rows('album')).filter(x => x.data.show !== 'No' && x.data.cover).sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0));
+        return reply(200, { frames, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      }
+      if (!frames.length) return reply(400, { error: 'Frames are not on sale yet. Please WhatsApp us.' });
+      const who = clean(b.name, 80);
+      if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
+      if (b.a === 'fup') {
+        const size = Math.round(+b.size || 0), name = clean(b.name2, 160) || 'photo.jpg', type = clean(b.type, 60);
+        if (!/^image\//.test(type) && !/\.(jpe?g|png|webp|tiff?)$/i.test(name)) return reply(400, { error: 'Please send a photo (JPG or PNG).' });
+        if (!(size > 0) || size > 80 * 1024 ** 2) return reply(400, { error: 'That photo is too big (80 MB is the most).' });
+        const origin = clean(req.headers.get('origin'), 200);
+        if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        // One Drive folder for all frame photos (shared view-only by link so the team's order screen shows them).
+        const { data: pr } = await db.from('studio_private').select('value').eq('key', 'frames').maybeSingle();
+        const fx = (pr?.value || {}) as Record<string, any>, now = Date.now();
+        fx.ups = (Array.isArray(fx.ups) ? fx.ups : []).filter((t: number) => now - t < 3600_000);
+        if (fx.ups.length >= 40) return reply(429, { error: 'We are getting a lot of frame orders right now. Please try again in an hour or WhatsApp us.' });
+        const tok = await driveToken();
+        if (!fx.folder) {
+          const root = (s.drive || {}).root;
+          const f = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Frame orders (photos from clients)', mimeType: 'application/vnd.google-apps.folder', ...(root ? { parents: [root] } : {}) }) });
+          fx.folder = (await f.json()).id;
+          if (!fx.folder) throw new Error('Could not make the frame photos folder.');
+          await fetch(`https://www.googleapis.com/drive/v3/files/${fx.folder}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+        }
+        fx.ups.push(now);
+        await db.from('studio_private').upsert({ key: 'frames', value: fx, updated_at: new Date().toISOString() });
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name', {
+          method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': type || 'image/jpeg', origin },
+          body: JSON.stringify({ name: `${today()} ${who} - ${name}`, parents: [fx.folder], description: `Frame order photo from ${who}` }),
+        });
+        if (!r.ok) throw new Error('Google Drive did not accept the photo. Please try again.');
+        return reply(200, { url: r.headers.get('location') });
+      }
+      // forder
+      const f = frames.find((x: any) => x.id === clean(b.frame, 24)), sizeLbl = clean(b.size, 30);
+      const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), total = framePrice(f, sizeLbl, qty);
+      if (!f || !(total > 0)) return reply(400, { error: 'Please choose a frame and a size.' });
+      const phone = clean(b.phone, 30), email = clean(b.email, 120), fid = clean(b.fid, 80);
+      if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
+      if (!/^[\w-]{20,80}$/.test(fid)) return reply(400, { error: 'Your photo did not arrive. Please try again.' });
+      const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
+      if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
+      const orient = b.orient === 'land' ? 'land' : 'port', c = b.crop || {};
+      const crop = { x: Math.max(0, Math.min(100, +c.x || 50)), y: Math.max(0, Math.min(100, +c.y || 50)), z: Math.max(1, Math.min(3, +c.z || 1)) };
+      const fname = clean(b.fname, 160) || 'photo.jpg', unit = framePrice(f, sizeLbl, 1);
+      const code = nextCode(await rows('order'), 'OR-');
+      const id = await insert('order', {
+        code, date: today(), gtitle: 'Frames page', vid, name: who, phone, email,
+        delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
+        frame: { id: f.id, name: f.name, style: f.style, colour: f.colour, size: sizeLbl, orient, crop, photo: fid, n: fname, px: Math.round(+b.px || 0), py: Math.round(+b.py || 0) },
+        items: [{ id: fid, n: fname, p: f.id, product: `${f.name} · ${sizeLbl} ${orient === 'land' ? 'landscape' : 'portrait'}`, price: unit, qty }],
+        subtotal: total, total, paid: 0, status: 'New',
+      });
+      const to = String(biz.notifyPhone || '').trim();
+      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} ordered a ${f.name} frame, ${sizeLbl} ×${qty} (${code}).`).catch(() => {});
+      return reply(200, { ok: true, code, id, total, payOn: !!(await psKey()) });
+    }
+
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
       const [albums, reviews, jobs, bookings, clients, gals, pfs] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery'), rows('pf')]);
@@ -418,7 +486,8 @@ Deno.serve(async req => {
       const avg = rated.length ? rated.reduce((s2, r) => s2 + Math.min(5, +r.data.rating), 0) / rated.length : 0;
       return reply(200, {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
-        biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName },
+        biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
+        frames: (s.store?.frames || []).length,
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };

@@ -77,3 +77,24 @@ describe('photobooks', () => {
     expect(bookPrice(null, 3).ok).toBe(false);
   });
 });
+
+import { parseFrames, framesText, framePrice, sizeInches, printDpi } from '../src/logic.js';
+describe('frames', () => {
+  const fr = parseFrames('Classic black | frame | black | 5x7 A5: 86, 8x12 A4: 151, 24x36: 857 | Solid wood\nGallery | mat | #f4f2ee | 12x16 A3: 300\nCanvas | canvas | white | bad, 16x20 A2: 280\nNo sizes | frame | black | \n');
+  it('reads frames with their sizes and prices, skipping bad sizes and frames with none', () => {
+    expect(fr.map(f => [f.name, f.style, f.colour, f.sizes.length])).toEqual([['Classic black', 'frame', 'black', 3], ['Gallery', 'mat', '#f4f2ee', 1], ['Canvas', 'canvas', 'white', 1]]);
+    expect(fr[0].sizes[1]).toEqual({ label: '8x12 A4', price: 151 });
+    expect(parseFrames(framesText(fr))).toEqual(fr);
+  });
+  it('prices by size and quantity, and reads inches from size names', () => {
+    expect(framePrice(fr[0], '8x12 A4', 2)).toBe(302);
+    expect(framePrice(fr[0], '9x9', 1)).toBe(0);
+    expect(sizeInches('12 × 8 A4')).toEqual({ w: 8, h: 12 });
+    expect(sizeInches('A4')).toBe(null);
+  });
+  it('works out print sharpness from the photo size, print size and zoom', () => {
+    expect(printDpi(3600, 2400, 12, 8)).toBe(300);
+    expect(printDpi(3600, 2400, 12, 8, 2)).toBe(150);
+    expect(printDpi(1200, 1200, 8, 12)).toBe(100); // square photo in a tall frame: the height decides
+  });
+});

@@ -267,3 +267,35 @@ export function bookPrice(book, n) {
   if (over && !(num(book.extra) > 0)) return { ok: false, total: 0, over, msg: `The ${book.name} holds up to ${inc} photos. Please remove ${over}.` };
   return { ok: true, over, total: money(num(book.price) + over * num(book.extra)), msg: '' };
 }
+
+/* ---------- frames and canvas (clients preview their own photo in a frame, then order) ---------- */
+export const FRAME_STYLES = { frame: 'Frame', mat: 'Frame with mount', float: 'Float frame', canvas: 'Canvas wrap', mount: 'Board mount' };
+/** "8x12 A4" → { w: 8, h: 12 } in inches (the smaller side first); null if no WxH in it. */
+export function sizeInches(label) {
+  const m = String(label || '').match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+  if (!m) return null;
+  const a = +m[1], b = +m[2];
+  return a > 0 && b > 0 ? { w: Math.min(a, b), h: Math.max(a, b) } : null;
+}
+/**
+ * Settings text, one frame per line: name | style | colour | sizes | description
+ * style: frame, mat, float, canvas or mount. colour: black, white, gold, silver, walnut, oak or a #hex.
+ * sizes: "5x7 A5: 86, 8x12 A4: 151, 12x16 A3: 242" (inches; the price after the colon).
+ */
+export function parseFrames(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && x[3]).map(([name, style, colour, sizes, desc], i) => ({
+    id: 'f' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name,
+    style: FRAME_STYLES[String(style).toLowerCase()] ? String(style).toLowerCase() : 'frame',
+    colour: /^#[0-9a-f]{3,6}$/i.test(colour) ? colour : String(colour || 'black').toLowerCase(),
+    sizes: String(sizes).split(',').map(s => { const k = s.lastIndexOf(':'); const label = s.slice(0, k).trim(), price = money(s.slice(k + 1)); return k > 0 && sizeInches(label) && price > 0 ? { label, price } : null; }).filter(Boolean),
+    desc: desc || '',
+  })).filter(f => f.sizes.length);
+}
+export const framesText = list => (list || []).map(f => [f.name, f.style, f.colour, f.sizes.map(s => `${s.label}: ${s.price}`).join(', '), f.desc].join(' | ').replace(/ \| $/, '')).join('\n');
+export const framePrice = (f, label, qty = 1) => { const s = f && f.sizes.find(x => x.label === label); return s ? money(s.price * Math.max(1, Math.min(20, Math.round(num(qty) || 1)))) : 0; };
+/** How sharp a photo will print: dots per inch of the part that shows (after the crop and zoom). */
+export function printDpi(px, py, inW, inH, zoom = 1) {
+  if (!(px > 0 && py > 0 && inW > 0 && inH > 0)) return 0;
+  const along = px / py > inW / inH ? py / inH : px / inW; // the side that fills the window decides
+  return Math.round(along / Math.max(1, num(zoom)));
+}
