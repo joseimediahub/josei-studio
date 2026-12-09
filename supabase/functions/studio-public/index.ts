@@ -363,11 +363,19 @@ Deno.serve(async req => {
 
     /* ----- days already fully booked (only the dates, nothing about who) ----- */
     if (b.a === 'busy') {
-      const s = await settings(), max = Math.max(0, +(s.system || {}).maxPerDay || 0);
-      if (!max) return reply(200, { days: [] });
-      const n: Record<string, number> = {};
-      for (const x of await rows('booking')) if (['Awaiting Deposit', 'Confirmed', 'Rescheduled'].includes(x.data.status) && /^\d{4}-\d\d-\d\d$/.test(x.data.sdate || '') && x.data.sdate >= today()) n[x.data.sdate] = (n[x.data.sdate] || 0) + 1;
-      return reply(200, { days: Object.keys(n).filter(d => n[d] >= max) });
+      const s = await settings(), sys = s.system || {}, max = Math.max(0, +sys.maxPerDay || 0);
+      const n: Record<string, number> = {}, taken: Record<string, string[][]> = {};
+      const hm = (t: string) => /^\d\d?:\d\d/.test(t || '') ? t.slice(0, 5).padStart(5, '0') : '';
+      for (const x of await rows('booking')) {
+        const d = x.data;
+        if (!['Awaiting Deposit', 'Confirmed', 'Rescheduled', 'New Enquiry'].includes(d.status) || !/^\d{4}-\d\d-\d\d$/.test(d.sdate || '') || d.sdate < today()) continue;
+        if (d.status !== 'New Enquiry') n[d.sdate] = (n[d.sdate] || 0) + 1;
+        const st = hm(d.stime); if (!st) continue;
+        let en = hm(d.etime); if (!en || en <= st) { const m = +st.slice(0, 2) * 60 + +st.slice(3) + 120; en = `${String(Math.min(23, Math.floor(m / 60))).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
+        (taken[d.sdate] ||= []).push([st, en]); // only times, never who booked
+      }
+      const hours = { from: Math.min(23, Math.max(0, +sys.bookFrom || 8)), to: Math.min(23, Math.max(0, +sys.bookTo || 17)), step: Math.max(15, +sys.slotMins || 60) };
+      return reply(200, { days: max ? Object.keys(n).filter(d => n[d] >= max) : [], taken, hours });
     }
 
     /* ----- booking pay page: #pay/<booking id> ----- */
@@ -894,7 +902,7 @@ Deno.serve(async req => {
       const notes = [b.slot ? 'Time: ' + clean(b.slot, 60) : '', coupon ? `Discount code ${coupon} (−GH₵ ${discount})` : '', adds.length ? 'Add-ons: ' + adds.map((a: any) => a[0]).join(', ') : '', ...answers, clean(b.notes, 1000)].filter(Boolean).join('\n');
       const code = nextCode(bookings, 'BK-');
       const bid = await insert('booking', {
-        code, edate: today(), client: clientId, service: cat.service, etype: cat.etype, package: pk[0], qty: 1, sdate: date, stime: SLOT_START[b.slot] || '',
+        code, edate: today(), client: clientId, service: cat.service, etype: cat.etype, package: pk[0], qty: 1, sdate: date, stime: /^\d\d:\d\d$/.test(clean(b.time, 5)) ? clean(b.time, 5) : SLOT_START[b.slot] || '',
         loc: clean(b.loc, 200), express: ['48h', '24h'].includes(b.express) ? b.express : '', source: 'Online booking', pprice: pk[1], extras: extras || '', depp: cat.dep,
         discount: discount || '', coupon,
         status: 'New Enquiry', notes, by: 'Online form',

@@ -1007,3 +1007,16 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .rfa{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px}.rfa small{display:block;color:var(--muted,#777);font-size:11px}.rfa b{font-size:13px}
 .acg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:10px}
 .acc .big{display:block;font-size:26px;margin:2px 0}.acc>small{color:var(--muted,#777);font-size:12px}.acc .kv{margin-top:10px}
+/* booking page: steps and start times */
+.bksteps{list-style:none;display:flex;gap:6px;padding:0;margin:0 0 16px;counter-reset:s;flex-wrap:wrap}
+.bksteps li{flex:1;min-width:120px;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid var(--line,#e6e0ea);font-size:13px;color:#8a8190;border-bottom:3px solid transparent}
+.bksteps i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#eee;font-size:12px;font-weight:700}
+.bksteps li.on{color:#1c1520;border-bottom-color:#6d1f7c;font-weight:600}.bksteps li.on i{background:#6d1f7c;color:#fff}
+.bksteps li.done{color:#1c1520}.bksteps li.done i{background:#1a8f4c;color:#fff}
+.bkslots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.bkslots button{padding:11px 8px;border-radius:10px;border:1px solid var(--line,#ddd);background:#fff;font:inherit;font-size:14px;cursor:pointer}
+.bkslots button:hover:not(:disabled){border-color:#6d1f7c}
+.bkslots button[aria-pressed=true]{background:#6d1f7c;color:#fff;border-color:#6d1f7c;font-weight:600}
+.bkslots button:disabled{opacity:.4;text-decoration:line-through;cursor:not-allowed}
+.bksum{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#f6f0f8;border-radius:10px;padding:10px 12px;font-size:14px}
+.bkch{margin-left:auto;background:none;border:0;color:#6d1f7c;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}

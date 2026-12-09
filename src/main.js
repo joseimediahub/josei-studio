@@ -812,13 +812,39 @@ function calendar() {
   const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`, next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   const agenda = calEvents(t, addDays(t, 13));
   return `<div class="ph"><div><h1>Calendar</h1><p class="sub">Shoots, deliveries, appointments, tasks and gear</p></div>
-      <div class="row"><button class="btn sm" data-tab="cal:${prev}" aria-label="Previous month">‹</button><b style="min-width:140px;text-align:center">${MN[m - 1]} ${y}</b><button class="btn sm" data-tab="cal:${next}" aria-label="Next month">›</button><button class="btn sm" data-tab="cal:${t.slice(0, 7)}">Today</button>${can('appt', true) ? `<button class="btn pri sm" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div></div>
+      <div class="row"><button class="btn sm" id="icsx" title="Download a calendar file for Google, Apple or Outlook calendar">${ic('cal')}Export (.ics)</button><button class="btn sm" data-tab="cal:${prev}" aria-label="Previous month">‹</button><b style="min-width:140px;text-align:center">${MN[m - 1]} ${y}</b><button class="btn sm" data-tab="cal:${next}" aria-label="Next month">›</button><button class="btn sm" data-tab="cal:${t.slice(0, 7)}">Today</button>${can('appt', true) ? `<button class="btn pri sm" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div></div>
     <section class="card mb"><div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dh">${d}</div>`).join('')}
       ${days.map(d => `<button class="d${d.slice(0, 7) !== ym ? ' o' : ''}${d === t ? ' t' : ''}" data-day="${d}" aria-label="${esc(dayLabel(d, true))}, ${(by[d] || []).length} items"><b>${+d.slice(8)}</b>${(by[d] || []).slice(0, 4).map(e => `<span class="ev k-${e.k}">${esc(e.t)}</span>`).join('')}${(by[d] || []).length > 4 ? `<span class="ev">+${by[d].length - 4} more</span>` : ''}</button>`).join('')}</div>
       <div class="leg"><span><i style="background:var(--brandL)"></i>Shoot</span><span><i style="background:var(--blueL)"></i>Delivery</span><span><i style="background:var(--amberL)"></i>Appointment</span><span><i style="background:var(--greenL)"></i>Task</span><span><i style="background:var(--greyL)"></i>Gear back</span></div></section>
     ${card('Next 2 weeks', agenda.length ? `<div class="list">${agenda.map(e => `<button class="li" data-open="${e.id}">${dbadge(e.d)}<div class="m"><b>${esc(e.t)}</b><small>${{ book: 'Shoot', job: 'Delivery due', appt: 'Appointment', task: 'Task due', co: 'Gear due back' }[e.k]}</small></div></button>`).join('')}</div>` : '<p class="empty">Nothing in the next two weeks.</p>')}`;
 }
-calendar.after = () => document.querySelectorAll('[data-day]').forEach(d => d.onclick = () => {
+/* Upcoming shoots and appointments as an .ics file: open it on a phone or import it into Google Calendar. */
+function icsExport() {
+  const t = today(), pad = n => String(n).padStart(2, '0'), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const esc2 = s => String(s || '').replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const when = (d, tm) => /^\d\d:\d\d/.test(tm || '') ? `${d.replace(/-/g, '')}T${tm.slice(0, 2)}${tm.slice(3, 5)}00` : '';
+  const ev = [];
+  M.L('booking').filter(b => okDate(b.sdate) && b.sdate >= t && !['Cancelled', 'Lost'].includes(b.status)).forEach(b => {
+    const s = when(b.sdate, b.stime), e = when(b.sdate, b.etime) || (s ? when(b.sdate, `${pad(Math.min(23, +b.stime.slice(0, 2) + 2))}:${b.stime.slice(3, 5)}`) : '');
+    ev.push({ uid: b.id, s, e, d: b.sdate, title: `📷 ${b.service || 'Shoot'} · ${cname(b.client)}`, loc: b.loc, note: [b.code, b.package, b.status, b.staff && 'Team: ' + b.staff].filter(Boolean).join(' · ') });
+  });
+  M.L('appt').filter(a => okDate(a.date) && a.date >= t && a.status !== 'Cancelled').forEach(a => ev.push({ uid: a.id, s: when(a.date, a.time), e: '', d: a.date, title: `🗓 ${a.title || a.type || 'Appointment'}`, loc: a.loc || a.where, note: a.notes }));
+  if (!ev.length) return toast('No upcoming shoots or appointments to export.', 'error');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jOsei Studio//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc2((M.biz.name || 'jOsei') + ' shoots')}`];
+  ev.forEach(x => {
+    const allDay = !x.s, d1 = x.d.replace(/-/g, ''), d2 = addDays(x.d, 1).replace(/-/g, '');
+    lines.push('BEGIN:VEVENT', `UID:${x.uid}@josei-studio`, `DTSTAMP:${stamp}`, allDay ? `DTSTART;VALUE=DATE:${d1}` : `DTSTART:${x.s}`, allDay ? `DTEND;VALUE=DATE:${d2}` : `DTEND:${x.e || x.s}`, `SUMMARY:${esc2(x.title)}`);
+    if (x.loc) lines.push(`LOCATION:${esc2(x.loc)}`);
+    if (x.note) lines.push(`DESCRIPTION:${esc2(x.note)}`);
+    lines.push('END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  const u = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar' })), a = document.createElement('a');
+  a.href = u; a.download = `${M.biz.name || 'jOsei'} shoots ${t}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000);
+  toast(`${ev.length} shoots and appointments exported`, 'ok');
+}
+calendar.after = () => { const ix = $('icsx'); if (ix) ix.onclick = icsExport; calDays(); };
+const calDays = () => document.querySelectorAll('[data-day]').forEach(d => d.onclick = () => {
   const day = d.dataset.day, ev = calEvents(day, day);
   open(`<div class="sh"><h2>${esc(dayLabel(day, true))}</h2><button class="x" data-close aria-label="Close">×</button></div>
     ${ev.length ? `<div class="list">${ev.map(e => `<button class="li" data-open="${e.id}"><div class="m"><b>${esc(e.t)}</b><small>${{ book: 'Shoot', job: 'Delivery due', appt: 'Appointment', task: 'Task due', co: 'Gear due back' }[e.k]}</small></div></button>`).join('')}</div>` : '<p class="empty">Nothing on this day.</p>'}
@@ -2058,7 +2084,7 @@ function settings() {
     ['services', 'Services line (footer)', 'text', { wide: 1 }], ['site', 'Portfolio / Pixo link', 'url', { wide: 1 }],
     ['whatsapp', 'WhatsApp number for clients', 'tel'], ['intro', 'Portfolio introduction', 'area', { wide: 1 }], ['pdf', 'Portfolio PDF link (shows a Download PDF button)', 'url', { wide: 1 }], ['notifyPhone', 'Text me on this number when a client sends a selection or pays (needs SMS set up)', 'tel'],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
-  const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'],
+  const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'], ['bookFrom', 'Booking page: first start time (hour, e.g. 8)', 'num'], ['bookTo', 'Booking page: last start time (hour, e.g. 17)', 'num'], ['slotMins', 'Booking page: minutes between start times', 'num'],
     ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
   return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
     <div class="grid g2 mb">

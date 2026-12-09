@@ -268,16 +268,19 @@ function booking(el) {
     const addSum = c ? [...st.add].reduce((s, i) => s + num(c.add[i][1]), 0) : 0;
     const sub = p ? num(p[1]) + addSum : 0, off = st.cp && st.cp.base === sub ? st.cp.off : 0, total = sub - off, dep = c ? c.dep : 0.7;
     if (st.cp && st.cp.base !== sub) st.cp = null;
-    el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><h1 class="ptitle" style="font-size:26px">Book a session</h1><p class="pintro">Choose what you'd like, pick a date, and we'll confirm on WhatsApp.</p>
+    const stepNo = !c ? 1 : !p ? 2 : !st.date || !st.time ? 3 : 4;
+    el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><h1 class="ptitle" style="font-size:26px">Book a session</h1><p class="pintro">Choose what you'd like, pick a date and time, and we'll confirm on WhatsApp.</p>
+      <ol class="bksteps" aria-label="Booking steps">${['Category', 'Package', 'Date & time', 'Your details'].map((t, i) => `<li class="${i + 1 < stepNo ? 'done' : i + 1 === stepNo ? 'on' : ''}"${i + 1 === stepNo ? ' aria-current="step"' : ''}><i>${i + 1}</i>${t}</li>`).join('')}</ol>
       <div class="card"><h2 class="mb">1. What are we shooting?</h2><div class="pkgs">${CAT26.map(k => `<button class="pkg" data-cat="${k.key}" aria-pressed="${c && c.key === k.key}"><b>${esc(k.label)}</b><small>from ${fmt(Math.min(...k.pk.map(x => num(x[1]))))}</small></button>`).join('')}</div></div>
       ${c ? `<div class="card"><h2 class="mb">2. Choose a package</h2><div class="pkgs">${c.pk.map((x, i) => `<button class="pkg" data-pk="${i}" aria-pressed="${st.pk === i}"><b>${esc(x[0].split(': ').pop())}${x[3] ? ` <em class="chip c-purple">${esc(x[3])}</em>` : ''}</b><span>${fmt(x[1])}</span><small>${esc(x[2])}</small></button>`).join('')}</div>
         ${c.add && c.add.length ? `<h2 class="mb" style="margin-top:16px">Add-ons (optional)</h2><div class="pkgs">${c.add.map((x, i) => `<button class="pkg" data-add="${i}" aria-pressed="${st.add.has(i)}"><b>${esc(x[0])}</b><span>${num(x[1]) ? '+ ' + fmt(x[1]) : 'Ask us'}</span></button>`).join('')}</div>` : ''}</div>` : ''}
-      ${p ? `<div class="card"><h2 class="mb">3. Your details</h2><form class="form" id="bf">
+      ${p ? `<div class="card" id="bdt"><h2 class="mb">3. Choose a date and time</h2><label class="fld"><span>Shoot date <b class="req">*</b></span><input id="bdate" type="date" min="${addDays(todayISO(), 1)}" value="${esc(st.date || '')}"><small class="hint" id="busy"></small></label>
+        ${st.date ? `<p class="hint" style="margin:12px 0 8px">Available start times on ${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><div class="bkslots">${slotsFor(st.date).map(s => `<button type="button" data-time="${s.t}" aria-pressed="${st.time === s.t}"${s.free ? '' : ' disabled title="Already booked"'}>${esc(s.label)}</button>`).join('') || '<p class="hint">Loading times…</p>'}</div><p class="hint" style="margin-top:8px">Times greyed out are already booked. Need a different time? Say so in the notes.</p>` : ''}</div>` : ''}
+      ${p && st.date && st.time ? `<div class="card"><h2 class="mb">4. Your details</h2><form class="form" id="bf">
         <label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
         <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" type="tel" inputmode="tel" required autocomplete="tel"></label>
         <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
-        <label class="fld"><span>Preferred date <b class="req">*</b></span><input name="date" type="date" min="${addDays(todayISO(), 1)}" required><small class="hint" id="busy"></small></label>
-        <label class="fld"><span>Time of day</span><select name="slot">${SLOTS.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>
+        <div class="bksum">📅 <b>${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</b> at <b>${esc(timeLbl(st.time))}</b><button type="button" class="bkch" id="chdt">Change</button></div>
         <label class="fld"><span>Location</span><input name="loc" placeholder="Studio, home, venue…"></label>
         ${c.express ? `<label class="fld"><span>Need it fast?</span><select name="express"><option value="">Standard delivery</option><option value="48h">Within 48 hours (+ fee)</option><option value="24h">Within 24 hours (+ fee)</option></select></label>` : ''}
         ${(c.q || []).map((q, i) => `<label class="fld wide"><span>${esc(q[1])}</span><input name="q${i}"></label>`).join('')}
@@ -287,7 +290,7 @@ function booking(el) {
         <button class="btn pri" style="grid-column:1/-1" id="go">Send booking request</button><p class="hint" id="err" style="grid-column:1/-1;color:var(--red)"></p></form></div>` : ''}
       <p class="pfoot"><a href="#portfolio">See our work and reviews</a></p>`;
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = CAT26.find(k => k.key === b.dataset.cat); st.pk = null; st.add.clear(); draw(); });
-    el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; draw(); document.getElementById('bf') && document.getElementById('bf').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; draw(); const t = document.getElementById(st.time ? 'bf' : 'bdt'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const i = +b.dataset.add; st.add.has(i) ? st.add.delete(i) : st.add.add(i); draw(); });
     const f = document.getElementById('bf');
     // keep what was typed when the page redraws for a discount code
@@ -304,20 +307,23 @@ function booking(el) {
         st.form = keepForm(); st.cp = { code: code.toUpperCase(), off: r.off, msg: r.msg, base: sub }; draw();
       } catch (er) { document.getElementById('cpm').textContent = er.message; cpb.disabled = false; }
     };
-    // Busy days (Pixsilos-style availability): warn when the studio is already fully booked that day.
-    if (f && f.elements.date) {
-      const show = () => { const b = document.getElementById('busy'), dv = f.elements.date.value; if (b) b.textContent = dv && (busyDays || []).includes(dv) ? '⚠ We are already fully booked that day. Please choose another date, or send it anyway and we will check.' : ''; };
-      f.elements.date.addEventListener('change', show);
-      if (!busyDays) api({ a: 'busy' }).then(r => { busyDays = r.days || []; show(); }).catch(() => { busyDays = []; });
+    // Date and time: fully booked days and taken start times come from the studio's calendar.
+    const bd = document.getElementById('bdate');
+    if (bd) {
+      const show = () => { const b = document.getElementById('busy'); if (b) b.textContent = st.date && (busyDays || []).includes(st.date) ? '⚠ We are already fully booked that day. Please choose another date, or send it anyway and we will check.' : ''; };
+      bd.onchange = () => { st.form = keepForm(); st.date = bd.value; st.time = ''; draw(); document.getElementById('bdt').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      if (!busyDays) api({ a: 'busy' }).then(r => { busyDays = r.days || []; busyInfo = r; if (st.date) draw(); else show(); }).catch(() => { busyDays = []; busyInfo = {}; if (st.date) draw(); });
       else show();
     }
+    el.querySelectorAll('[data-time]').forEach(b => b.onclick = () => { st.form = keepForm(); st.time = b.dataset.time; draw(); const ff = document.getElementById('bf'); if (ff) ff.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    const chdt = document.getElementById('chdt'); if (chdt) chdt.onclick = () => { st.form = keepForm(); st.time = ''; draw(); document.getElementById('bdt').scrollIntoView({ behavior: 'smooth' }); };
     if (f) f.onsubmit = async e => {
       e.preventDefault();
       const v = k => (f.elements[k] ? f.elements[k].value.trim() : '');
-      if (!v('name') || String(v('phone')).replace(/\D/g, '').length < 9 || !v('date')) { document.getElementById('err').textContent = 'Please add your name, a phone number and a date.'; return; }
+      if (!v('name') || String(v('phone')).replace(/\D/g, '').length < 9 || !st.date || !st.time) { document.getElementById('err').textContent = 'Please add your name, a phone number, a date and a time.'; return; }
       const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const r = await api({ a: 'enquiry', cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: v('date'), slot: v('slot'), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
+        const r = await api({ a: 'enquiry', cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
         el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><div class="card" style="text-align:center"><h1 class="ptitle" style="font-size:24px">Thank you, ${esc(v('name').split(' ')[0])}! 🎉</h1>
           <p>Your request <b>${esc(r.code)}</b> is in. We'll WhatsApp you shortly to confirm the date and price.</p>${r.whatsapp ? `<a class="btn wa" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello jOsei Media, I just sent booking request ${r.code}.`)}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>` : ''}</div>`;
       } catch (er) { btn.disabled = false; btn.textContent = 'Send booking request'; document.getElementById('err').textContent = er.message; }
@@ -363,7 +369,19 @@ const paras = t => String(t || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace
 const whenSigned = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /* ---------- contract: read and e-sign ---------- */
-let busyDays = null;
+let busyDays = null, busyInfo = null;
+const timeLbl = t => { const [h, m] = String(t).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+/** Start times for a day: every slot between the studio's hours, marked taken when it overlaps a booked shoot. */
+function slotsFor(date) {
+  if (!busyInfo) return [];
+  const H = busyInfo.hours || { from: 8, to: 17, step: 60 }, taken = (busyInfo.taken || {})[date] || [], out = [];
+  const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
+  for (let m = H.from * 60; m <= H.to * 60; m += H.step) {
+    const t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    out.push({ t, label: timeLbl(t), free: !taken.some(([s, e]) => m >= mins(s) && m < mins(e)) });
+  }
+  return out;
+}
 const longDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') ? new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const waLink = (n, text) => n ? `https://wa.me/${String(n).replace(/\D/g, '')}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
 
