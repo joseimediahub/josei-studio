@@ -99,15 +99,35 @@ export async function uploadFile(store, folderId, file, onProgress) {
   });
   const loc = start.headers.get('location');
   if (!loc) throw new Error('Google Drive did not accept the upload.');
-  const meta = await new Promise((res, rej) => {
+  // Send the file in pieces. If the connection drops, ask Google how much arrived and carry on from there
+  // instead of starting again (slow or unstable networks), waiting for the internet to come back.
+  const CH = 8 * 1024 * 1024, size = file.size;
+  const put = (from, to) => new Promise((res, rej) => {
     const x = new XMLHttpRequest();
     x.open('PUT', loc);
-    x.setRequestHeader('content-type', file.type || 'image/jpeg');
-    x.upload.onprogress = e => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
-    x.onload = () => (x.status >= 200 && x.status < 300 ? res(JSON.parse(x.responseText)) : rej(new Error('Upload failed (' + x.status + ')')));
+    if (to > from) x.setRequestHeader('content-range', `bytes ${from}-${to - 1}/${size}`); else x.setRequestHeader('content-range', `bytes */${size}`);
+    x.upload.onprogress = e => e.lengthComputable && onProgress && onProgress(Math.min(1, (from + e.loaded) / (size || 1)));
+    x.onload = () => res(x);
     x.onerror = () => rej(new Error('Upload stopped. Check the internet.'));
-    x.send(file);
+    x.send(to > from ? file.slice(from, to) : null);
   });
+  const sent = x => { const r = x.getResponseHeader('range'); return r ? +r.split('-')[1] + 1 : 0; };
+  const online = () => (navigator.onLine ? Promise.resolve() : new Promise(r => window.addEventListener('online', r, { once: true })));
+  let at = 0, meta = null, fails = 0;
+  while (!meta) {
+    try {
+      const to = Math.min(size, at + CH), x = await put(at, to);
+      if (x.status >= 200 && x.status < 300) { meta = JSON.parse(x.responseText); break; }
+      // 308 = piece stored; Range says how much Google has (if the browser can't read it, the whole piece arrived)
+      if (x.status === 308) { const got = sent(x); at = got > at ? got : to; fails = 0; onProgress && onProgress(at / (size || 1)); continue; }
+      if (x.status === 404 || x.status === 410) throw new Error('Google ended this upload. Please add the photo again.');
+      throw new Error('Upload failed (' + x.status + ')');
+    } catch (e) {
+      if (/ended this upload|Upload failed \(4/.test(e.message) || ++fails > 8) throw e;
+      await online(); await new Promise(r => setTimeout(r, Math.min(20000, 1500 * 2 ** (fails - 1))));
+      try { const q = await put(0, 0); if (q.status >= 200 && q.status < 300) { meta = JSON.parse(q.responseText); break; } if (q.status === 308) at = sent(q); } catch { /* still offline: try again */ }
+    }
+  }
   const im = meta.imageMediaMetadata || {};
   return { id: meta.id, n: meta.name || file.name, w: im.width || 0, h: im.height || 0 };
 }
