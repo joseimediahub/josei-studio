@@ -279,7 +279,7 @@ export const FORMS = {
     ['faces', 'Let guests find their photos with a selfie?', 'yesno', { def: 'No', hint: 'Press “Scan faces” on the gallery after uploading.' }],
     ['regq', 'Extra question (optional)', 'text', { ph: 'e.g. How are you related to the couple?' }],
     ['pin', 'Gallery password (optional)', 'text'],
-    ['lock', 'Lock until the balance is paid?', 'yesno', { def: 'No', hint: 'Client sees the cover and a "balance due" note until it is paid' }],
+    ['lock', 'Balance not paid yet?', 'select', { options: [['No', 'Open the gallery anyway'], ['Yes', 'Hide the photos until it is paid'], ['dl', 'Let them view; downloads open when paid']], def: 'No', hint: 'Needs the gallery linked to a job. The client can pay the balance by MoMo or card right in the gallery' }],
     ['s3', 'Downloads', 'sect'],
     ['dl', 'Allow downloads?', 'yesno', { def: 'Yes' }],
     ['sizes', 'Download sizes', 'select', { options: [['orig', 'Original only'], ['both', 'Original or web size (2048px)'], ['all', 'Original, 3600px, 2048px or 1024px'], ['web', 'Web size only (2048px)']], def: 'orig' }],

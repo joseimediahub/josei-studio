@@ -1020,3 +1020,5 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .bkslots button:disabled{opacity:.4;text-decoration:line-through;cursor:not-allowed}
 .bksum{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#f6f0f8;border-radius:10px;padding:10px 12px;font-size:14px}
 .bkch{margin-left:auto;background:none;border:0;color:#6d1f7c;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
+.cg .cgdue{max-width:640px;margin:14px auto 4px;padding:14px 18px;border-radius:14px;text-align:center;background:color-mix(in srgb,var(--ac,#6d1f7c) 9%,transparent);border:1px solid color-mix(in srgb,var(--ac,#6d1f7c) 30%,transparent);font-size:14px}
+.cg .cgdue p{margin:0 0 10px}.cg .cgdue .cgnote{margin:8px 0 0;font-size:12.5px}

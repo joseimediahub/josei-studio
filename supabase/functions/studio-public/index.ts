@@ -478,15 +478,17 @@ Deno.serve(async req => {
       const head = { music, title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
-      // Locked until the booking is fully paid?
-      if (g.lock === 'Yes' && g.job) {
+      // Locked until the booking is fully paid? 'Yes' hides the photos; 'dl' shows them but keeps downloads shut.
+      let dlDue: { balance: number; payid: string } | null = null;
+      if ((g.lock === 'Yes' || g.lock === 'dl') && g.job) {
         const { data: job } = await db.from('studio_rows').select('data').eq('id', g.job).maybeSingle();
         const { data: bk } = job ? await db.from('studio_rows').select('id,data').eq('id', job.data.booking).maybeSingle() : { data: null };
         if (bk) {
           const pays = (await rows('payment')).filter(p => p.data.booking === bk.id).map(p => p.data);
           const rates = (await rows('rate')).map(r => r.data);
           const m = bookingMoney({ ...bk.data, id: bk.id }, { rates, payments: pays, S: s.system || {} });
-          if (m.balance > 0) return reply(200, { ...head, cover: clean(g.cover, 80), locked: true, balance: m.balance, payid: (await psKey()) ? bk.id : '' });
+          if (m.balance > 0 && g.lock === 'Yes') return reply(200, { ...head, cover: clean(g.cover, 80), locked: true, balance: m.balance, payid: (await psKey()) ? bk.id : '' });
+          if (m.balance > 0) dlDue = { balance: m.balance, payid: (await psKey()) ? bk.id : '' };
         }
       }
       const files = (g.sets || []).flatMap((x: any) => x.files || []);
@@ -575,14 +577,14 @@ Deno.serve(async req => {
           await saveSt();
           await saveVisitor({ visits: (+visitor?.visits || 0) + 1, last: now, log: [...(visitor?.log || []), now].slice(-30) });
         }
-        const dl = g.dl !== 'No';
+        const dl = g.dl !== 'No' && !dlDue;
         const mine = vid && st.fav[vid] ? st.fav[vid] : null;
         const selOn = g.sel === 'Yes' && g.favs !== 'No';
         const selMax = Math.max(0, +g.selMax || 0), selExtra = Math.max(0, +g.selExtra || 0);
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
-          faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
+          dlDue, faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
           wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: clean(g.wmPos, 6),
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
           dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
@@ -629,6 +631,7 @@ Deno.serve(async req => {
       }
       if (b.a === 'gdl') {
         if (g.dl === 'No') return reply(403, { error: 'Downloads are off for this gallery.' });
+        if (dlDue) return reply(403, { error: 'Downloads open as soon as the balance is paid.' });
         if (g.dpin && clean(b.dpin, 20) !== String(g.dpin).trim()) return reply(403, { error: 'That download PIN is not right.' });
         const n = Math.max(0, Math.min(5000, Math.round(+b.n || 0)));
         if (n) {

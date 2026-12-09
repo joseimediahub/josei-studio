@@ -140,6 +140,7 @@ export async function galleryPage(el, slug) {
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
       ${(limit && d.favs) || d.sel ? `<div class="cglimit${d.sel ? ' cgsel' : ''}" id="lim"></div>` : ''}
       ${d.favs ? '<nav class="cgfilt" id="cgfilt" aria-label="Show"></nav>' : ''}
+      ${d.dlDue ? `<div class="cgdue"><p>🔒 Downloads open as soon as the balance of <b>${fmt(d.dlDue.balance)}</b> is paid. You can look through all your photos and choose favourites now.</p>${d.dlDue.payid ? payButton('', d.dlDue.balance) : ''}${d.biz.momo ? `<p class="cgnote">Or MoMo <b>${esc(d.biz.momo)}</b>${d.biz.momoName ? ` · ${esc(d.biz.momoName)}` : ''}, then WhatsApp us the reference.</p>` : ''}</div>` : ''}
       ${sale ? `<p class="cgsale">Full-quality downloads: <b>${fmt(d.dprice)}</b> a photo${d.dall ? ` · all photos <b>${fmt(d.dall)}</b>` : ''} · <button class="cglk" id="buyall">Buy photos</button></p>` : ''}
       ${d.faces && all.length ? `<button class="cgfind" id="fm">🤳 Find my photos with a selfie</button>` : ''}
       ${sets.length > 1 || d.faces ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}<button data-s="-1" id="fmset" hidden>🤳 My photos</button></nav>` : ''}
@@ -148,6 +149,7 @@ export async function galleryPage(el, slug) {
       <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
 
   const grid = document.getElementById('grid');
+  if (d.dlDue && d.dlDue.payid) wirePay(el, api, { for: 'booking', id: d.dlDue.payid, part: 'balance' });
   const sel = d.sel; let selSent = sel ? sel.sent : '';
   const dueText = sel && sel.due ? new Date(sel.due + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '';
   const paintLimit = () => {
