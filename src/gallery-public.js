@@ -136,6 +136,7 @@ export async function galleryPage(el, slug) {
         ${d.music ? `<button id="mu" title="Music" aria-label="Music on or off" aria-pressed="false">♪</button>` : ''}
         <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
         ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
+        ${d.dl && d.favs ? `<button id="dfv" class="cgfvb" hidden title="Download my favourites" aria-label="Download my favourites">${svg('down')}${svg('heart', true)}<i id="dfvc"></i></button>` : ''}
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
       ${(limit && d.favs) || d.sel ? `<div class="cglimit${d.sel ? ' cgsel' : ''}" id="lim"></div>` : ''}
       ${d.favs ? '<nav class="cgfilt" id="cgfilt" aria-label="Show"></nav>' : ''}
@@ -179,8 +180,10 @@ export async function galleryPage(el, slug) {
     grid.querySelectorAll('[data-d]').forEach(b => b.onclick = () => downloadOne(b.dataset.d));
     grid.querySelectorAll('[data-o]').forEach(b => b.onclick = () => orderSheet(b.dataset.o));
     grid.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buySheet(b.dataset.buy));
-    paintLimit(); paintFilter(); paintPick();
+    paintLimit(); paintFilter(); paintPick(); paintFavDl();
   };
+  /* top bar: download my favourites (shows once something is hearted) */
+  const paintFavDl = () => { const b = document.getElementById('dfv'); if (!b) return; const n = all.filter(x => favs.has(x.id) && canDl(x.id)).length; b.hidden = !n; document.getElementById('dfvc').textContent = n || ''; b.title = b.ariaLabel = `${isPhone() ? 'Save' : 'Download'} my ${n} favourite${n === 1 ? '' : 's'}`; };
   /* tick photos, then download just those (phones: straight to the photo gallery, no zip) */
   const togglePick = id => { if (picked.has(id)) picked.delete(id); else picked.add(id); drawGrid(); };
   const paintPick = () => {
@@ -578,6 +581,7 @@ export async function galleryPage(el, slug) {
     m.querySelector('#fsf2').onchange = e => go(e.target.files[0]);
   });
   if ($('buyall')) $('buyall').onclick = () => buySheet(null);
+  if ($('dfv')) $('dfv').onclick = () => { const list = all.filter(x => favs.has(x.id) && canDl(x.id)); if (list.length) downloadMany(list, 'Favourites'); };
   if ($('fo')) $('fo').onclick = () => { st.only = !st.only; st.not = false; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;
   if ($('ss')) $('ss').onclick = () => lightbox(0, true);
