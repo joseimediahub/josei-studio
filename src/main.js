@@ -1365,6 +1365,36 @@ function galQuick(g, selNew) {
     $('gqok').onclick = save; f.onsubmit = e => { e.preventDefault(); save(); };
   });
 }
+/* Download photos the team picked: one photo saves as itself, several as one zip (originals from Drive). */
+const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
+let dlBusy = false;
+async function photosDownload(gid, ids) {
+  const g = M.get(gid); if (!g || dlBusy || !ids.length) return;
+  const files = galleryFiles(g).filter(f => ids.includes(f.id)); if (!files.length) return;
+  const btn = () => $('pbdl'), say = t => { const b = btn(); if (b) { b.disabled = true; b.textContent = t; } };
+  dlBusy = true;
+  try {
+    if (files.length === 1) { say('Downloading…'); saveBlob(await driveBlob(store, files[0].id), files[0].n || 'photo.jpg'); toast('Downloaded', 'ok'); return; }
+    const { Zip, ZipPassThrough } = await import('fflate');
+    const chunks = []; let ok, bad; const fin = new Promise((a, b) => { ok = a; bad = b; });
+    const zip = new Zip((err, dat, final) => { if (err) return bad(err); chunks.push(dat); if (final) ok(); });
+    const used = new Map(); let fails = 0;
+    for (const [i, f] of files.entries()) {
+      say(`Downloading ${i + 1} of ${files.length}…`);
+      try {
+        const buf = new Uint8Array(await (await driveBlob(store, f.id)).arrayBuffer());
+        let name = (f.n || `photo-${i + 1}.jpg`).replace(/[\\/:*?"<>|]/g, '_'); const k = used.get(name) || 0; used.set(name, k + 1);
+        if (k) name = name.replace(/(\.[^.]*)?$/, m => ` (${k})${m}`);
+        const e = new ZipPassThrough(name); zip.add(e); e.push(buf, true);
+      } catch { fails++; }
+    }
+    zip.end(); await fin;
+    if (fails === files.length) throw new Error('Drive did not send any of the photos');
+    saveBlob(new Blob(chunks, { type: 'application/zip' }), `${(g.title || 'Gallery').replace(/[\\/:*?"<>|]/g, '_')} - ${files.length - fails} photos.zip`);
+    toast(fails ? `Zip saved. ${fails} photo${fails === 1 ? '' : 's'} could not be fetched from Drive.` : `Zip of ${files.length} photos saved`, fails ? 'error' : 'ok');
+  } catch (e) { toast('Download failed: ' + e.message, 'error'); }
+  finally { dlBusy = false; const b = btn(); if (b) { b.disabled = false; b.innerHTML = `${ic('up')}Download${ids.length > 1 ? ' (zip)' : ''}`; } }
+}
 function photoCover(gid, fid) { M.save('gallery', gid, { cover: fid }); toast('Cover photo set', 'ok'); }
 async function photoRemove(gid, fid) {
   const g = M.get(gid), ss = (g.sets || []).map(s => ({ ...s, files: [...(s.files || [])] }));
@@ -1426,7 +1456,7 @@ function galView() {
         <span class="hint" id="upmsg">${up ? (up.running ? `Uploading ${up.done} of ${up.total}…` : `Last upload: ${up.total - up.fails} added${up.fails ? `, <b style="color:var(--red)">${up.fails} failed</b> (try those again)` : ''}`) : 'Or drag photos here. They go straight into your Google Drive.'}</span>
         <div class="upbar"><i id="upbar" style="width:${up && up.running ? Math.round(up.pct * 100) : 0}%"></i></div></div>` : ''}
       ${(sets[galSet].files || []).length ? `<div class="row mb" style="gap:6px;align-items:center"><span class="hint">Team stars (only your team sees these):</span>${[0, 3, 4, 5].map(n => `<button class="chip${(+tabs.gstar || 0) === n ? ' on' : ''}" data-gstar="${n}">${n ? '★'.repeat(n) + (n < 5 ? '+' : '') : 'All'}</button>`).join('')}</div>` : ''}
-      ${ed && phSel.g === g.id && phSel.ids.size ? `<div class="gbulk" role="region" aria-label="Selected photos"><b>${phSel.ids.size} selected</b><button class="btn sm" id="pbsall">Select all ${(sets[galSet].files || []).length}</button>${phSel.ids.size === 1 ? '<button class="btn sm" id="pbcov">Make cover</button>' : ''}<span class="pbst" aria-label="Team stars">${[1, 2, 3, 4, 5].map(n => `<button class="tsb" data-pbst="${n}" aria-label="${n} stars">★</button>`).join('')}<button class="more" data-pbst="0">No stars</button></span>${sets.length > 1 ? `<label class="pbmv"><span class="sr">Move to set</span><select id="pbmv"><option value="">Move to set…</option>${sets.map((x, i) => i === galSet ? '' : `<option value="${i}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}<button class="btn sm del" id="pbdel">${ic('trash')}Remove</button><button class="btn sm" id="pbclr">Clear</button></div>` : ''}
+      ${ed && phSel.g === g.id && phSel.ids.size ? `<div class="gbulk" role="region" aria-label="Selected photos"><b>${phSel.ids.size} selected</b><button class="btn sm" id="pbsall">Select all ${(sets[galSet].files || []).length}</button><button class="btn sm" id="pbdl"${driveOn() ? '' : ' disabled title="Connect Google Drive first"'}>${ic('up')}Download${phSel.ids.size > 1 ? ' (zip)' : ''}</button>${phSel.ids.size === 1 ? '<button class="btn sm" id="pbcov">Make cover</button>' : ''}<span class="pbst" aria-label="Team stars">${[1, 2, 3, 4, 5].map(n => `<button class="tsb" data-pbst="${n}" aria-label="${n} stars">★</button>`).join('')}<button class="more" data-pbst="0">No stars</button></span>${sets.length > 1 ? `<label class="pbmv"><span class="sr">Move to set</span><select id="pbmv"><option value="">Move to set…</option>${sets.map((x, i) => i === galSet ? '' : `<option value="${i}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}<button class="btn sm del" id="pbdel">${ic('trash')}Remove</button><button class="btn sm" id="pbclr">Clear</button></div>` : ''}
       ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.filter(f => !+tabs.gstar || ((g.stars || {})[f.id] || 0) >= +tabs.gstar).map(f => `<figure data-ph="${f.id}" class="${f.id === g.cover ? 'cov' : ''}${phSel.ids.has(f.id) ? ' picked' : ''}">${ed ? `<button class="ppk" data-ppick="${esc(f.id)}" aria-pressed="${phSel.ids.has(f.id)}" aria-label="Select ${esc(f.n)}" title="Select">${ic('check')}</button>` : ''}${ed ? `<button class="dots" data-pmenu="${esc(f.id)}" aria-label="More options for ${esc(f.n)}" title="More">⋯</button>` : ''}${tImg(f.id)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}${(g.stars || {})[f.id] ? `<i class="tstar">${'★'.repeat(g.stars[f.id])}</i>` : ''}</figure>`).join('') || '<p class="empty">No photos with that many stars yet.</p>'}</div>` : '<p class="empty">No photos in this set yet.</p>'}
     </section>`}`;
 }
@@ -1468,6 +1498,7 @@ galView.after = () => {
   const pon = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
   pon('pbclr', () => { phSel.ids.clear(); render(); });
   pon('pbsall', () => { document.querySelectorAll('[data-ppick]').forEach(b => phSel.ids.add(b.dataset.ppick)); render(); });
+  pon('pbdl', () => photosDownload(g.id, [...phSel.ids]));
   pon('pbcov', () => { photoCover(g.id, [...phSel.ids][0]); phSel.ids.clear(); });
   document.querySelectorAll('[data-pbst]').forEach(b => b.onclick = () => { const n = +b.dataset.pbst, stars = { ...(M.get(g.id).stars || {}) }; phSel.ids.forEach(id => { if (n) stars[id] = n; else delete stars[id]; }); M.save('gallery', g.id, { stars }); toast(n ? `${'★'.repeat(n)} on ${phSel.ids.size} photo${phSel.ids.size === 1 ? '' : 's'}` : 'Stars cleared', 'ok'); });
   const mv = $('pbmv'); if (mv) mv.onchange = () => { if (mv.value === '') return; const to = +mv.value, ss = sets(), moving = ss[galSet].files.filter(x => phSel.ids.has(x.id)); ss[galSet].files = ss[galSet].files.filter(x => !phSel.ids.has(x.id)); ss[to].files.push(...moving); ss[to].files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })); phSel.ids.clear(); saveSets(ss); toast(`Moved ${moving.length} to ${ss[to].name}`, 'ok'); };
