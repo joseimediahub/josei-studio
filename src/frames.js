@@ -80,13 +80,13 @@ const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekda
 function home(F, b) {
   if (!F.length) return { html: `<div class="phw"><p class="empty">Our frame list is on its way. WhatsApp us for prices.</p></div>` };
   const styles = Object.keys(FRAME_STYLES).filter(s => F.some(f => f.style === s));
-  const BG = { frame: 'linear-gradient(160deg,#4a0154,#2a0030)', mat: 'linear-gradient(160deg,#f6efd9,#e6d6a8)', float: 'linear-gradient(160deg,#c9a227,#8a6a12)', canvas: 'repeating-linear-gradient(90deg,#f4eef6 0 26px,#e6dcea 26px 30px)', mount: 'linear-gradient(160deg,#9b1b30,#5e0d1c)' };
+  const BG = { frame: 'linear-gradient(160deg,#36013d,#1d0021)', mat: 'linear-gradient(160deg,#f6efd9,#e6d6a8)', float: 'linear-gradient(160deg,#c9a227,#8a6a12)', canvas: 'repeating-linear-gradient(90deg,#f4eef6 0 26px,#e6dcea 26px 30px)', mount: 'linear-gradient(160deg,#9b1b30,#5e0d1c)' };
   const tile = (s, i) => {
     const fs = F.filter(f => f.style === s), f = fs[0], sz = f.sizes[Math.min(1, f.sizes.length - 1)];
     return `<a class="phtile${i === 0 ? ' big' : ''}" href="#frames/s-${s}" style="background:${BG[s]}"><span class="pht"><b>${esc(s === 'frame' ? 'Picture frames' : FRAME_STYLES[s])}</b><small>${fs.length} ${s === 'canvas' ? 'product' : 'frame'}${fs.length === 1 ? '' : 's'} · from ${fmt(Math.min(...fs.map(lo)))}</small></span><span class="phti">${framed(f, printSize(sz.label, i === 0 ? 'port' : 'land'), sample(), undefined, i === 0 ? 230 : 170)}</span></a>`;
   };
   const tiles = styles.map(tile);
-  tiles.push(`<a class="phtile" href="#frames/prices" style="background:linear-gradient(160deg,#24082b,#14041a)"><span class="pht"><b>Full price list</b><small>Every frame and size at one glance</small></span><span class="phti phlist">${F.slice(0, 3).map(f => `<i>${esc(f.name)} <u>${fmt(lo(f))}</u></i>`).join('')}</span></a>`);
+  tiles.push(`<a class="phtile" href="#frames/prices" style="background:linear-gradient(160deg,#16041b,#0d0210)"><span class="pht"><b>Full price list</b><small>Every frame and size at one glance</small></span><span class="phti phlist">${F.slice(0, 3).map(f => `<i>${esc(f.name)} <u>${fmt(lo(f))}</u></i>`).join('')}</span></a>`);
   return { html: `<div class="phw"><section class="phtiles n${Math.min(tiles.length, 5)}">${tiles.join('')}</section>
     <section class="phsup"><div><span>24/7</span><p><b>Customer support</b>WhatsApp or call us any time.</p></div><div><span>🔒</span><p><b>Pay your way</b>MoMo, cash or bank transfer.</p></div><div><span>👁</span><p><b>See it before you pay</b>Upload your photo and preview it in the frame.</p></div></section>
     <section class="phbest"><div class="phcol">${F.slice(0, 4).map((f, i) => `<span class="c${i}">${framed(f, { w: 8, h: 10 }, '', undefined, [190, 150, 130, 120][i])}</span>`).join('')}<b class="phblob">${F.length}+<br><small>frames to choose from</small></b></div>
