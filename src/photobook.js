@@ -9,6 +9,7 @@
 // order the client gets a tracking code and a link to share the book, pin notes on spreads and approve it.
 import { esc, fmt } from './ui.js';
 import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
+import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
 import { pageHTML, coverHTML, coverSpread, coverFace, pageBg, bookGap, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
 import { api, visitor } from './frames.js';
@@ -799,7 +800,7 @@ function bookViewer(host, B) {
   let i = 0, nums = null, busy = false;
   host.innerHTML = `<div class="pbbook"><div class="pbpvs" id="bvs"></div></div>
     <div class="pbpvn"><button data-d="-1">‹</button><span id="bvl"></span><button data-d="1">›</button></div>
-    <div class="pbpvt"><button class="pbb sm" id="bvn" title="Show a number on every photo, to tell us changes like “swap photo 14 on spread 6”"># Photo numbers</button></div>`;
+    <div class="pbpvt"><button class="pbb sm" id="bvn" title="Show a number on every photo, to tell us changes like “swap photo 14 on spread 6”"># Photo numbers</button>${B.aspect ? '<button class="pbb sm gold" id="bvv" title="Send the book as a link, a PDF or a flip-book video">📤 Send the book</button>' : ''}</div>`;
   const box = host.querySelector('#bvs'), lab = host.querySelector('#bvl');
   const paint = () => {
     const pages = B.spread(i, nums);
@@ -825,12 +826,98 @@ function bookViewer(host, B) {
     a.onfinish = () => { busy = false; paint(); };
   };
   host.querySelectorAll('[data-d]').forEach(x => x.onclick = () => go(+x.dataset.d));
+  const vb = host.querySelector('#bvv'); if (vb) vb.onclick = () => sendDialog(B);
   host.querySelector('#bvn').onclick = e => { nums = nums ? null : true; e.target.classList.toggle('on', !!nums); paint(); };
   let sx = null;
   box.onpointerdown = e => { sx = e.clientX; };
   box.onpointerup = e => { if (sx !== null && Math.abs(e.clientX - sx) > 40) go(e.clientX < sx ? 1 : -1); sx = null; };
   paint();
   return { go, at: () => i, paint };
+}
+/** Three ways to send the book: its link (to flip through online), a PDF, or a flip-book video. */
+function sendDialog(B) {
+  const m = document.createElement('div'); m.className = 'cgm pbvid';
+  const vid = canMakeVideo();
+  m.innerHTML = `<div class="cgmb" role="dialog" aria-modal="true"><h2>📤 Send the book</h2><p class="cgnote">Choose how to send it. The PDF and the video are made here on this device.</p>
+    <div class="pbsend">
+      <button data-w="link" ${B.link ? '' : 'disabled'}><i>🔗</i><b>Link</b><small>${B.link ? 'They flip through it online, pin notes and approve' : 'Your private link comes when you send the book to us'}</small></button>
+      <button data-w="pdf"><i>📄</i><b>PDF</b><small>Every spread at the book's real size, to view or print</small></button>
+      <button data-w="video" ${vid ? '' : 'disabled'}><i>🎬</i><b>Flip-book video</b><small>${vid ? 'The pages turning, for WhatsApp, Instagram or TikTok' : 'This browser cannot record video: try Chrome'}</small></button>
+    </div><button class="cgskip" id="sx">Close</button></div>`;
+  document.body.appendChild(m);
+  const close = () => m.remove();
+  m.onclick = e => { if (e.target === m) close(); };
+  m.querySelector('#sx').onclick = close;
+  m.querySelectorAll('[data-w]').forEach(x => x.onclick = () => { close(); ({ link: linkDialog, pdf: pdfDialog, video: videoDialog })[x.dataset.w](B); });
+}
+const fileName = (B, ext) => `${(B.title || 'photobook').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'photobook'}.${ext}`;
+/** After a file is made: share it (a phone's share sheet reaches WhatsApp) or save it. */
+function fileReady(m, file, url, extra = '') {
+  const share = navigator.canShare && navigator.canShare({ files: [file] });
+  m.querySelector('#vout').innerHTML = `${extra}<div class="pbvbt">${share ? '<button class="cgb gold" id="vsh">Send (WhatsApp…)</button>' : ''}<a class="cgb${share ? '' : ' gold'}" href="${url}" download="${esc(file.name)}">⬇ Save ${file.type === 'application/pdf' ? 'the PDF' : 'the video'}</a></div>${share ? '' : '<p class="pbmute">Save it, then attach it in WhatsApp (on a computer: WhatsApp Desktop or web.whatsapp.com, the 📎 button).</p>'}`;
+  const sh = m.querySelector('#vsh'); if (sh) sh.onclick = () => navigator.share({ files: [file], title: file.name }).catch(() => {});
+}
+function linkDialog(B) {
+  const m = document.createElement('div'); m.className = 'cgm pbvid';
+  const text = `${B.title || 'Our photobook'}: flip through it here ${B.link}`;
+  m.innerHTML = `<div class="cgmb" role="dialog" aria-modal="true"><h2>🔗 Send the link</h2><p class="cgnote">Anyone with the link can flip through the book${B.link.includes('proof') ? ', pin notes and approve it' : ''}.</p>
+    <input class="pblnk" readonly value="${esc(B.link)}"><div class="pbvbt"><a class="cgb gold" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><button class="cgb" id="lc">Copy the link</button>${navigator.share ? '<button class="cgb" id="ls">Share…</button>' : ''}</div><p class="pbmute" id="lm"></p><button class="cgskip" id="lx">Close</button></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#lx').onclick = () => m.remove();
+  m.querySelector('#lc').onclick = () => navigator.clipboard.writeText(B.link).then(() => { m.querySelector('#lm').textContent = 'Copied.'; }, () => { m.querySelector('.pblnk').select(); });
+  const ls = m.querySelector('#ls'); if (ls) ls.onclick = () => navigator.share({ title: B.title, text, url: B.link }).catch(() => {});
+}
+function pdfDialog(B) {
+  const m = document.createElement('div'); m.className = 'cgm pbvid';
+  let stop = false, url = '';
+  m.innerHTML = `<div class="cgmb" role="dialog" aria-modal="true"><h2>📄 The book as a PDF</h2><p class="cgnote">The cover and every spread, one page each, at the book's real size (${B.cm.w * 2} × ${B.cm.h} cm a spread).</p>
+    <div class="cgprog"><i id="vbar"></i></div><p class="cgnote" id="vmsg">Starting…</p><div id="vout"></div><button class="cgskip" id="vx">Cancel</button></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#vx').onclick = () => { stop = true; if (url) URL.revokeObjectURL(url); m.remove(); };
+  (async () => {
+    try {
+      const pdf = await makeBookPDF(B, { stop: () => stop, onStep: (t, f) => { m.querySelector('#vmsg').textContent = t; m.querySelector('#vbar').style.width = Math.round(f * 100) + '%'; } });
+      if (!pdf) return;
+      url = URL.createObjectURL(pdf);
+      m.querySelector('.cgprog').hidden = true; m.querySelector('#vx').textContent = 'Close';
+      m.querySelector('#vmsg').textContent = `Ready: ${B.n} pages, ${(pdf.size / 1048576).toFixed(1)} MB.`;
+      fileReady(m, new File([pdf], fileName(B, 'pdf'), { type: 'application/pdf' }), url, `<p><a href="${url}" target="_blank" rel="noopener">Open it to look through</a></p>`);
+    } catch (e) { m.querySelector('.cgprog').hidden = true; m.querySelector('#vx').textContent = 'Close'; m.querySelector('#vmsg').textContent = 'The PDF could not be made here. Please try Chrome. (' + (e.message || e) + ')'; }
+  })();
+}
+/** The flip book as a video: choose the speed, watch it being made, then share it (WhatsApp on a phone) or save it. */
+function videoDialog(B) {
+  const m = document.createElement('div'); m.className = 'cgm pbvid';
+  let stop = false, url = '';
+  const close = () => { stop = true; if (url) URL.revokeObjectURL(url); m.remove(); };
+  m.innerHTML = `<div class="cgmb" role="dialog" aria-modal="true"><h2>🎬 Flip book video</h2>
+    <p class="cgnote">A video of every page turning, from the front cover to the back. Send it on WhatsApp or post it. It is made here on your ${/Mobi/.test(navigator.userAgent) ? 'phone' : 'computer'}: keep this page open while it records.</p>
+    <div class="pbseg" id="vsp"><button data-f="0" aria-pressed="true">Normal speed</button><button data-f="1" aria-pressed="false">Quick</button></div>
+    <p class="pbmute" id="vlen"></p>
+    <div class="cgprog" hidden><i id="vbar"></i></div><p class="cgnote" id="vmsg"></p><div id="vout"></div>
+    <button class="cgb gold" id="vgo">Make the video</button> <button class="cgskip" id="vx">Close</button></div>`;
+  document.body.appendChild(m);
+  let fast = false;
+  const len = () => { const s = B.n * (fast ? 1.6 : 2.6) + 1; m.querySelector('#vlen').textContent = `About ${s < 60 ? Math.round(s) + ' seconds' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s'} long, and it takes about that long to make.`; };
+  m.querySelectorAll('[data-f]').forEach(x => x.onclick = () => { fast = x.dataset.f === '1'; m.querySelectorAll('[data-f]').forEach(y => y.setAttribute('aria-pressed', y === x)); len(); });
+  len();
+  m.querySelector('#vx').onclick = close;
+  m.querySelector('#vgo').onclick = async () => {
+    const go = m.querySelector('#vgo'), bar = m.querySelector('#vbar'), msg = m.querySelector('#vmsg');
+    go.disabled = true; m.querySelector('#vsp').hidden = true; bar.parentElement.hidden = false; m.querySelector('#vx').textContent = 'Cancel';
+    try {
+      const r = await makeFlipVideo(B, { fast, stop: () => stop, onStep: (t, f) => { msg.textContent = t; bar.style.width = Math.round(f * 100) + '%'; } });
+      if (!r) return;
+      url = URL.createObjectURL(r.blob);
+      const file = new File([r.blob], fileName(B, r.ext).replace('.' + r.ext, '-flipbook.' + r.ext), { type: r.type });
+      bar.parentElement.hidden = true; go.hidden = true; m.querySelector('#vx').textContent = 'Close';
+      msg.textContent = `Ready: ${(r.blob.size / 1048576).toFixed(1)} MB.${r.ext === 'webm' ? ' (WebM: plays on Android and computers. For iPhones, make it in Chrome or Safari on a phone for MP4.)' : ''}`;
+      fileReady(m, file, url, `<video src="${url}" controls playsinline class="pbvv"></video>`);
+    } catch (e) {
+      bar.parentElement.hidden = true; go.disabled = false; go.textContent = 'Try again'; m.querySelector('#vx').textContent = 'Close';
+      msg.textContent = 'This browser could not make the video. Please try Chrome. (' + (e.message || e) + ')';
+    }
+  };
 }
 /** Number every photo in the order it appears in the book (the cover photo is 0), for feedback by number. */
 const numbering = (pages, cs) => { const m = new Map(); if (cs) m.set(cs.k, 0); let n = 0; pages.forEach(p => p.s.forEach(s => { if (s && !m.has(s.k)) m.set(s.k, ++n); })); return m; };
@@ -841,7 +928,7 @@ function preview(a) {
   document.body.appendChild(m);
   const nums = numbering(P.pages, P.cs);
   const v = bookViewer(m.querySelector('#pbvh'), {
-    n: spreads(),
+    n: spreads(), aspect: a.w / a.h, cm: { w: a.w, h: a.h }, title: P.title || a.name, brand: (data.biz && data.biz.name) || 'jOsei Media Hub',
     spread: (i, on) => (i === 0 ? coverSpread(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1, gap: bookGap(P, a), nums: on ? nums : null }))),
     label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
   });
@@ -872,7 +959,7 @@ async function proofPage(el, b, code) {
       <p class="fnote">Turn on <b># Photo numbers</b> to tell us changes by number, like “swap photo 14 on spread 6”.${wa(b) ? ` Or <a href="${wa(b)}?text=${encodeURIComponent(`About photobook ${d.code}: `)}" target="_blank" rel="noopener">WhatsApp us</a>.` : ''}</p></section>`;
     const listNotes = i => { el.querySelector('#pfnl').innerHTML = notesOn(i).map(x => `<li><b>${esc(x.by || 'Note')}</b> ${esc(x.t)}<small>${esc(new Date(x.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('') || '<li class="none">No notes here yet.</li>'; };
     const v = bookViewer(el.querySelector('#pfv'), {
-      n,
+      n, aspect: d.album.w / d.album.h, cm: { w: d.album.w, h: d.album.h }, link: location.href, title: d.title || d.album.name, brand: b.name || 'jOsei Media Hub',
       spread: (i, on) => (i === 0 ? coverSpread(Pp, d.album, d.cover, ph) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(pages[p], d.album, ph, { pg: p, num: p + 1, gap: bookGap(d, d.album), nums: on ? nums : null }))),
       label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
       notes: i => notesOn(i).length, onSpread: listNotes,
