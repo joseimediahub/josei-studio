@@ -9,7 +9,8 @@ import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueStat
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
-import { GTHEMES, FONT_CSS } from './gthemes.js';
+import { GTHEMES, STARTER_PRESETS } from './gthemes.js';
+import { themeMock, randomPhotos, loadThemeFonts } from './gmock.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 import { GREET } from './defaults.js';
 import { promoSend } from './drive.js';
@@ -1107,11 +1108,26 @@ function galShare(g) {
 /* Named gallery presets (Pixsilos-style): design + protection + download + selection settings, reused. */
 const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music'];
 const gPresets = () => ((store.settings.system || {}).gpresets || []).filter(p => p && p.name);
-function presetPick(then) {
+/** Photos for look previews: this gallery's, then other galleries', then random stand-ins. */
+function samplePhotos(g) {
+  const seen = new Set(), out = [];
+  const add = f => { if (f && f.id && !seen.has(f.id) && out.length < 8) { seen.add(f.id); out.push({ src: thumb(f.id, 480), r: f.w && f.h ? +(f.w / f.h).toFixed(3) : 1.5 }); } };
+  if (g) { if (g.cover) add({ id: g.cover, ...(galleryFiles(g).find(f => f.id === g.cover) || {}) }); galleryFiles(g).forEach(add); }
+  if (out.length < 8) M.L('gallery').filter(x => x !== g).sort((x, y) => String(y.code).localeCompare(String(x.code))).forEach(x => galleryFiles(x).slice(0, 3).forEach(add));
+  return out.length >= 4 ? out : [...out, ...randomPhotos(8 - out.length)];
+}
+function presetPick(then, g) {
+  loadThemeFonts();
+  const ph = samplePhotos(g), mine = gPresets(), title = (g && g.title) || 'Your gallery';
+  const card = (attr, name, about, values, extra = '') => `<button ${attr}>${themeMock(values, ph, title)}<span>${esc(name)}</span><small>${esc(about)}</small>${extra}</button>`;
   open(`<div class="sh"><h2>Choose a preset</h2><button class="x" data-close aria-label="Close">×</button></div>
-    <div class="list">${gPresets().map((p, i) => `<div class="li"><button class="m" data-pp="${i}" style="text-align:left;background:none;border:0;font:inherit;cursor:pointer"><b>${esc(p.name)}</b><small>${esc(Object.keys(p.values).length + ' settings' + (p.values.sel === 'Yes' ? ' · photo selection' : '') + (p.values.theme ? ' · ' + p.values.theme : ''))}</small></button>${A() === 'admin' ? `<div class="r"><button class="btn sm del" data-pd="${i}">Delete</button></div>` : ''}</div>`).join('')}</div>`, s => {
-    s.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { const p = gPresets()[+b.dataset.pp]; close(); then(p); });
-    s.querySelectorAll('[data-pd]').forEach(b => b.onclick = async () => { const p = gPresets()[+b.dataset.pd]; if (!confirm(`Delete the preset “${p.name}”?`)) return; await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: gPresets().filter(x => x !== p) } }); close(); toast('Preset deleted'); });
+    <p class="sub mb">Each preset sets the look and the gallery settings in one go. The pictures show your own photos where you have some, otherwise stand-in photos.</p>
+    <div class="gthm big">${mine.length ? '<h3>Your presets</h3>' + mine.map((p, i) => card(`data-pp="${i}"`, p.name, Object.keys(p.values).length + ' settings' + (p.values.sel === 'Yes' ? ' · photo selection' : ''), p.values, A() === 'admin' ? `<span class="btn sm del pdel" role="button" data-pd="${i}">Delete</span>` : '')).join('') : ''}
+      <h3>Pixieset and OurPixo looks</h3>${STARTER_PRESETS.map(p => card(`data-ps="${p.id}"`, p.name, p.about, p.values)).join('')}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-pp]').forEach(b => b.onclick = ev => { if (ev.target.closest('[data-pd]')) return; const p = gPresets()[+b.dataset.pp]; close(); then(p); });
+    sh.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { const p = STARTER_PRESETS.find(x => x.id === b.dataset.ps); close(); then(p); });
+    sh.querySelectorAll('[data-pd]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const p = gPresets()[+b.dataset.pd]; if (!confirm(`Delete the preset “${p.name}”?`)) return; await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: gPresets().filter(x => x !== p) } }); close(); toast('Preset deleted'); });
   });
 }
 function galCard(g, i) {
@@ -1126,7 +1142,7 @@ function gallery() {
   const g = tabs.gl || 'all';
   const art = i => ['linear-gradient(135deg,#4a0154,#c9a227)', 'linear-gradient(135deg,#1b2a4a,#6d1f7c)', 'linear-gradient(135deg,#b10303,#4a0154)', 'linear-gradient(135deg,#6d1f7c,#2f5fd0)'][i % 4];
   const head = `<div class="ph"><div><h1>Gallery</h1><p class="sub">Client galleries stored in your Google Drive, and your public portfolio</p></div>
-    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'all' && can('gallery', true) && gPresets().length ? `<button class="btn" id="gnewp">New from a preset</button>` : ''}${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${publicLink('portfolio')}" target="_blank" rel="noopener">${ic('link')}View portfolio</a>${g === 'all' && can('gallery', true) ? `<button class="btn" id="gnewp">New from a preset</button>` : ''}${g === 'vr' ? (can('vr', true) ? `<button class="btn pri" data-new="vr">${ic('plus')}Film for review</button>` : '') : g === 'drop' ? (can('drop', true) ? `<button class="btn pri" data-new="drop">${ic('plus')}Upload link</button>` : '') : g === 'kit' ? (can('kit', true) ? `<button class="btn pri" data-new="kit">${ic('plus')}Brand kit</button>` : '') : g === 'albums' ? (can('album', true) ? `<button class="btn pri" data-new="album">${ic('plus')}Album</button>` : '') : g === 'pf' ? (can('pf', true) ? `<button class="btn pri" data-new="pf">${ic('plus')}Section</button>` : '') : can('gallery', true) ? `<button class="btn pri" data-new="gallery">${ic('plus')}New gallery</button>` : ''}</div></div>
     ${tabBar('gl', [['all', 'Galleries'], ['waiting', 'Waiting for a gallery'], ['vr', 'Film review'], ['drop', 'Upload links'], ['kit', 'Brand kits'], ['pf', 'Portfolio'], ['albums', 'Portfolio albums']], 'all')}`;
   if (g === 'drop' || g === 'kit') {
     const l = M.L(g).sort((a, b) => String(b._at || '').localeCompare(String(a._at || '')));
@@ -1202,7 +1218,7 @@ function galView() {
       <div class="stat"><div class="t"><span class="ico i-blue">${ic('eye')}</span><div><div class="l">Views</div><div class="v">${num(st.views)}</div></div></div><div class="f">${st.last ? 'Last opened ' + ago(st.last) : 'Not opened yet'}</div></div>
       <div class="stat"><div class="t"><span class="ico i-red">${ic('heart')}</span><div><div class="l">Client favourites</div><div class="v">${favCount(st)}</div></div></div><div class="f">${people.length} person${people.length === 1 ? '' : 's'}${num(st.dls) ? ` · ${num(st.dls)} downloads` : ''}</div></div>
     </div>
-    <div class="row mb">${flags.map(f => chip(/Locked/.test(f) ? 'c-red' : 'c-grey', f)).join('')}${A() === 'admin' ? `<button class="more" id="gdef" title="Save this gallery's design and settings as the starting point for new galleries">Use these settings for new galleries</button><button class="more" id="gpsave" title="Save this gallery's design and settings under a name, e.g. Wedding">Save as a preset</button>` : ''}${ed && gPresets().length ? `<button class="more" id="gpapply">Apply a preset</button>` : ''}</div>
+    <div class="row mb">${flags.map(f => chip(/Locked/.test(f) ? 'c-red' : 'c-grey', f)).join('')}${A() === 'admin' ? `<button class="more" id="gdef" title="Save this gallery's design and settings as the starting point for new galleries">Use these settings for new galleries</button><button class="more" id="gpsave" title="Save this gallery's design and settings under a name, e.g. Wedding">Save as a preset</button>` : ''}${ed && true ? `<button class="more" id="gpapply">Apply a preset</button>` : ''}</div>
     ${!driveOn() && ed ? `<div class="card mb note-card"><b>Google Drive is not connected yet,</b> so photos can't be uploaded. ${A() === 'admin' ? `<button class="btn sm pri" data-go="settings">Set up Drive</button>` : 'Ask George to connect it under Settings.'}</div>` : ''}
     <div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-gset="${i}" aria-pressed="${!tabs.gpick && i === galSet}">${esc(s.name)} <small>${(s.files || []).length}</small></button>`).join('')}<button data-gpick aria-pressed="${picks}">♥ Client picks <small>${favCount(st)}</small></button><button data-gpt aria-pressed="${tabs.gpick === 'pt'}">👥 Participants <small>${participants(g).length}</small></button><button data-gact aria-pressed="${tabs.gpick === 'act'}">📈 Activity</button>${g.faces === 'Yes' || ftab ? `<button data-gface aria-pressed="${ftab}">🤳 Faces</button>` : ''}${ed ? `<button data-gaddset title="Add a set">+ Set</button>` : ''}</div>
     ${ftab ? `<section class="card"><h2>Face search <small>guests take a selfie and see only their photos</small></h2>
@@ -1238,7 +1254,7 @@ galView.after = () => {
     const list = gPresets().filter(p => p.name.toLowerCase() !== name.toLowerCase()).concat([{ name, values }]);
     try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: list } }); toast(`Preset “${name}” saved`, 'ok'); render(); } catch (e) { toast(e.message, 'error'); }
   };
-  const gpa = $('gpapply'); if (gpa) gpa.onclick = () => presetPick(p => { M.save('gallery', g.id, { ...p.values }); toast(`“${p.name}” applied`, 'ok'); });
+  const gpa = $('gpapply'); if (gpa) gpa.onclick = () => presetPick(p => { M.save('gallery', g.id, { ...p.values }); toast(`“${p.name}” applied`, 'ok'); }, g);
   document.querySelectorAll('[data-seldone]').forEach(b => b.onclick = () => { const g2 = M.get(g.id); M.save('gallery', g.id, { selDone: { ...(g2.selDone || {}), [b.dataset.seldone]: new Date().toISOString() } }); });
   document.querySelectorAll('[data-reopen]').forEach(b => b.onclick = () => { if (!confirm('Let this client change their selection again?')) return; const g2 = M.get(g.id); M.save('gallery', g.id, { reopen: { ...(g2.reopen || {}), [b.dataset.reopen]: new Date().toISOString() } }); });
   const gpt = document.querySelector('[data-gpt]'); if (gpt) gpt.onclick = () => { tabs.gpick = 'pt'; render(); };
@@ -1524,15 +1540,13 @@ function orderSheet(id) {
 
 /* ---------- QR code for a gallery (print it for events) ---------- */
 function themeSheet(g) {
-  if (!document.getElementById('gthfonts')) { const l = document.createElement('link'); l.id = 'gthfonts'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + Object.values(FONT_CSS).filter(Boolean).join('&family=') + '&display=swap'; document.head.appendChild(l); }
-  const FF = { sans: 'Poppins,sans-serif', serif: "'Cormorant Garamond',serif", modern: 'Montserrat,sans-serif', classic: "'Playfair Display',serif", script: "'Great Vibes',cursive", elegant: 'Cinzel,serif', bold: "'Bebas Neue',sans-serif" };
-  const cov = g.cover || ((galleryFiles(g)[0] || {}).id) || '';
+  loadThemeFonts();
+  const ph = samplePhotos(g);
   const cur = GTHEMES.find(t => t[2] === g.cstyle && t[3] === g.font && t[4] === g.theme && t[5] === g.grid);
+  const tile = ([id, name, cs, f, th, gr]) => `<button data-th="${id}" aria-pressed="${!!cur && cur[0] === id}">${themeMock({ cstyle: cs, font: f, theme: th, grid: gr }, ph, g.title || 'Your gallery', g.date ? dayLabel(g.date) : undefined)}<span>${esc(name)}</span></button>`;
   open(`<div class="sh"><h2>Gallery theme</h2><button class="x" data-close aria-label="Close">×</button></div>
-    <p class="sub mb">Pick a ready-made look for “${esc(g.title)}”. It sets the cover, lettering, colours and photo grid. You can still change each one under Settings → Design.</p>
-    <div class="gthm">${GTHEMES.map(([id, name, cs, f, , , bg, fg]) => `<button data-th="${id}" aria-pressed="${!!cur && cur[0] === id}">
-      <div class="pv" style="background-color:${bg};${cov && !['minimal'].includes(cs) ? `background-image:url('${thumb(cov, 400)}')` : ''}"><i style="background:${cov && cs !== 'minimal' ? bg + 'b3' : 'transparent'}"></i><b style="font-family:${FF[f]};color:${fg};${f === 'bold' || f === 'elegant' ? 'letter-spacing:.08em;text-transform:uppercase' : ''}">${esc(g.title || 'Your gallery')}</b><s>${'<u></u>'.repeat(4)}</s></div>
-      <span>${esc(name)}</span></button>`).join('')}</div>
+    <p class="sub mb">Pick a look for “${esc(g.title)}”. It sets the cover, lettering, colours and photo grid; the previews use this gallery's photos${galleryFiles(g).length ? '' : ' (stand-in photos until you upload)'}. You can still change each one under Edit → Design.</p>
+    <div class="gthm big"><h3>Pixieset and OurPixo looks</h3>${GTHEMES.filter(t => /^(px|op)-/.test(t[0])).map(tile).join('')}<h3>jOsei looks</h3>${GTHEMES.filter(t => !/^(px|op)-/.test(t[0])).map(tile).join('')}</div>
     <div class="fa"><a class="btn l" href="${galLink(g)}" target="_blank" rel="noopener">${ic('eye')}See the gallery</a><button class="btn pri" data-close>Done</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     sh.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {

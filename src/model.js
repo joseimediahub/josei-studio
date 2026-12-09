@@ -2,7 +2,7 @@
 // (the same ones the Apps Script ran: job created on Confirmed, quote follow-up after 3 days,
 // feedback and balance follow-ups on delivery, done dates filled in, and so on).
 import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './defaults.js';
-import { GCOLORS, GFONTS } from './gthemes.js';
+import { GCOLORS, GFONTS, GCOVERS, GGRIDS } from './gthemes.js';
 import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
 
 export const KINDS = {
@@ -244,10 +244,10 @@ export const FORMS = {
     ['title', 'Gallery title', 'text', { req: 1, wide: 1, hint: 'Shown big on the cover, e.g. Baby Zayn' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],
     ['date', 'Event date', 'date'], ['expire', 'Link stops working after (optional)', 'date'], ['tags', 'Category tags (e.g. Wedding, Graduation)'], ['home', 'Show on your portfolio page?', 'yesno', { def: 'No' }],
     ['s1', 'Design', 'sect'],
-    ['cstyle', 'Cover style', 'select', { options: [['center', 'Centre'], ['left', 'Left'], ['split', 'Novel (photo right)'], ['divider', 'Divider'], ['journal', 'Journal'], ['frame', 'Frame'], ['stripe', 'Stripe'], ['minimal', 'Minimal (no photo)']], def: 'center' }],
+    ['cstyle', 'Cover style', 'select', { options: GCOVERS, def: 'center' }],
     ['font', 'Typography', 'select', { options: GFONTS, def: 'sans' }],
     ['theme', 'Colour', 'select', { options: GCOLORS, def: 'light' }],
-    ['grid', 'Grid', 'select', { options: [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['square', 'Squares']], def: 'justified' }],
+    ['grid', 'Grid', 'select', { options: GGRIDS, def: 'justified' }],
     ['focus', 'Cover photo focus', 'select', { options: [['center', 'Middle'], ['top', 'Top (keeps heads in)'], ['bottom', 'Bottom'], ['left', 'Left side'], ['right', 'Right side']], def: 'center', hint: 'Which part of the cover photo stays in view on phones' }],
     ['showdate', 'Show the date on the cover?', 'yesno', { def: 'Yes' }],
     ['music', 'Background music (link)', 'url', { wide: 1, hint: 'Optional. A Drive audio file shared “Anyone with the link”, or a direct .mp3 link. Plays softly when the client taps View gallery; they can turn it off. Use music you have the right to use.' }],
