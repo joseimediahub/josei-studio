@@ -466,7 +466,7 @@ Deno.serve(async req => {
       const covers = (s.store?.covers || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), type: clean(x.type, 10), colour: clean(x.colour, 12), price: +x.price || 0, out: !!x.out }));
       const cases = (s.store?.cases || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: Math.max(0, +x.price || 0), desc: clean(x.desc, 160) }));
       const speeds = (s.store?.speeds || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), days: clean(x.days, 12), add: Math.max(0, +x.add || 0), mult: Math.max(0, Math.min(5, +x.mult || 0)), desc: clean(x.desc, 160) }));
-      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 12), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 40), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
       if (!albums.length) return reply(400, { error: 'Photobooks are not on sale yet. Please WhatsApp us.' });
       const who = clean(b.name, 80), proj = clean(b.proj, 40);
       if (who.length < 2) return reply(400, { error: 'Please type your full name.' });

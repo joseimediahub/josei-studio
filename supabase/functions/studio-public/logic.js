@@ -625,8 +625,15 @@ export function parseLocs(text) {
   }).filter(x => x.name);
 }
 /** Working days from an order date, Sundays skipped: "2-3" → { from, to } (YYYY-MM-DD). */
+/** A lead time as written ("5-7", "2 days", "2-3 weeks"): [from, to] in working days (a week is 6, Monday to Saturday), and in words. */
+export function leadTime(text) {
+  const t = String(text || ''), m = t.match(/(\d+)\s*(?:-|–|to)?\s*(\d+)?/);
+  if (!m) return null;
+  const wk = /w(ee)?k/i.test(t), a = +m[1], b = m[2] ? +m[2] : a, u = wk ? 'week' : 'working day';
+  return { from: wk ? a * 6 : a, to: wk ? b * 6 : b, words: a === b ? `${a} ${u}${a === 1 ? '' : 's'}` : `${a} to ${b} ${u}s` };
+}
 export function readyWindow(days, start) {
-  const m = String(days || '').match(/(\d+)\s*(?:-|–|to)?\s*(\d+)?/), a = m ? +m[1] : 2, b = m && m[2] ? +m[2] : a + 1;
+  const L = leadTime(days), a = L ? L.from : 2, b = L ? (L.to > L.from ? L.to : L.from + 1) : a + 1;
   const add = n => { const d = new Date(start + 'T12:00:00Z'); let k = 0; while (k < n) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() !== 0) k++; } return d.toISOString().slice(0, 10); };
   return { from: add(Math.min(a, b)), to: add(Math.max(a, b)) };
 }

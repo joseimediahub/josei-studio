@@ -8,7 +8,7 @@
 // the book flipped through like a real one with numbered photos, then checked and ordered. After the
 // order the client gets a tracking code and a link to share the book, pin notes on spreads and approve it.
 import { esc, fmt } from './ui.js';
-import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, PB_FX, genLayouts, randomLayout, cleanRects, layoutOf, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
+import { COVER_TYPES, leadTime, PB_LAYOUTS, PB_GAPS, PB_FX, genLayouts, randomLayout, cleanRects, layoutOf, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
 import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
 import { pageHTML, coverHTML, coverSpread, coverFace, COVER_INFO, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
@@ -55,7 +55,7 @@ const speed = () => (data.speeds || []).find(c => c.id === P.speed) || null;
 const extras = () => ({ case: bookCase(), speed: speed() }); // a case and a faster turnaround, priced with the book
 /** "+GH₵ 250" or "double the price" or "+ the book price again": what a faster turnaround costs, in words. */
 const speedCost = s => (s.mult ? (s.mult === 2 ? 'double the book price' : `${s.mult} × the book price`) : s.add ? '+' + fmt(s.add) : 'no extra cost');
-const daysText = d => { const m = String(d || '').match(/(\d+)\s*(?:-|–|to)?\s*(\d+)?/); if (!m) return ''; const a = +m[1], b = m[2] ? +m[2] : a; return a === b ? `${a} working day${a === 1 ? '' : 's'}` : `${a} to ${b} working days`; };
+const daysText = d => { const L = leadTime(d); return L ? L.words : ''; };
 const spreads = () => 1 + P.pages.length / 2; // the cover, then two pages a spread
 const photoOf = k => P.photos.find(x => x.k === k);
 

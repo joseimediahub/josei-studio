@@ -20,3 +20,18 @@ describe('Book cases and faster turnaround', () => {
     expect(p).toMatchObject({ book: 612, fast: 612, box: 45, one: 1269, total: 2538 });
   });
 });
+
+import { leadTime, readyWindow } from '../src/logic.js';
+describe('Ready times', () => {
+  it('understands days and weeks', () => {
+    expect(leadTime('5-7')).toEqual({ from: 5, to: 7, words: '5 to 7 working days' });
+    expect(leadTime('2-3 Weeks (excluding holidays)')).toEqual({ from: 12, to: 18, words: '2 to 3 weeks' });
+    expect(leadTime('1')).toEqual({ from: 1, to: 1, words: '1 working day' });
+    expect(leadTime('')).toBe(null);
+  });
+  it('promises dates weeks away when the studio works in weeks', () => {
+    // Monday 7 Dec 2026: 12 working days (Mon to Sat) later is Monday 21 Dec
+    expect(readyWindow('2-3 weeks', '2026-12-07')).toEqual({ from: '2026-12-21', to: '2026-12-28' });
+    expect(readyWindow('5-7', '2026-12-07')).toEqual({ from: '2026-12-12', to: '2026-12-15' });
+  });
+});
