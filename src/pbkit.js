@@ -81,7 +81,7 @@ export function pageHTML(page, album, src, opts = {}) {
   const bgPhoto = bg.k && src(bg.k) ? `<div class="pbbgp" style="background-image:url('${esc(src(bg.k))}');filter:blur(${Math.max(0, Math.min(40, +bg.bl || 0)) / 10}cqw)"></div><div class="pbbgf" style="opacity:${Math.max(0, Math.min(100, bg.fd ?? 40)) / 100}"></div>` : '';
   const band = page.band ? `<div class="pbband" style="background:${safeCol(page.band)}"></div>` : '';
   const w = page.w && page.w.t ? page.w : null;
-  const free = w ? `<div class="pbw${opts.edit ? ' ed' : ''}" data-pg="${opts.pg}" style="top:${Math.max(0, Math.min(95, +w.y || 80))}%;text-align:${['left', 'right'].includes(w.a) ? w.a : 'center'};font-family:${PB_FONTS[w.f] || PB_FONTS.Poppins};font-size:${((+w.z || 28) * 0.03528 / album.w * 100).toFixed(2)}cqw;color:${safeCol(w.c)}">${esc(w.t)}</div>` : '';
+  const free = w ? `<div class="pbwd${opts.edit ? ' ed' : ''}" data-pg="${opts.pg}" style="top:${Math.max(0, Math.min(95, +w.y || 80))}%;text-align:${['left', 'right'].includes(w.a) ? w.a : 'center'};font-family:${PB_FONTS[w.f] || PB_FONTS.Poppins};font-size:${((+w.z || 28) * 0.03528 / album.w * 100).toFixed(2)}cqw;color:${safeCol(w.c)}">${esc(w.t)}</div>` : '';
   return `<div class="pbp${page.band ? ' hasband' : ''}" style="aspect-ratio:${album.w}/${album.h};${pageBg(page.bg)}">${bgPhoto}${band}${slots}${words}${free}${opts.num ? `<i class="pbn">${opts.num}</i>` : ''}</div>`;
 }
 

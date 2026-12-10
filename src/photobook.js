@@ -609,7 +609,7 @@ function editor(el, b) {
     // tap a page's background to work on that page in the right-hand panel
     sp.querySelectorAll('.pbp').forEach((p, i) => { p.onclick = () => { if (cur === 0) return; const pg = pagesOn()[i]; if (pgOf() !== pg || sel) { sel = null; tgt = pg; draw(); } }; });
     sp.querySelectorAll('.pbt[contenteditable]').forEach(t => { t.oninput = () => { P.pages[+t.dataset.pg].t = t.textContent.slice(0, 200); save(); }; t.onblur = () => commit('Typed a caption'); });
-    sp.querySelectorAll('.pbw.ed').forEach(t => { t.onclick = e => { e.stopPropagation(); panel = 'text'; tgt = +t.dataset.pg; sel = null; draw(); }; });
+    sp.querySelectorAll('.pbwd.ed').forEach(t => { t.onclick = e => { e.stopPropagation(); panel = 'text'; tgt = +t.dataset.pg; sel = null; draw(); }; });
   };
   const hint = m => { let h = el.querySelector('.pbtoast'); if (!h) { h = document.createElement('p'); h.className = 'pbtoast'; el.appendChild(h); } h.textContent = m; clearTimeout(hint.t); hint.t = setTimeout(() => h.remove(), 3600); };
 
