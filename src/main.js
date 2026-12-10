@@ -539,6 +539,24 @@ bookings.after = () => {
   });
 };
 
+/* The session's automatic messages, sent and coming (like Fotostudio's workflow timeline). */
+function autoTimeline(b, j) {
+  const a = (store.settings.system || {}).auto || {}, sd = b.sdate, t = today(), log = new Map(M.L('remlog').map(r => [r.key, r]));
+  const add = (n, iso) => { if (!okDate(iso)) return ''; const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const qs = j ? M.L('quest').filter(q => q.job === j.id) : [], rd = Math.min(60, Math.max(3, +((store.settings.system || {}).reviewDays) || 7));
+  const steps = [
+    ...qs.flatMap(q => [7, 3].map(n => ['questA', `Questionnaire reminder (${n} days before)`, add(-n, sd), `quest:${q.id}:${n}`, q.status === 'Answered' ? 'Answered already' : ''])),
+    ['shoot', 'Shoot reminder (day before)', add(-1, sd), `shoot:${b.id}:${sd}`],
+    ['thanks', 'Thank-you (day after)', add(1, sd), `thanks:${b.id}:${sd}`],
+    j && ['review', `Review request (${rd} days after delivery)`, j.delivered ? add(rd, j.delivered) : '', `review:${j.id}`, j.delivered ? '' : 'After the job is marked Delivered'],
+  ].filter(Boolean);
+  if (!sd) return '<p class="empty">Add the shoot date to schedule the reminders.</p>';
+  return `<div class="list">${steps.map(([k, l, when, key, note]) => {
+    const r = log.get(key), on = !!a[k];
+    const st = r ? (r.error ? ['c-red', 'Failed'] : ['c-green', 'Sent ' + dayLabel(String(r.at).slice(0, 10))]) : note ? ['c-grey', note] : !on ? ['c-grey', 'Off'] : when && when < t ? ['c-grey', 'Missed'] : ['c-blue', when ? 'Scheduled ' + dayLabel(when) : 'Waiting'];
+    return `<div class="li"><span class="actv">${ic(r ? 'check' : 'clock')}</span><div class="m"><b>${esc(l)}</b><small>${when ? esc(dayLabel(when, true)) : ''}</small></div>${chip(st[0], st[1])}</div>`;
+  }).join('')}</div><p class="hint" style="margin-top:8px">Sent by SMS at 8am. Switch each one on in Settings → Automatic reminders.</p>`;
+}
 function bookingView() {
   const b = M.booking(arg);
   if (!b) return `<p class="empty">This booking was not found. <button class="more" data-go="bookings">Back to bookings</button></p>`;
@@ -572,6 +590,7 @@ function bookingView() {
       ${money() ? card('Payments', pays.length ? `<div class="list">${pays.map(p => `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.id}" style="cursor:pointer"><b>${fmt(p.amount)}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r"><button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button></div></div>`).join('')}</div>` : '<p class="empty">No payments yet.</p>') : ''}
       ${card('Job', j ? `<div class="list">${jobLi(j)}</div>` : `<p class="empty">No job yet. A job is created when the booking is Confirmed.</p>${can('job', true) ? `<button class="btn sm" id="mkjob">Create job now</button>` : ''}`)}
       ${fus.length ? card('Open follow-ups', `<div class="list">${fus.map(fuLi).join('')}</div>`) : ''}
+      ${card('Automatic messages', autoTimeline(b, j))}
     </div>
     <p class="sub">Last changed ${ago(b._at)}${b._by ? ' by ' + esc(store.who(b._by)) : ''}.</p>`;
 }
@@ -2456,6 +2475,10 @@ function autoCard() {
   const el = $('autob'); if (!el) return;
   const a = (store.settings.system || {}).auto || {};
   const K = [['pay', 'Payments due', 'Two days before an instalment is due, on the day, and once if it is late (with the online pay link). Uses the payment plan on each booking.'], ['quote', 'Quotes not answered', 'Three days after you send a quote link, if the client has not accepted it.'], ['gallery', 'Galleries about to close', 'Three days before a gallery link stops working.'], ['sel', 'Photo selection deadline', 'Two days before the “choose by” date, if nothing was sent yet.'],
+    ['questA', 'Questionnaire not answered', '7 and 3 days before the shoot, if the client has not filled in the questionnaire you sent.'],
+    ['shoot', 'Shoot reminder', 'The day before the shoot, with the time and place from the booking.'],
+    ['thanks', 'Thank-you after the shoot', 'The day after the shoot: a short thank-you, and that the photos are coming.'],
+    ['review', 'Ask for a review', 'A week after the job is marked Delivered, with the review link (only if they have not reviewed yet).'],
     ['greet', 'Birthday, anniversary and special-day wishes', 'On the day, to clients who said Yes to greetings: their birthday, wedding anniversary, and the dates under Important dates (children, wife, husband…).'],
     ['bmonth', 'Birthday-month shoot offer', 'On the 1st of the month, to clients whose birthday falls that month and who said Yes to offers.'],
     ['greetImp', 'Also send wishes to “Only important messages” clients', 'Birthday and anniversary wishes only. Offers and promos never go to them.']];

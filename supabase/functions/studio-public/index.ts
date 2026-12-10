@@ -283,6 +283,34 @@ Deno.serve(async req => {
             await once(`quote:${bk.id}:${String(k.qsent).slice(0, 10)}`, phoneOf(k.client), `Hello ${first(k.client)}, did you see your quotation from ${name}? You can accept it here: ${PUB}#quote/${bk.id} Or reply on WhatsApp with any changes.`, `Quote ${k.code}`);
         }
       }
+      // Session workflow (like Fotostudio's): questionnaire chaser D-7, shoot reminder D-1, thank-you D+1, review request after delivery.
+      if (auto.shoot || auto.thanks || auto.review || auto.questA) {
+        const [bks, jbs, qs, rvs] = await Promise.all([rows('booking'), rows('job'), auto.questA ? rows('quest') : Promise.resolve([]), auto.review ? rows('review') : Promise.resolve([])]);
+        const bkMap = new Map(bks.map(x => [x.id, x.data])), reviewed = new Set(rvs.map(r => String(r.data.job || '')));
+        const tm = (s: string) => { const m = /^(\d\d):(\d\d)/.exec(String(s || '')); if (!m) return ''; const h = +m[1]; return `${h % 12 || 12}${m[2] === '00' ? '' : ':' + m[2]}${h < 12 ? 'am' : 'pm'}`; };
+        const rd = Math.min(60, Math.max(3, +((s.system || {}).reviewDays) || 7));
+        for (const bk of bks) {
+          const k = bk.data, sd = String(k.sdate || '');
+          if (!/^\d{4}-\d\d-\d\d$/.test(sd) || ['Cancelled', 'Lost', 'New Enquiry', 'Quote Sent'].includes(k.status)) continue;
+          const what = clean(k.etype || k.service || 'session', 40).toLowerCase();
+          if (auto.shoot && days(t, sd) === 1)
+            await once(`shoot:${bk.id}:${sd}`, phoneOf(k.client), `Hello ${first(k.client)}, a reminder from ${name}: your ${what} is tomorrow, ${nice(sd)}${tm(k.stime) ? ' at ' + tm(k.stime) : ''}${k.loc ? ', ' + clean(k.loc, 60) : ''}. See you there! Reply on WhatsApp if anything changes.`, `Shoot reminder ${k.code || ''}`);
+          if (auto.thanks && days(sd, t) === 1)
+            await once(`thanks:${bk.id}:${sd}`, phoneOf(k.client), `Hello ${first(k.client)}, thank you for choosing ${name} for your ${what} yesterday. It was a joy! We are working on your photos and will send them soon.`, `Thank you ${k.code || ''}`);
+        }
+        if (auto.review) for (const jr of jbs) {
+          const j = jr.data, k = bkMap.get(j.booking); if (!k || !['Delivered', 'Closed'].includes(j.status) || reviewed.has(jr.id)) continue;
+          const since = String(j.delivered || j.dset || k.sdate || '').slice(0, 10);
+          if (!/^\d{4}-\d\d-\d\d$/.test(since) || days(since, t) < rd || days(since, t) > rd + 30) continue;
+          await once(`review:${jr.id}`, phoneOf(k.client), `Hello ${first(k.client)}, we hope you love your photos from ${name}! Please take one minute to tell us how we did: ${PUB}#review/${jr.id} Thank you!`, `Review request ${k.code || ''}`);
+        }
+        if (auto.questA) for (const qr of qs) {
+          const q = qr.data; if (q.status === 'Answered') continue;
+          const j = jbs.find(x => x.id === q.job), k = j && bkMap.get(j.data.booking); if (!k || !k.sdate) continue;
+          const d = days(t, String(k.sdate));
+          if (d === 7 || d === 3) await once(`quest:${qr.id}:${d}`, phoneOf(q.client || k.client), `Hello ${first(q.client || k.client)}, to prepare for your shoot on ${nice(String(k.sdate))}, please answer a few questions from ${name}: ${PUB}#q/${qr.id} Thank you!`, `Questionnaire ${q.code || ''}`);
+        }
+      }
       if (auto.gallery || auto.sel) {
         for (const gr of await rows('gallery')) {
           const g = gr.data, link = `${PUB}#g/${g.slug}`;

@@ -132,7 +132,7 @@ export class Model {
       if (x.status === 'Quote Sent') this.addFollowUp(x.client, 'Quote follow-up', 3, x.code);
       if (x.client) this.touchClient(x.client);
     }
-    if (kind === 'job' && changed('status') && x.status === 'Delivered') {
+    if (kind === 'job' && changed('status') && x.status === 'Delivered') { if (!x.delivered) this.s.put('job', { ...x, delivered: todayISO() }, x.id);
       const b = this.booking(x.booking);
       if (b) {
         this.addFollowUp(b.client, 'Feedback / Review request', 3, x.code);
