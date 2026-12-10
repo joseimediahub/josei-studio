@@ -11,6 +11,7 @@ import { getConfig } from './store.js';
 import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
 import { FONT_CSS } from './gthemes.js';
+import { wmHTML } from './gwm.js';
 import { payButton, wirePay, startPay } from './pay.js';
 import { bookPrice } from './logic.js';
 
@@ -62,7 +63,9 @@ export async function galleryPage(el, slug) {
   const key = 'jsg-' + slug, v = visitor();
   const pin = sessionStorage.getItem(key + '-pin') || '';
   let d;
-  try { d = await api({ a: 'gallery', s: slug, v, pin, count: !sessionStorage.getItem(key + '-seen'), name: localStorage.getItem('jsg-name') || '', dev: isPhone() ? 'Phone' : 'Computer' }); }
+  // The team's "Preview" link carries ?pv=<gallery id> so a draft opens for them (and their look doesn't count as a view).
+  const pv = (new URLSearchParams(location.search).get('pv') || '').slice(0, 40);
+  try { d = await api({ a: 'gallery', s: slug, v, pin, pv, count: !pv && !sessionStorage.getItem(key + '-seen'), name: localStorage.getItem('jsg-name') || '', dev: isPhone() ? 'Phone' : 'Computer' }); }
   catch (e) { el.innerHTML = `<div class="cgmsg"><img class="lhd" src="./letterhead.png" alt="jOsei Media"><p>${esc(e.message)}</p></div>`; return; }
   sessionStorage.setItem(key + '-seen', '1');
   document.title = `${d.title || 'Gallery'} · ${d.biz.name}`;
@@ -74,7 +77,12 @@ export async function galleryPage(el, slug) {
   const hero = (inner, cover) => `<header class="cgh"${cover ? ` style="--cov:url('${LH(cover, 2400)}');--fp:${{ top: 'center 20%', bottom: 'center 80%', left: '25% center', right: '75% center' }[d.focus] || 'center'}"` : ''}><div class="cgph"></div><div class="cghi">${inner}</div><p class="cgst">${esc(d.biz.name)}</p></header>`;
   const titleBlock = btn => `<h1>${esc(d.title)}</h1>${dateText ? `<p class="cgsub">${dateText}</p>` : ''}${btn || ''}`;
 
-  /* ---------- gates: password, balance, registration ---------- */
+  /* ---------- gates: draft, password, balance, registration ---------- */
+  if (d.need === 'draft') {
+    el.innerHTML = hero(`<h1>${esc(d.title)}</h1><p class="cgsub">Your photos are being prepared. ✨</p><p class="cgnote">This gallery isn't published yet. Please check back soon${wa ? `, or <a href="${wa}" target="_blank" rel="noopener">message us on WhatsApp</a>` : ''}.</p>`, d.cover);
+    return;
+  }
+  if (pv) document.body.insertAdjacentHTML('afterbegin', '<div class="cgpvbar">Preview · only your team sees this link</div>');
   if (d.need === 'pin') {
     el.innerHTML = hero(`<h1>${esc(d.title)}</h1><form id="pf" class="cgpin"><input name="p" type="password" placeholder="Gallery password" aria-label="Gallery password" autocomplete="off"><button class="cgb">Open</button></form>${d.wrong ? '<p class="cgerr">That password is not right.</p>' : ''}`);
     document.getElementById('pf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem(key + '-pin', e.target.p.value.trim()); galleryPage(el, slug); };
@@ -129,8 +137,7 @@ export async function galleryPage(el, slug) {
   const setFiles = () => (st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const shown = () => (st.not ? setFiles().filter(x => !favs.has(x.id)) : st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const limit = +d.flimit || 0;
-  const wpos = ['lr', 'll', 'c', 'tile'].includes(d.wmPos) ? d.wmPos : 'lr';
-  const wmark = d.wm ? (wpos === 'tile' ? `<span class="cgwm p-tile" aria-hidden="true">${Array(12).fill(`<i>${esc(d.wm)}</i>`).join('')}</span>` : `<span class="cgwm p-${wpos}">${esc(d.wm)}</span>`) : '';
+  const wmark = d.wm ? wmHTML({ text: d.wm, img: d.wmImg, type: d.wmType, scale: d.wmScale, op: d.wmOp, pos: d.wmPos }) : '';
 
   el.innerHTML = hero(titleBlock('<button class="cgb" id="vg">View gallery</button>'), d.cover)
     + `<div class="cgbar" id="bar"><div><b>${esc(d.title)}</b><small>${esc(d.biz.name)}</small></div><span class="cgic">

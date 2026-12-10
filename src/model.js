@@ -265,6 +265,7 @@ export const FORMS = {
   gallery: [
     ['title', 'Gallery title', 'text', { req: 1, wide: 1, hint: 'Shown big on the cover, e.g. Baby Zayn' }], ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }],
     ['date', 'Event date', 'date'], ['expire', 'Link stops working after (optional)', 'date'], ['tags', 'Category tags (e.g. Wedding, Graduation)'], ['home', 'Show on your portfolio page?', 'yesno', { def: 'No' }],
+    ['pub', 'Status', 'select', { options: [['Yes', 'Published (clients can open it)'], ['No', 'Draft (hidden until you publish)']], def: 'Yes' }],
     ['s1', 'Design', 'sect'],
     ['cstyle', 'Cover style', 'select', { options: GCOVERS, def: 'center' }],
     ['font', 'Typography', 'select', { options: GFONTS, def: 'sans' }],
@@ -274,7 +275,7 @@ export const FORMS = {
     ['showdate', 'Show the date on the cover?', 'yesno', { def: 'Yes' }],
     ['music', 'Background music (link)', 'url', { wide: 1, hint: 'Optional. A Drive audio file shared “Anyone with the link”, or a direct .mp3 link. Plays softly when the client taps View gallery; they can turn it off. Use music you have the right to use.' }],
     ['wm', 'Watermark on photos?', 'yesno', { def: 'No', hint: 'Shows your name on the photos while viewing. Downloads are clean' }], ['wmText', 'Watermark text', 'text', { ph: 'jOsei Media' }],
-    ['wmPos', 'Watermark position', 'select', { options: [['lr', 'Lower right'], ['ll', 'Lower left'], ['c', 'Centre'], ['tile', 'Tiled across the photo']], def: 'lr' }],
+    ['wmPos', 'Watermark position', 'select', { options: [['lr', 'Lower right'], ['bc', 'Bottom middle'], ['ll', 'Lower left'], ['ml', 'Middle left'], ['c', 'Centre'], ['mr', 'Middle right'], ['tl', 'Top left'], ['tc', 'Top middle'], ['tr', 'Top right'], ['tile', 'Tiled across the photo']], def: 'lr', hint: 'Logo, size and opacity: open 🎨 Design → Watermark' }],
     ['s2', 'Who can view', 'sect'],
     ['reg', 'Visitor registration', 'select', { options: [['', 'Off (anyone with the link)'], ['name', 'Name and phone first'], ['email', 'Name, phone and email first']], def: '', hint: 'Every visitor is listed under Participants, with when they viewed' }],
     ['otp', 'Check their phone with an SMS code?', 'yesno', { def: 'No', hint: 'Only real numbers get in. Needs SMS codes set up in Settings (Arkesel).' }],

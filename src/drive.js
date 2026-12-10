@@ -176,3 +176,10 @@ export async function uploadMany(store, folderId, files, onEach, onBytes, opts =
   await Promise.all([worker(), worker(), worker()]);
   return out.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true }));
 }
+
+/** Google Drive space: { used, limit } in bytes (limit 0 = unlimited). */
+export async function driveQuota(store) {
+  const r = await call(store, 'https://www.googleapis.com/drive/v3/about?fields=storageQuota');
+  const q = (await r.json()).storageQuota || {};
+  return { used: +q.usage || 0, limit: +q.limit || 0 };
+}

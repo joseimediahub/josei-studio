@@ -834,6 +834,8 @@ Deno.serve(async req => {
       const music = mdrive ? `https://drive.google.com/uc?export=download&id=${mdrive[1]}` : /^https:\/\/\S+\.(mp3|m4a|aac|ogg|wav)(\?\S*)?$/i.test(mus) ? clean(mus, 500) : '';
       const head = { music, title: clean(g.title, 120), date: g.showdate === 'No' ? '' : clean(g.date, 10), focus: ['center', 'top', 'bottom', 'left', 'right'].includes(g.focus) ? g.focus : 'center', ...look, biz: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' } };
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
+      // Draft galleries (not published yet) open only for the team's preview link, which carries the gallery's private id.
+      if (g.pub === 'No' && String(b.pv || '') !== gr.id) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'draft' });
       if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
       // Locked until the booking is fully paid? 'Yes' hides the photos; 'dl' shows them but keeps downloads shut.
       let dlDue: { balance: number; payid: string } | null = null;
@@ -949,6 +951,9 @@ Deno.serve(async req => {
           books,
           dlDue, faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
           wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: clean(g.wmPos, 6),
+          wmType: g.wm === 'Yes' && g.wmType === 'image' && /^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(String((s.system || {}).wmImg || '')) && String(s.system.wmImg).length < 150000 ? 'image' : 'text',
+          wmImg: g.wm === 'Yes' && g.wmType === 'image' && /^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(String((s.system || {}).wmImg || '')) && String(s.system.wmImg).length < 150000 ? s.system.wmImg : '',
+          wmScale: Math.min(60, Math.max(5, +g.wmScale || 15)), wmOp: Math.min(100, Math.max(10, +g.wmOp || 55)),
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
           dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
           sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No',
