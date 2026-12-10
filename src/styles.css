@@ -1949,3 +1949,6 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .sobio{white-space:pre-wrap;font:inherit;background:var(--bg,#f6f4f8);padding:10px;border-radius:8px}
 .sobar{height:8px;background:#eee;border-radius:9px;overflow:hidden;margin-bottom:8px}.sobar i{display:block;height:100%;background:var(--brand)}
 .sochk{cursor:pointer;align-items:flex-start}.sochk input{margin-top:4px}
+/* custom fields, accountant export */
+.cfrow{display:grid;grid-template-columns:1fr 150px 1fr auto;gap:6px;margin-bottom:6px}.cfrow input[hidden]{display:none}@media (max-width:600px){.cfrow{grid-template-columns:1fr 1fr}}
+.acsum{background:var(--bg,#f6f4f8);border-radius:10px;padding:12px;margin-top:10px}

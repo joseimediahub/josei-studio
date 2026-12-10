@@ -604,7 +604,7 @@ function bookingView() {
       ${wa ? `<a class="btn wa sm" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c && m.balance > 0 && (store.settings.pay || {}).on ? `<a class="btn sm" href="${M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, you can pay for ${b.code} here by MoMo or card:\n\n${publicLink('pay', b.id)}`))}" target="_blank" rel="noopener">${ic('money')}Payment link</a>` : ''}${c && c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}</div>` : ''}
     <div class="grid g2 mb">
       ${card('Details', `<div class="det">${D('Client', c ? `${c.name} (${c.code})` : '')}${D('Phone', c && c.phone)}${D('Shoot date', b.sdate && dayLabel(b.sdate, true))}${D('Time', [timeLabel(b.stime), timeLabel(b.etime)].filter(Boolean).join(' – '))}${D('Location', b.loc)}${(v => v ? `<div class="venbox"><a href="${esc(mapLink(v))}" target="_blank" rel="noopener">${ic('pin')}Directions</a>${v.fee ? ` · Venue fee ${fmt(v.fee)}` : ''}${v.contact ? ` · ${esc(v.contact)}` : ''}${v.notes ? `<small>${esc(v.notes)}</small>` : ''}</div>` : '')(venueOf(b.loc))}
-        ${D('Client needs it by', b.ddate && dayLabel(b.ddate))}${D('Express editing', b.express && `Within ${b.express.replace('h', ' hours')}`)}${D('Quantity', num(b.qty) > 1 ? b.qty : '')}${D('Assigned staff', b.staff)}${D('Enquiry date', b.edate && dayLabel(b.edate))}${D('Source', b.source)}</div>
+        ${customShow('booking', b, D)}${D('Client needs it by', b.ddate && dayLabel(b.ddate))}${D('Express editing', b.express && `Within ${b.express.replace('h', ' hours')}`)}${D('Quantity', num(b.qty) > 1 ? b.qty : '')}${D('Assigned staff', b.staff)}${D('Enquiry date', b.edate && dayLabel(b.edate))}${D('Source', b.source)}</div>
         ${b.notes ? `<p class="note" style="margin-top:10px">${esc(b.notes)}</p>` : ''}${c ? `<button class="more" data-go="client" data-arg="${c.id}">Open client →</button>` : ''}`)}
       ${money() ? card('Money', `<dl class="kv"><dt>Package</dt><dd>${fmt(m.pprice)}</dd>${num(b.extras) ? `<dt>Extras</dt><dd>${fmt(b.extras)}</dd>` : ''}${num(b.transport) ? `<dt>Transport</dt><dd>${fmt(b.transport)}</dd>` : ''}${m.express ? `<dt>Express</dt><dd>${fmt(m.express)}</dd>` : ''}${num(b.discount) ? `<dt>Discount${b.coupon ? ' (' + esc(b.coupon) + ')' : ''}</dt><dd>−${fmt(b.discount)}</dd>` : ''}
           <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
@@ -720,7 +720,7 @@ function clientView() {
         ${tags.length ? `<div class="cptags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
         <h3 class="cph3">Detailed information</h3>
         ${R('users', 'Full name', c.name)}${R('phone', 'Phone number', c.phone)}${R('wa', 'WhatsApp', c.wa)}${R('mail', 'Email', c.email)}${R('pin', 'Town', c.loc)}${R('follow', 'Preferred contact', c.pref)}${R('tag', 'Found us through', c.source)}${R('clock', 'Client since', c.added && dayLabel(c.added))}${R('users', 'Knows us as', c.knows)}${R('clock', 'Known us for', c.since)}
-        ${loyaltyBox(c)}
+        ${customShow('client', c, (l, v) => R('task', l, v))}${loyaltyBox(c)}
       </section>
       <section class="cphero"${pic ? ` style="background-image:url('${esc(pic)}')"` : ''}>${pic ? '' : `<span class="cpbig">${esc(initials(c.name))}</span>`}
         <div class="cphov"><small>${g0 && !c.photo ? 'Latest gallery' : 'Client'}</small><b>${esc(g0 && !c.photo ? g0.title || '' : c.name)}</b>${g0 && !c.photo ? `<button class="btn sm" data-go="gal" data-arg="${g0.id}">Open gallery</button>` : ''}${!pic && ed ? `<button class="btn sm" data-edit="${c.id}">Add a profile photo</button>` : ''}</div>
@@ -2984,7 +2984,7 @@ function codbSheet() {
     f.onsubmit = async e => { e.preventDefault(); const codb = Object.fromEntries(['costs', 'pay', 'tax', 'shoots', 'hours', 'per'].map(k => [k, v(k)])); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), codb } }); toast('Saved', 'ok'); } catch (er) { toast(er.message, 'error'); } };
   });
 }
-reports.after = () => { const b = $('codbb'); if (b) b.onclick = codbSheet; };
+reports.after = () => { const b = $('codbb'); if (b) b.onclick = codbSheet; const a = $('acctb'); if (a) a.onclick = acctSheet; };
 function reports() {
   if (!money()) return noAccess();
   const t = today(), y = +(tabs.yr || t.slice(0, 4));
@@ -2997,7 +2997,7 @@ function reports() {
   const top = data.clients.map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.spent > 0).sort((a, b) => b.s.spent - a.s.spent).slice(0, 8);
   const enq = sum(mm, x => x.enquiries), won = sum(mm, x => x.won);
   const kv = o => Object.keys(o).length ? `<dl class="kv">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${typeof v === 'number' && v > 50 ? fmt(v) : v}</dd>`).join('')}</dl>` : '<p class="empty">Nothing yet.</p>';
-  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" id="codbb">${ic('chart')}Price calculator</button><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
+  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" id="acctb">${ic('money')}Accountant export</button><button class="btn sm" id="codbb">${ic('chart')}Price calculator</button><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
     <div class="stats">
       <div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Money in ${y}</div><div class="v">${fmt(yr.rev)}</div></div></div><div class="f">This month<em>${fmt(mo.rev)}</em></div></div>
       <div class="stat"><div class="t"><span class="ico i-red">${ic('out')}</span><div><div class="l">Spent ${y}</div><div class="v">${fmt(yr.exp)}</div></div></div><div class="f">This month<em>${fmt(mo.exp)}</em></div></div>
@@ -3089,7 +3089,7 @@ function settings() {
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
     </div>
-    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button><button id="shl"><span class="ico i-blue">${ic('print')}</span>T-shirts</button><a href="${publicLink('frames')}" target="_blank" rel="noopener"><span class="ico i-gold">${ic('link')}</span>Frames page</a><a href="${publicLink('photobook')}" target="_blank" rel="noopener"><span class="ico i-purple">${ic('link')}</span>Photobook maker</a>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
+    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button><button id="shl"><span class="ico i-blue">${ic('print')}</span>T-shirts</button><a href="${publicLink('frames')}" target="_blank" rel="noopener"><span class="ico i-gold">${ic('link')}</span>Frames page</a><a href="${publicLink('photobook')}" target="_blank" rel="noopener"><span class="ico i-purple">${ic('link')}</span>Photobook maker</a>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button><button id="cfb"><span class="ico i-gold">${ic('edit')}</span>Custom fields</button>` : ''}</div>
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
@@ -3098,6 +3098,7 @@ function settings() {
     <section class="card mb" id="payc"><h2>Online payments <small>clients pay by MoMo or card (Paystack)</small></h2><div id="payb"><p class="empty">Checking…</p></div></section>` : ''}`;
 }
 settings.after = () => {
+  if ($('cfb')) $('cfb').onclick = customSheet;
   if ($('drv')) driveCard();
   if ($('smsc')) smsCard();
   if ($('payc')) payCard();
@@ -3595,6 +3596,78 @@ function more() {
   return `<div class="ph"><h1>More</h1></div><div class="quick">${items.map((n, i) => `<button data-go="${n[0]}"><span class="ico ${cols[i % cols.length]}">${ic(n[2])}</span>${n[1]}</button>`).join('')}</div>`;
 }
 
+/* ---------- Custom fields: the studio's own extra questions on clients and bookings ---------- */
+const CF_TYPES = [['text', 'Short text'], ['area', 'Long text'], ['date', 'Date'], ['num', 'Number'], ['money', 'Amount (GH₵)'], ['yesno', 'Yes / No'], ['select', 'Choice from a list']];
+const cfList = kind => ((M.S.custom || {})[kind] || []).filter(x => x && x.k && x.l);
+function customFields(kind) {
+  const l = cfList(kind); if (!l.length) return [];
+  return [['_cf', 'More details', 'sect'], ...l.map(x => ['x_' + x.k, x.l, x.t || 'text', { options: x.t === 'select' ? String(x.o || '').split(',').map(s => s.trim()).filter(Boolean) : undefined, wide: x.t === 'area' ? 1 : 0 }])];
+}
+const formFields = kind => [...FORMS[kind], ...customFields(kind)];
+const dataFields = kind => formFields(kind).filter(f => f[2] !== 'sect');
+function customShow(kind, rec, D) {
+  return cfList(kind).map(x => { let v = rec['x_' + x.k]; if (v === '' || v == null) return ''; if (x.t === 'date') v = dayLabel(v); if (x.t === 'money') v = fmt(v); return D(x.l, String(v)); }).join('');
+}
+function customSheet() {
+  const cur = M.S.custom || {}, rows = { client: [...(cur.client || [])], booking: [...(cur.booking || [])] };
+  const row = (kind, x, i) => `<div class="cfrow" data-kind="${kind}" data-i="${i}"><input data-cf="l" value="${esc(x.l || '')}" placeholder="Question / label, e.g. Instagram handle"><select data-cf="t">${CF_TYPES.map(([v, l]) => `<option value="${v}"${(x.t || 'text') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input data-cf="o" value="${esc(x.o || '')}" placeholder="Choices, comma separated"${x.t === 'select' ? '' : ' hidden'}><button type="button" class="btn sm" data-cfdel aria-label="Remove">×</button></div>`;
+  const body = () => ['client', 'booking'].map(kind => `<h3 style="margin:12px 0 6px">${kind === 'client' ? 'Clients' : 'Bookings'}</h3><div>${rows[kind].map((x, i) => row(kind, x, i)).join('') || '<p class="hint">None yet.</p>'}</div><button type="button" class="btn sm" data-cfadd="${kind}">${ic('plus')}Add a field</button>`).join('');
+  open(`<div class="sh"><h2>Custom fields</h2><button class="x" data-close aria-label="Close">×</button></div><p class="sub">Your own extra details, shown under “More details” on the client and booking forms and pages. E.g. Instagram handle, dress colour, number of guests, church, how they want photos delivered.</p><div id="cfbody">${body()}</div>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="cfsave">Save</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const read = () => sh.querySelectorAll('.cfrow').forEach(r => { const x = rows[r.dataset.kind][+r.dataset.i]; x.l = r.querySelector('[data-cf=l]').value.trim(); x.t = r.querySelector('[data-cf=t]').value; x.o = r.querySelector('[data-cf=o]').value.trim(); });
+    const wire = () => {
+      sh.querySelectorAll('[data-cfadd]').forEach(b => b.onclick = () => { read(); rows[b.dataset.cfadd].push({ k: Math.random().toString(36).slice(2, 8), l: '', t: 'text' }); $('cfbody').innerHTML = body(); wire(); });
+      sh.querySelectorAll('[data-cfdel]').forEach(b => b.onclick = () => { read(); const r = b.closest('.cfrow'); if (!confirm('Remove this field? Answers already saved stay in the records but are no longer shown.')) return; rows[r.dataset.kind].splice(+r.dataset.i, 1); $('cfbody').innerHTML = body(); wire(); });
+      sh.querySelectorAll('[data-cf=t]').forEach(s => s.onchange = () => { s.parentElement.querySelector('[data-cf=o]').hidden = s.value !== 'select'; });
+    };
+    wire();
+    $('cfsave').onclick = async () => {
+      read(); const clean = k => rows[k].filter(x => x.l).map(x => ({ k: x.k || Math.random().toString(36).slice(2, 8), l: x.l.slice(0, 60), t: x.t, ...(x.t === 'select' ? { o: x.o } : {}) }));
+      try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), custom: { client: clean('client'), booking: clean('booking') } } }); toast('Saved', 'ok'); close(); render(); } catch (er) { toast(er.message, 'error'); }
+    };
+  });
+}
+
+/* ---------- Accountant export: every cedi in and out for a period ---------- */
+function acctSheet() {
+  const y = new Date().getFullYear(), m = today().slice(0, 7), first = m + '-01';
+  const prevM = (() => { const d = new Date(first + 'T12:00'); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
+  const q = Math.floor((new Date().getMonth()) / 3), qStart = `${y}-${String(q * 3 + 1).padStart(2, '0')}-01`;
+  const lastDay = ym => { const [a, b] = ym.split('-').map(Number); return new Date(Date.UTC(a, b, 0)).toISOString().slice(0, 10); };
+  const presets = [['This month', first, today()], ['Last month', prevM + '-01', lastDay(prevM)], ['This quarter', qStart, today()], ['This year', `${y}-01-01`, today()], ['Last year', `${y - 1}-01-01`, `${y - 1}-12-31`]];
+  open(`<div class="sh"><h2>Accountant export</h2><button class="x" data-close aria-label="Close">×</button></div><p class="sub">Every payment, expense and refund for a period, ready for your accountant or GRA filing.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${presets.map(([l, a, b]) => `<button class="btn sm" data-ap="${a}|${b}">${l}</button>`).join('')}</div>
+    <div class="form"><label class="fld"><span>From</span><input type="date" id="acf" value="${first}"></label><label class="fld"><span>To</span><input type="date" id="act" value="${today()}"></label></div>
+    <div id="acsum" class="acsum"></div>
+    <div class="fa"><button class="btn" id="acprint">${ic('print')}Print summary</button><button class="btn" id="acsumcsv">Summary CSV</button><button class="btn pri" id="accsv">Download all entries (CSV)</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const data = () => {
+      const a = $('acf').value, b = $('act').value, inR = d => d && d >= a && d <= b;
+      const who = bid => { const bk = bid && M.booking(bid), c = bk && M.clientOf(bk); return { code: bk ? bk.code : '', name: c ? c.name : '', svc: bk ? bk.service || '' : '' }; };
+      const pays = M.L('payment').filter(p => inR(p.date)).map(p => { const w = who(p.booking); return [p.date, 'Income', p.code, w.name, p.tip ? 'Tip' : w.svc || (p.gift ? 'Gift voucher' : p.kitty ? 'Group contribution' : 'Payment'), w.code, p.method || '', p.ref || '', num(p.amount), '']; });
+      const exps = M.L('expense').filter(e => inR(e.date)).map(e => [e.date, 'Expense', e.code, e.paidto || '', [e.cat, e.desc].filter(Boolean).join(': '), e.ref || '', e.method || '', e.receipt ? `Receipt: ${e.receipt}` : '', '', num(e.amount)]);
+      const refs = M.L('refund').filter(r => inR(r.date) && num(r.cash) > 0).map(r => { const w = who(r.booking); return [r.date, 'Refund', r.code, w.name, r.reason || 'Refund', w.code, r.method || '', r.ref || '', '', num(r.cash)]; });
+      const rows = [...pays, ...exps, ...refs].sort((x, z) => String(x[0]).localeCompare(String(z[0])));
+      const tin = pays.reduce((s, r) => s + r[8], 0), tex = exps.reduce((s, r) => s + r[9], 0), tref = refs.reduce((s, r) => s + r[9], 0);
+      const by = (arr, i, j) => { const mm = new Map(); arr.forEach(r => mm.set(r[i] || 'Not set', (mm.get(r[i] || 'Not set') || 0) + r[j])); return [...mm].sort((p, q2) => q2[1] - p[1]); };
+      const cats = (() => { const mm = new Map(); M.L('expense').filter(e => inR(e.date)).forEach(e => mm.set(e.cat || 'Other', (mm.get(e.cat || 'Other') || 0) + num(e.amount))); return [...mm].sort((p, q2) => q2[1] - p[1]); })();
+      return { a, b, rows, pays, exps, refs, tin, tex, tref, net: tin - tex - tref, inBy: by(pays, 6, 8), cats };
+    };
+    const show = () => { const d = data(); $('acsum').innerHTML = `<dl class="kv"><dt>Money in (${d.pays.length} payments)</dt><dd>${fmt(d.tin)}</dd><dt>Expenses (${d.exps.length})</dt><dd>${fmt(d.tex)}</dd><dt>Refunds (${d.refs.length})</dt><dd>${fmt(d.tref)}</dd><dt><b>Net</b></dt><dd class="big">${fmt(d.net)}</dd></dl>
+      <div class="sogrid" style="margin:10px 0 0"><div><b>Money in by method</b>${d.inBy.map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc(k)}</span><span>${fmt(v)}</span></div>`).join('') || '<p class="hint">None</p>'}</div><div><b>Expenses by category</b>${d.cats.map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc(k)}</span><span>${fmt(v)}</span></div>`).join('') || '<p class="hint">None</p>'}</div></div>`; };
+    sh.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { const [a, z] = b.dataset.ap.split('|'); $('acf').value = a; $('act').value = z; show(); });
+    $('acf').onchange = show; $('act').onchange = show; show();
+    const nm = d => `${(M.biz.name || 'jOsei Media Hub').replace(/[^\w ]+/g, '')} ${d.a} to ${d.b}`;
+    $('accsv').onclick = () => { const d = data(); downloadCSV(`${nm(d)} - all entries.csv`, [['Date', 'Type', 'Number', 'Client / paid to', 'Description', 'Booking', 'Method', 'Reference / note', 'Money in (GH₵)', 'Money out (GH₵)'], ...d.rows, [], ['', '', '', '', 'Totals', '', '', '', d.tin, d.tex + d.tref], ['', '', '', '', 'Net', '', '', '', d.net, '']]); };
+    $('acsumcsv').onclick = () => { const d = data(); downloadCSV(`${nm(d)} - summary.csv`, [['Summary', `${d.a} to ${d.b}`], ['Money in', d.tin], ['Expenses', d.tex], ['Refunds', d.tref], ['Net', d.net], [], ['Money in by method', ''], ...d.inBy, [], ['Expenses by category', ''], ...d.cats]); };
+    $('acprint').onclick = () => { const d = data(), w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print.', 'error');
+      w.document.write(`<title>${esc(nm(d))}</title><style>body{font:14px system-ui;margin:30px;color:#222}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border-bottom:1px solid #ddd;padding:5px;text-align:left}td.n,th.n{text-align:right}</style><h1>${esc(M.biz.name || 'jOsei Media Hub')}: income and expenses</h1><p>${esc(dayLabel(d.a))} to ${esc(dayLabel(d.b))}</p>
+        <table><tr><td>Money in</td><td class="n">${fmt(d.tin)}</td></tr><tr><td>Expenses</td><td class="n">${fmt(d.tex)}</td></tr><tr><td>Refunds</td><td class="n">${fmt(d.tref)}</td></tr><tr><th>Net</th><th class="n">${fmt(d.net)}</th></tr></table>
+        <h3>Expenses by category</h3><table>${d.cats.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${fmt(v)}</td></tr>`).join('')}</table>
+        <h3>All entries</h3><table><tr><th>Date</th><th>Type</th><th>No.</th><th>Who</th><th>Description</th><th>Method</th><th class="n">In</th><th class="n">Out</th></tr>${d.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${r[1]}</td><td>${esc(r[2] || '')}</td><td>${esc(r[3])}</td><td>${esc(r[4])}</td><td>${esc(r[6])}</td><td class="n">${r[8] === '' ? '' : fmt(r[8])}</td><td class="n">${r[9] === '' ? '' : fmt(r[9])}</td></tr>`).join('')}</table><script>print()<\/script>`); w.document.close(); };
+  });
+}
 /* ==========================================================
    The editor (any record) with the quick-booking extras
    ========================================================== */
@@ -3610,7 +3683,7 @@ function edit(kind, id, preset = {}, after) {
   if (isNew && kind === 'followup' && !v.due) v.due = today();
   if (isNew && kind === 'appt' && !v.date) v.date = today();
   if (isNew && ['booking', 'task'].includes(kind) && !v.staff && A() === 'staff') v.staff = store.me.name;
-  const fields = FORMS[kind].map(f => f[2] === 'pick' ? [f[0], f[1], f[2], { ...f[3], items: M.pickItems(f[3].items) }] : f);
+  const fields = formFields(kind).map(f => f[2] === 'pick' ? [f[0], f[1], f[2], { ...f[3], items: M.pickItems(f[3].items) }] : f);
   const c = { ...ctx(), readOnly: ro };
   const newClient = kind === 'booking' && isNew && !v.client;
   const NC = [['c_name', 'Client name', 'text', { req: 1 }], ['c_phone', 'Phone', 'tel', { req: 1 }], ['c_ctype', 'Client type', 'list:Client Types', { def: 'Individual' }], ['c_org', 'Company / organisation'], ['c_bday', 'Birthday (optional)', 'date']];
@@ -3658,7 +3731,7 @@ function edit(kind, id, preset = {}, after) {
     }
     const del = $('del'); if (del) del.onclick = () => { if (!confirm(kind === 'gallery' ? 'Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).' : `Delete this ${KINDS[kind][2].toLowerCase()}? It disappears for everyone.`)) return; M.remove(id); close(); toast('Deleted'); if (kind === 'gallery' && rec.folder) trashFile(store, rec.folder).catch(() => {}); if (['booking', 'client', 'job'].includes(kind) && arg === id) go(kind === 'job' ? 'work' : kind + 's'); if (kind === 'gallery') go('gallery'); };
     const sv = $('sv'); if (sv) sv.onclick = () => {
-      const d = readForm(form, FORMS[kind]);
+      const d = readForm(form, dataFields(kind));
       let clientId = d.client;
       if (newClient && mode === 'new') {
         const nc = { name: form.c_name.value.trim(), phone: form.c_phone.value.trim(), ctype: form.c_ctype.value, org: form.c_org.value.trim(), bday: form.c_bday.value };
@@ -3667,7 +3740,7 @@ function edit(kind, id, preset = {}, after) {
         clientId = hit ? hit.id : M.add('client', { ...nc, source: d.source || '', active: 'Active', pref: 'WhatsApp' });
         d.client = clientId;
       }
-      const miss = FORMS[kind].filter(f => f[3] && f[3].req && (d[f[0]] === '' || d[f[0]] === undefined)).map(f => f[1]);
+      const miss = dataFields(kind).filter(f => f[3] && f[3].req && (d[f[0]] === '' || d[f[0]] === undefined)).map(f => f[1]);
       if (miss.length) return toast('Please fill in: ' + miss.join(', '), 'error');
       if (kind === 'booking' && money()) {
         d.coupon = couponKey(d.coupon);
