@@ -50,6 +50,12 @@ const src = k => views.get(k) || thumbs.get(k) || ''; // pages and the preview
 const tsrc = k => thumbs.get(k) || views.get(k) || ''; // the tray and the page strip
 const album = () => (data.albums || []).find(a => a.id === P.album);
 const cover = () => (data.covers || []).find(c => c.id === P.cover);
+const bookCase = () => (data.cases || []).find(c => c.id === P.bcase) || null;
+const speed = () => (data.speeds || []).find(c => c.id === P.speed) || null;
+const extras = () => ({ case: bookCase(), speed: speed() }); // a case and a faster turnaround, priced with the book
+/** "+GH₵ 250" or "double the price" or "+ the book price again": what a faster turnaround costs, in words. */
+const speedCost = s => (s.mult ? (s.mult === 2 ? 'double the book price' : `${s.mult} × the book price`) : s.add ? '+' + fmt(s.add) : 'no extra cost');
+const daysText = d => { const m = String(d || '').match(/(\d+)\s*(?:-|–|to)?\s*(\d+)?/); if (!m) return ''; const a = +m[1], b = m[2] ? +m[2] : a; return a === b ? `${a} working day${a === 1 ? '' : 's'}` : `${a} to ${b} working days`; };
 const spreads = () => 1 + P.pages.length / 2; // the cover, then two pages a spread
 const photoOf = k => P.photos.find(x => x.k === k);
 
@@ -365,12 +371,14 @@ function specs(el, b) {
         <li><b>${a.pages} pages</b> included (${spreads} spreads)${a.extra ? `, then ${fmt(a.extra)} for every 2 more` : ''}</li>
         <li><b>${esc(c ? c.name : 'Photo cover')}</b>${kind && c && !c.name.toLowerCase().includes(kind.toLowerCase().split(' ')[0]) ? ` (${esc(kind.toLowerCase())})` : ''}: ${esc(COVER_INFO[c ? c.type : 'photo'] || '')}${c && c.price ? ` +${fmt(c.price)}` : ''}</li>
         <li>${P.title ? `<b>“${esc(P.title)}”</b> on the cover` : 'Your names or a date on the cover: type them below'}</li>
+        ${bookCase() ? `<li><b>${esc(bookCase().name)}</b>${bookCase().desc ? `: ${esc(bookCase().desc)}` : ''} +${fmt(bookCase().price)}</li>` : ''}
+        <li>${speed() ? `<b>⚡ ${esc(speed().name)}</b>: ready in about ${esc(daysText(speed().days))} (${esc(speedCost(speed()))})` : `Ready in about ${esc(daysText(data.days || '5-7'))}`}</li>
         <li>You see and flip through every page before you order</li>
         ${data.note ? `<li>${esc(data.note)}</li>` : ''}
       </ul><p class="pbgetp">${fmt(pr.one || 0)}<small> for this book</small></p></div></div>`;
   };
   const draw = () => {
-    const a = album(), c = cover(), pr = albumPrice(a, c, Math.max(a.pages, P.pages.length), 1);
+    const a = album(), c = cover(), pr = albumPrice(a, c, Math.max(a.pages, P.pages.length), 1, extras());
     el.innerHTML = `${top(b)}<a class="fback" href="#photobook">← Back to photobooks</a>
       <div class="pbspec"><div>${pending ? `<div class="pbmos"><span>${pendURLs().map(u => `<img src="${u}" alt="">`).join('')}</span><p><b>${pending.length} photo${pending.length === 1 ? '' : 's'}</b><small>They are read when you start designing.</small><label class="pbb sm">Change folder<input type="file" id="pbdir2" webkitdirectory multiple hidden></label></p></div>` : ''}<h2>${pending ? 'New album' : 'Choose your book'}</h2>
         <p class="pbrh">Album size</p>
@@ -379,7 +387,9 @@ function specs(el, b) {
         <label class="pbfld"><span>Small line under it (optional)</span><input id="pbsu" maxlength="60" placeholder="e.g. 12 December 2026" value="${esc(P.sub)}"></label>
         <div class="pbfld"><span>Spacing between photos</span><div class="pbgaps">${Object.entries(PB_GAPS).map(([k, n]) => `<button data-g="${k}" aria-pressed="${(P.gap || 'classic') === k}"><i class="g-${k}"><u></u><u></u><u></u><u></u></i>${esc(n)}</button>`).join('')}</div></div>
         <label class="pbchk"><input type="checkbox" id="pbhp" ${P.help ? 'checked' : ''}> Design it for me: I will add the photos, you lay out the pages</label>
-        <div class="pbtot"><span>${esc(a.name)}${c ? ` · ${esc(c.name)}` : ''}<br><small>${a.pages} pages included${a.extra ? `, ${fmt(a.extra)} for each 2 more` : ''}</small></span><b>${fmt(pr.one || 0)}</b></div>
+        ${(data.cases || []).length ? `<div class="pbfld"><span>Book case</span><div class="pbopts">${[{ id: '', name: 'No case', desc: 'The book on its own' }, ...data.cases].map(x => `<button data-bc="${esc(x.id)}" aria-pressed="${(bookCase() ? P.bcase : '') === x.id}"><b>${esc(x.name)}</b><small>${esc(x.desc || '')}</small><em>${x.id ? '+' + fmt(x.price) : 'Included'}</em></button>`).join('')}</div></div>` : ''}
+        ${(data.speeds || []).length ? `<div class="pbfld"><span>How fast do you need it?</span><div class="pbopts">${[{ id: '', name: 'Standard', days: data.days || '5-7', desc: '' }, ...data.speeds].map(x => `<button data-sp="${esc(x.id)}" aria-pressed="${(speed() ? P.speed : '') === x.id}"><b>${x.id ? '⚡ ' : ''}${esc(x.name)}</b><small>${esc(x.desc || ('Ready in about ' + daysText(x.days)))}</small><em>${x.id ? esc(speedCost(x)) : 'Included'}</em></button>`).join('')}</div><small class="pbhint">Working days are Monday to Saturday, counted from when you send your book.</small></div>` : ''}
+        <div class="pbtot"><span>${esc(a.name)}${c ? ` · ${esc(c.name)}` : ''}${bookCase() ? ` · ${esc(bookCase().name)}` : ''}${speed() ? ` · ${esc(speed().name)}` : ''}<br><small>${a.pages} pages included${a.extra ? `, ${fmt(a.extra)} for each 2 more` : ''}</small></span><b>${fmt(pr.one || 0)}</b></div>
         <a class="pbgo" href="#photobook/edit">${P.pages.length ? 'Back to my book' : 'Start designing'} →</a></div>
       <div>${youGet(a, c, pr)}${C.length ? `<p class="pbkick">THE COVER COLLECTION</p><h2>A beautiful beginning.</h2>
         <div class="pbtabs">${types.map(t => `<button data-t="${t}" aria-pressed="${t === tab}">${t === 'all' ? 'All' : esc(COVER_TYPES[t])}</button>`).join('')}</div>
@@ -388,8 +398,10 @@ function specs(el, b) {
     el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { P.album = x.dataset.a; save(); draw(); });
     el.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { P.cover = x.dataset.c; save(); draw(); });
     el.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { tab = x.dataset.t; draw(); });
+    el.querySelectorAll('[data-bc]').forEach(x => x.onclick = () => { P.bcase = x.dataset.bc; save(); draw(); });
+    el.querySelectorAll('[data-sp]').forEach(x => x.onclick = () => { P.speed = x.dataset.sp; save(); draw(); });
     el.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { P.gap = x.dataset.g; P.sp = { ...GAP_CM[P.gap] }; P.pages.forEach(p => delete p.sp); save(); draw(); });
-    const regets = () => { const g = el.querySelector('.pbget'); if (g) g.outerHTML = youGet(album(), cover(), albumPrice(album(), cover(), Math.max(album().pages, P.pages.length), 1)); };
+    const regets = () => { const g = el.querySelector('.pbget'); if (g) g.outerHTML = youGet(album(), cover(), albumPrice(album(), cover(), Math.max(album().pages, P.pages.length), 1, extras())); };
     el.querySelector('#pbti').oninput = e => { P.title = e.target.value; save(); regets(); };
     el.querySelector('#pbsu').oninput = e => { P.sub = e.target.value; save(); regets(); };
     el.querySelector('#pbhp').onchange = e => { P.help = e.target.checked; save(); };
@@ -461,7 +473,7 @@ function editor(el, b) {
   const $ = s => el.querySelector(s);
   const sp = $('#pbsp'), st = $('#pbst'), rb = $('#pbrb'), lb = $('#pblb'), ft = $('#pbft'), sb = $('#pbsel');
   const info = () => {
-    const u = usedKeys(), pr = albumPrice(a, cover(), P.pages.length, 1);
+    const u = usedKeys(), pr = albumPrice(a, cover(), P.pages.length, 1, extras());
     $('#pbinfo').textContent = `${a.name} · ${P.pages.length / 2} spreads · ${[...u.keys()].filter(k => views.has(k) || thumbs.has(k)).length}/${P.photos.length} photos used${pr.ok ? ' · ' + fmt(pr.one) : ''}`;
     $('#pbun1').disabled = hist.at <= 0; $('#pbre1').disabled = hist.at >= hist.list.length - 1;
   };
@@ -1272,13 +1284,13 @@ function check(a, b, goTo) {
   if (P.cs) { const d = slotDpi(photoOf(P.cs.k), a, [0, 0, 100, 100], P.cs.z); if (d && d < 100) soft.push({ at: 0, t: `Cover photo may print blurry (${d} dpi)` }); }
   const plain = [...blank].filter(n => P.pages[2 * n - 2].s.every(x => !x) && P.pages[2 * n - 1].s.every(x => !x)).map(n => ({ at: n, t: `Spread ${n}: nothing on it yet` }));
   const half = [...blank].filter(n => !plain.some(x => x.at === n)).map(n => ({ at: n, t: `Spread ${n}: one page is plain` }));
-  const pr = albumPrice(a, cover(), P.pages.length, P.qty);
+  const pr = albumPrice(a, cover(), P.pages.length, P.qty, extras());
   const help = P.help && P.photos.length;
   const block = !pr.ok || (!help && empty.length) || !P.photos.length;
   const m = document.createElement('div'); m.className = 'cgm';
   const list = (arr, cls) => arr.length ? `<ul class="pbiss ${cls}">${arr.slice(0, 12).map(x => `<li><button data-at="${x.at}">${esc(x.t)} →</button></li>`).join('')}${arr.length > 12 ? `<li>…and ${arr.length - 12} more</li>` : ''}</ul>` : '';
   m.innerHTML = `<div class="cgmb wide" role="dialog" aria-modal="true"><h2>${block ? 'Almost there' : 'Ready to order'}</h2>
-    <div class="fosum"><span class="pbcth${photoCover0() ? ' two' : ''}">${coverSpread(P, a, cover(), tsrc).join('')}</span><p><b>${esc(P.title || a.name)}</b><br>${esc(a.name)}${cover() ? ` · ${esc(cover().name)}` : ''} · ${P.pages.length} pages<br>${pr.ok ? `<b>${fmt(pr.one)}</b> a book` : esc(pr.msg)}</p></div>
+    <div class="fosum"><span class="pbcth${photoCover0() ? ' two' : ''}">${coverSpread(P, a, cover(), tsrc).join('')}</span><p><b>${esc(P.title || a.name)}</b><br>${esc(a.name)}${cover() ? ` · ${esc(cover().name)}` : ''} · ${P.pages.length} pages${bookCase() ? ` · ${esc(bookCase().name)}` : ''}${speed() ? `<br>⚡ ${esc(speed().name)}: ready in about ${esc(daysText(speed().days))}` : ''}<br>${pr.ok ? `<b>${fmt(pr.one)}</b> a book${pr.fast || pr.box ? ` <small>(book ${fmt(pr.book)}${pr.fast ? `, faster ${fmt(pr.fast)}` : ''}${pr.box ? `, case ${fmt(pr.box)}` : ''})</small>` : ''}` : esc(pr.msg)}</p></div>
     ${!P.photos.length ? '<p class="cgerr">Import your photos first.</p>' : ''}
     ${empty.length ? `<p class="cgnote">${help ? 'You asked us to design it, so we will fill these for you:' : 'Fill these boxes, or pick a layout with fewer boxes:'}</p>${list(empty, 'e')}` : ''}
     ${plain.length || half.length ? `<p class="cgnote">Before you order, look at these. Plain pages print as they are (the page colour only):</p>${list([...plain, ...half], 'w')}` : ''}
@@ -1301,7 +1313,7 @@ function check(a, b, goTo) {
   m.querySelectorAll('[data-at]').forEach(x => x.onclick = () => { close(); goTo(+x.dataset.at); });
   const fm = m.querySelector('#pbof');
   if (!fm) return;
-  const sum = () => { P.qty = Math.max(1, Math.min(20, +fm.qty.value || 1)); const p2 = albumPrice(a, cover(), P.pages.length, P.qty); m.querySelector('#pbsum').innerHTML = `Total <b>${fmt(p2.total)}</b>`; };
+  const sum = () => { P.qty = Math.max(1, Math.min(20, +fm.qty.value || 1)); const p2 = albumPrice(a, cover(), P.pages.length, P.qty, extras()); m.querySelector('#pbsum').innerHTML = `Total <b>${fmt(p2.total)}</b>`; };
   fm.qty.oninput = sum; sum();
   fm.querySelectorAll('[name=del]').forEach(r => r.onchange = () => { fm.address.hidden = fm.del.value !== 'delivery'; });
   fm.onsubmit = async e => {
@@ -1335,7 +1347,7 @@ function check(a, b, goTo) {
       const slot = s => (s && idx.has(s.k) ? { i: idx.get(s.k), x: Math.round(s.x), y: Math.round(s.y), z: +(+s.z || 1).toFixed(2) } : null);
       const v = visitor();
       const r = await api({
-        a: 'porder', v, proj: P.id, album: a.id, cover: P.cover, title: P.title, sub: P.sub, qty: P.qty, help: P.help, gap: P.gap,
+        a: 'porder', v, proj: P.id, album: a.id, cover: P.cover, bcase: bookCase() ? P.bcase : '', speed: speed() ? P.speed : '', title: P.title, sub: P.sub, qty: P.qty, help: P.help, gap: P.gap,
         photos: send.map(p => ({ id: P.up[p.k], n: p.name, w: p.w, h: p.h })), cs: slot(P.cs), cd: P.cd || '', cc: P.cc || '', cx: (P.cx || []).map(slot), pages: P.pages.map(p => ({ l: p.l, ...(p.l === 'u' ? { r: cleanRects(p.r) } : {}), ...(PB_FX[p.fx] ? { fx: p.fx } : {}), s: p.s.map(slot), t: p.t || '', ...(p.sp ? { sp: pbSpace(p.sp) } : {}), ...(p.bg ? { bg: { ...p.bg, k: undefined, i: p.bg.k && idx.has(p.bg.k) ? idx.get(p.bg.k) : undefined } } : {}), ...(p.band ? { band: p.band } : {}), ...(p.w && p.w.t ? { w: p.w } : {}) })), sp: P.sp ? pbSpace(P.sp) : null,
         name: who, phone: fm.phone.value.trim(), email: fm.email.value.trim(), delivery: fm.del.value, address: fm.address.value.trim(), notes: fm.notes.value.trim(),
         link: location.origin + location.pathname,

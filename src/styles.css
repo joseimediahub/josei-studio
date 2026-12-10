@@ -1630,3 +1630,9 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pbnglist button:hover,.pbnglist button.on{border-color:#d4a72c}.pbnglist button.on{box-shadow:0 0 0 2px #d4a72c}
 .pbnglist i{display:block;aspect-ratio:3/2;background:#2c2620 center/cover no-repeat}
 .pbnglist b{padding:0 8px;font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pbnglist small{padding:0 8px;font-size:11px;color:#9b9085}
+/* book case and turnaround choices */
+.pbopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.pbopts button{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1.5px solid #e2d8cb;border-radius:10px;background:#fff;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pbopts button[aria-pressed=true]{border-color:var(--pbo,#36013d);box-shadow:0 0 0 3px #36013d22}
+.pbopts b{font-size:13.5px}.pbopts small{color:#7d7268;font-size:12px;line-height:1.35}.pbopts em{margin-top:4px;font-style:normal;font-weight:600;font-size:12.5px;color:#8a6d1c}
+.pbhint{display:block;margin-top:6px;color:#7d7268;font-size:12px}

@@ -464,7 +464,9 @@ Deno.serve(async req => {
       const s = await settings(), biz = s.business || {};
       const albums = (s.store?.albums || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), w: +x.w || 30, h: +x.h || 30, price: +x.price, pages: Math.max(2, Math.round(+x.pages || 20)), extra: +x.extra || 0, desc: clean(x.desc, 200) }));
       const covers = (s.store?.covers || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), type: clean(x.type, 10), colour: clean(x.colour, 12), price: +x.price || 0, out: !!x.out }));
-      if (b.a === 'pbook') return reply(200, { albums, covers, frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      const cases = (s.store?.cases || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: Math.max(0, +x.price || 0), desc: clean(x.desc, 160) }));
+      const speeds = (s.store?.speeds || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), days: clean(x.days, 12), add: Math.max(0, +x.add || 0), mult: Math.max(0, Math.min(5, +x.mult || 0)), desc: clean(x.desc, 160) }));
+      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 12), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
       if (!albums.length) return reply(400, { error: 'Photobooks are not on sale yet. Please WhatsApp us.' });
       const who = clean(b.name, 80), proj = clean(b.proj, 40);
       if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
@@ -503,6 +505,9 @@ Deno.serve(async req => {
       // porder
       const al = albums.find((x: any) => x.id === clean(b.album, 24));
       const cv = covers.length ? covers.find((x: any) => x.id === clean(b.cover, 24)) : null;
+      // a case and a faster turnaround are optional; one that is no longer offered is refused, never priced from the page
+      const bc = b.bcase ? cases.find((x: any) => x.id === clean(b.bcase, 24)) : null, sp = b.speed ? speeds.find((x: any) => x.id === clean(b.speed, 24)) : null;
+      if ((b.bcase && !bc) || (b.speed && !sp)) return reply(400, { error: 'That case or turnaround is no longer offered. Please choose again.' });
       if (!al || (covers.length && !cv)) return reply(400, { error: 'Please choose your book and cover again.' });
       const phone = clean(b.phone, 30), email = clean(b.email, 120);
       if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone or WhatsApp number.' });
@@ -526,7 +531,7 @@ Deno.serve(async req => {
         const r = p.l === 'u' ? cleanRects(p.r) : null, boxes = r || PB_LAYOUTS[p.l].s;
         return { l: p.l, ...(r ? { r } : {}), ...((PB_FX as any)[p.fx] ? { fx: p.fx } : {}), s: boxes.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200), ...extras(p) };
       });
-      const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), pr = albumPrice(al, cv, pages.length, qty);
+      const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), pr = albumPrice(al, cv, pages.length, qty, { case: bc, speed: sp });
       if (!pr.ok) return reply(400, { error: pr.msg });
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
       const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
@@ -534,18 +539,18 @@ Deno.serve(async req => {
       const { data: pv } = await db.from('studio_private').select('value').eq('key', 'pbook').maybeSingle();
       const folder = ((pv?.value || {}) as any).dirs?.[proj]?.[0] || '';
       const help = !!b.help, title = clean(b.title, 60), sub = clean(b.sub, 60);
-      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(biz.pbDays || '5-7', today());
+      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(sp ? sp.days : biz.pbDays || '5-7', today());
       const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', track = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join('');
       const gap = PB_GAPS[b.gap] ? b.gap : 'classic';
       const id = await insert('order', {
         code, track, ready, date: today(), gtitle: 'Photobook maker', vid, name: who, phone, email,
         delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
-        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, title, sub, gap, sp: b.sp && typeof b.sp === 'object' ? pbSpace(b.sp) : null, cs: slot(b.cs), cd: /^[a-z]{2,12}$/.test(String(b.cd || '')) ? b.cd : '', cc: col(b.cc), cx: (Array.isArray(b.cx) ? b.cx : []).slice(0, 2).map(slot), pages, photos, folder, help, qty },
-        items: [{ id: photos[0].id, n: `${pages.length} pages`, p: al.id, product: `Photobook: ${al.name}${cv ? ' · ' + cv.name : ''} · ${pages.length} pages`, price: pr.one, qty }],
+        pbook: { album: { id: al.id, name: al.name, w: al.w, h: al.h }, cover: cv ? { id: cv.id, name: cv.name, type: cv.type, colour: cv.colour } : null, case: bc ? { id: bc.id, name: bc.name, price: bc.price } : null, speed: sp ? { id: sp.id, name: sp.name, days: sp.days, fast: pr.fast } : null, title, sub, gap, sp: b.sp && typeof b.sp === 'object' ? pbSpace(b.sp) : null, cs: slot(b.cs), cd: /^[a-z]{2,12}$/.test(String(b.cd || '')) ? b.cd : '', cc: col(b.cc), cx: (Array.isArray(b.cx) ? b.cx : []).slice(0, 2).map(slot), pages, photos, folder, help, qty },
+        items: [{ id: photos[0].id, n: `${pages.length} pages`, p: al.id, product: `Photobook: ${al.name}${cv ? ' · ' + cv.name : ''} · ${pages.length} pages${bc ? ' · ' + bc.name : ''}${sp ? ' · ' + sp.name : ''}`, price: pr.one, qty }],
         subtotal: pr.total, total: pr.total, paid: 0, status: 'New',
       });
       const to = String(biz.notifyPhone || '').trim();
-      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} sent a photobook (${al.name}, ${pages.length} pages${help ? ', wants us to design it' : ''}). ${code}, ${pr.total} cedis.`).catch(() => {});
+      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} sent a photobook (${al.name}, ${pages.length} pages${sp ? ', ' + sp.name.toUpperCase() : ''}${bc ? ', ' + bc.name : ''}${help ? ', wants us to design it' : ''}). ${code}, ${pr.total} cedis.`).catch(() => {});
       // The client's SMS: the order code, with links to track it and to share the book (only to a page on our own site).
       const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
       const fmtD = (x: string) => new Date(x + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });

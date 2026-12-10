@@ -319,8 +319,30 @@ export function parseCovers(text) {
   }));
 }
 export const coversText = list => (list || []).map(c => [c.name, c.type, c.colour, c.price || '', c.out ? 'out' : ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
-/** Price of a book: base price, plus each extra 2 pages over the included pages, plus the cover; times copies. */
-export function albumPrice(album, cover, pages, qty = 1) {
+const slug = (name, i, p) => p + (i + 1) + '-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10);
+/** Book cases: "name | price | short description". */
+export function parseCases(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0]).map(([name, price, desc], i) => ({ id: slug(name, i, 'k'), name: name.slice(0, 60), price: money(price), desc: String(desc || '').slice(0, 160) }));
+}
+export const casesText = list => (list || []).map(c => [c.name, c.price || 0, c.desc || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+/**
+ * Faster turnaround: "name | working days | extra | short description".
+ * The extra is an amount on top of each book (250), or times the book price (x2 = double).
+ */
+export function parseSpeeds(text) {
+  return String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0]).map(([name, days, extra, desc], i) => {
+    const m = String(extra || '').match(/^\s*[x×*]\s*([\d.]+)\s*$/i);
+    const mult = m ? Math.max(1, Math.min(5, +m[1] || 1)) : 0;
+    return { id: slug(name, i, 's'), name: name.slice(0, 60), days: String(days || '').replace(/[^\d\-– to]/g, '').trim().slice(0, 12) || '1', add: mult ? 0 : money(extra), mult, desc: String(desc || '').slice(0, 160) };
+  });
+}
+export const speedsText = list => (list || []).map(s => [s.name, s.days, s.mult ? 'x' + s.mult : s.add || 0, s.desc || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+
+/**
+ * Price of a book: base price, plus each extra 2 pages over the included pages, plus the cover;
+ * then a faster turnaround (an amount on top, or times that), plus a case; times copies.
+ */
+export function albumPrice(album, cover, pages, qty = 1, opt = {}) {
   if (!album) return { ok: false, total: 0, msg: 'Please choose a book.' };
   pages = Math.round(num(pages)); qty = Math.max(1, Math.min(20, Math.round(num(qty) || 1)));
   if (pages < 2 || pages % 2) return { ok: false, total: 0, msg: 'A book needs an even number of pages.' };
@@ -328,8 +350,11 @@ export function albumPrice(album, cover, pages, qty = 1) {
   if (pages < album.pages) return { ok: false, total: 0, msg: `This book has at least ${album.pages} pages.` };
   if (cover && cover.out) return { ok: false, total: 0, msg: `The ${cover.name} cover is out of stock.` };
   const extraPages = pages - album.pages;
-  const one = money(num(album.price) + (extraPages / 2) * num(album.extra) + num(cover && cover.price));
-  return { ok: true, one, extraPages, total: money(one * qty), msg: '' };
+  const book = money(num(album.price) + (extraPages / 2) * num(album.extra) + num(cover && cover.price));
+  const sp = opt.speed || null, bc = opt.case || null;
+  const fast = sp ? money(sp.mult ? book * (sp.mult - 1) : num(sp.add)) : 0, box = bc ? money(bc.price) : 0;
+  const one = money(book + fast + box);
+  return { ok: true, one, book, fast, box, extraPages, total: money(one * qty), msg: '' };
 }
 /** Page layouts: photo slots as [left, top, width, height] in % of the page. */
 export const PB_LAYOUTS = {
