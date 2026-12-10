@@ -11,7 +11,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], maint: ['MT-', 4, 'Maintenance'], refund: ['RFN-', 4, 'Refund'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'], venue: ['VN-', 3, 'Venue'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -242,7 +242,7 @@ export const FORMS = {
   booking: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['service', 'Service', 'list:Services', { req: 1 }], ['etype', 'Event type', 'list:Event Types'],
     ['package', 'Package', 'pick', { items: 'rate', wide: 1, ph: 'Search packages…' }], ['qty', 'Qty / hours / days', 'num', { def: 1 }],
-    ['sdate', 'Shoot / event date', 'date'], ['stime', 'Start time', 'time'], ['etime', 'End time', 'time'], ['loc', 'Location'],
+    ['sdate', 'Shoot / event date', 'date'], ['stime', 'Start time', 'time'], ['etime', 'End time', 'time'], ['loc', 'Location', 'text', { dl: 'jsvenues', hint: 'Type to pick a saved venue' }],
     ['ddate', 'Client needs it by (optional)', 'date'], ['express', 'Express editing', 'select', { options: [['', 'Standard'], ['48h', 'Within 48 hours'], ['24h', 'Within 24 hours']] }],
     ['extras', 'Extras / custom (GH₵)', 'money'], ['transport', 'Transport (GH₵)', 'money'], ['discount', 'Discount (GH₵)', 'money'], ['coupon', 'Coupon code (optional)', 'text', { hint: 'Fills in the discount when it is empty' }],
     ['pprice', 'Package price (leave empty to use the rate)', 'money'], ['depp', 'Deposit %', 'pct', { hint: 'Empty = the usual deposit' }],
@@ -395,7 +395,7 @@ export const FORMS = {
   ],
   appt: [
     ['date', 'Date', 'date', { req: 1 }], ['time', 'Time', 'time'], ['type', 'Type', 'list:Appointment Types', { def: 'Client Meeting' }], ['title', 'Title / purpose', 'text', { req: 1 }],
-    ['client', 'Client (optional)', 'pick', { items: 'client', wide: 1 }], ['staff', 'Staff', 'staff'], ['loc', 'Location'], ['status', 'Status', 'list:Appointment Status', { def: 'Scheduled' }], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['client', 'Client (optional)', 'pick', { items: 'client', wide: 1 }], ['staff', 'Staff', 'staff'], ['loc', 'Location', 'text', { dl: 'jsvenues' }], ['status', 'Status', 'list:Appointment Status', { def: 'Scheduled' }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   coupon: [
     ['ccode', 'Code clients type', 'text', { req: 1, hint: 'e.g. XMAS10. Not case sensitive' }], ['type', 'Discount', 'select', { options: [['pct', 'Percentage (%)'], ['amt', 'Fixed amount (GH₵)']], def: 'pct', req: 1 }],

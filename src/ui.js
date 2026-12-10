@@ -57,7 +57,7 @@ export function field(f, v, ctx) {
   const t = { num: 'text', money: 'text', pct: 'text' }[type] || type;
   const im = ['num', 'money', 'pct'].includes(type) ? ' inputmode="decimal"' : type === 'tel' ? ' inputmode="tel"' : '';
   const shown = type === 'pct' && val !== '' && num(val) <= 1 ? Math.round(num(val) * 100) : val;
-  return wrap(`<input name="${k}" type="${t}"${im} value="${esc(shown)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''} autocomplete="off"${ro}>`);
+  return wrap(`<input name="${k}" type="${t}"${im} value="${esc(shown)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.dl ? ` list="${esc(o.dl)}"` : ''} autocomplete="off"${ro}>`);
 }
 
 /** Wire up every search picker inside `root`. items: [{id, label, sub}] */

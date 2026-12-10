@@ -67,7 +67,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -178,13 +178,14 @@ function render() {
   if (!$('main')) shell();
   M.refresh();
   chrome();
+  venueList();
   if (!store.me) {
     $('main').innerHTML = store.staff.length || store.ver > 2 ? `<div class="card"><h1>You're signed in, but not on the team yet</h1><p class="sub">Signed in as ${esc(store.email)}. Ask George to add you under Team, then pull to refresh.</p><div class="row" style="margin-top:12px"><button class="btn" id="rs">Try again</button><button class="btn" id="so2">Sign out</button></div></div>` : '<p class="empty">Loading…</p>';
     const rs = $('rs'); if (rs) rs.onclick = () => store.resync();
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -406,6 +407,28 @@ function wireHeroPics() {
     const l = myPics(); await saveHeroPics([]); const paths = l.map(p => p.path).filter(Boolean); if (paths.length) bucket().remove(paths).catch(() => {});
   };
 }
+/* Today's priorities (like Fotostudio's assistant): the few things that matter most today, most urgent first. */
+function prioCard() {
+  if (A() === 'staff') return '';
+  const t = today(), P = [], nm = b => { const c = M.clientOf(b); return c ? c.nick || c.name : b.code; };
+  const days = d => okDate(d) ? daysBetween(t, d) : 999;
+  const live = M.L('booking').filter(b => !['Cancelled', 'Lost', 'Completed'].includes(b.status));
+  for (const b of live) {
+    const d = days(b.sdate);
+    if (b.status === 'New Enquiry' && !b.qsent) P.push([90 - Math.min(20, days(b.edate) < 0 ? -days(b.edate) : 0), '📩', `Reply to ${nm(b)}'s enquiry${b.sdate ? ` (${dayLabel(b.sdate)})` : ''}`, b.id]);
+    else if (b.qsent && !b.qacc && ['New Enquiry', 'Quote Sent'].includes(b.status) && daysBetween(String(b.qsent).slice(0, 10), t) >= 3) P.push([60, '📝', `Follow up the quote for ${nm(b)} (sent ${ago(b.qsent)})`, b.id]);
+    if (d >= 0 && d <= 1 && ['Confirmed', 'Awaiting Deposit', 'Rescheduled'].includes(b.status)) P.push([100 - d, '📸', `${d ? 'Tomorrow' : 'Today'}: ${b.etype || b.service || 'shoot'} for ${nm(b)}${b.stime ? ' at ' + b.stime : ''}. Check gear and the place.`, b.id]);
+    if (money() && b.status === 'Awaiting Deposit' && d >= 0 && d <= 7) P.push([85 - d, '💰', `Deposit still not paid for ${nm(b)}: shoot ${dayLabel(b.sdate)}`, b.id]);
+  }
+  for (const k of M.L('contract')) if (!k.signed && !['Draft', 'Void'].includes(k.status)) { const b = M.booking(k.booking) || M.booking((M.job(k.job) || {}).booking); if (b && days(b.sdate) >= 0 && days(b.sdate) <= 14) P.push([75, '✍️', `${nm(b)} has not signed "${k.title}" yet`, k.id]); }
+  for (const j of M.L('job')) { if (['Delivered', 'Closed', 'Cancelled'].includes(j.status)) continue; const d = days(M.jobDue(j)); if (d <= 2) { const b = M.booking(j.booking); P.push([d < 0 ? 95 : 80 - d, d < 0 ? '⏰' : '🎞️', d < 0 ? `Delivery is ${-d} day${d === -1 ? '' : 's'} late: ${b ? nm(b) : j.code}` : `Deliver ${b ? nm(b) : j.code}'s photos ${d ? `in ${d} day${d === 1 ? '' : 's'}` : 'today'}`, j.id]); } }
+  for (const g of M.L('gallery')) { const d = days(g.expire); if (g.pub !== 'No' && d >= 0 && d <= 3) P.push([50, '⌛', `Gallery "${g.title}" closes ${d ? `in ${d} day${d === 1 ? '' : 's'}` : 'today'}: remind the client`, g.id]); }
+  if (money()) for (const g of M.L('gift')) if (g.status === 'Unpaid' && daysBetween(g.made || t, t) >= 1) P.push([55, '🎁', `Collect payment for ${g.from}'s gift voucher (${fmt(g.amount)})`, null, 'coupons']);
+  if (!P.length) return '';
+  P.sort((a, b) => b[0] - a[0]);
+  return `<section class="card mb prio"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Today's priorities</h2><small class="sub">${P.length} thing${P.length === 1 ? '' : 's'} to do</small></div>
+    <div class="list">${P.slice(0, 7).map(([, i, l, id, pg]) => `<button class="li" ${id ? `data-open="${id}"` : `data-go="${pg}"`}><span class="prico">${i}</span><div class="m"><b>${esc(l)}</b></div></button>`).join('')}</div>${P.length > 7 ? `<p class="hint">and ${P.length - 7} more.</p>` : ''}</section>`;
+}
 function home() {
   const t = today(), S = M.S, me = store.me, mon = t.slice(0, 7);
   const bks = M.L('booking'), live = bks.filter(b => LIVE.includes(b.status) || b.status === 'Awaiting Deposit');
@@ -443,7 +466,7 @@ function home() {
       ${money() ? stat('invoices', 'inv', 'i-red', 'Owed to us', fmt(owed), 'Invoices', `<em class="${owing.length ? 'bad' : ''}">${owing.length} client${owing.length === 1 ? '' : 's'}</em>`) : ''}
       ${stat('equipment', 'cam', 'i-gold', 'Equipment', `${free} of ${eq.length} free`, 'Manage equipment', `<em class="${att.cos.length ? 'bad' : ''}">${att.cos.length ? att.cos.length + ' overdue' : (eq.length - free) + ' out'}</em>`)}
     </div>
-    ${setupCard()}${money() ? yearCard() : ''}
+    ${prioCard()}${setupCard()}${money() ? yearCard() : ''}
     <div class="grid g2 mb">
       ${card('Upcoming bookings', listOr(upcoming, b => bookingLi(b), 'No shoots in the next 2 weeks.', 6), `<small>next 14 days</small>`)}
       ${card('Recent activity', activity.length ? `<div class="list">${activity.map(r => { const [a, b] = actLabel(r); return `<button class="li" data-open="${r.id}"><span class="actv">${ic(actIcon[r.kind] || 'edit')}</span><div class="m"><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`; }).join('')}</div>` : '<p class="empty">Nothing yet.</p>')}
@@ -577,7 +600,7 @@ function bookingView() {
     ${can('booking') ? `<div class="row mb"><label class="fld" style="flex-direction:row;align-items:center;gap:8px">Move to <select id="bst" style="width:auto">${statuses.map(s => `<option${s === b.status ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
       ${wa ? `<a class="btn wa sm" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c && m.balance > 0 && (store.settings.pay || {}).on ? `<a class="btn sm" href="${M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, you can pay for ${b.code} here by MoMo or card:\n\n${publicLink('pay', b.id)}`))}" target="_blank" rel="noopener">${ic('money')}Payment link</a>` : ''}${c && c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}</div>` : ''}
     <div class="grid g2 mb">
-      ${card('Details', `<div class="det">${D('Client', c ? `${c.name} (${c.code})` : '')}${D('Phone', c && c.phone)}${D('Shoot date', b.sdate && dayLabel(b.sdate, true))}${D('Time', [timeLabel(b.stime), timeLabel(b.etime)].filter(Boolean).join(' – '))}${D('Location', b.loc)}
+      ${card('Details', `<div class="det">${D('Client', c ? `${c.name} (${c.code})` : '')}${D('Phone', c && c.phone)}${D('Shoot date', b.sdate && dayLabel(b.sdate, true))}${D('Time', [timeLabel(b.stime), timeLabel(b.etime)].filter(Boolean).join(' – '))}${D('Location', b.loc)}${(v => v ? `<div class="venbox"><a href="${esc(mapLink(v))}" target="_blank" rel="noopener">${ic('pin')}Directions</a>${v.fee ? ` · Venue fee ${fmt(v.fee)}` : ''}${v.contact ? ` · ${esc(v.contact)}` : ''}${v.notes ? `<small>${esc(v.notes)}</small>` : ''}</div>` : '')(venueOf(b.loc))}
         ${D('Client needs it by', b.ddate && dayLabel(b.ddate))}${D('Express editing', b.express && `Within ${b.express.replace('h', ' hours')}`)}${D('Quantity', num(b.qty) > 1 ? b.qty : '')}${D('Assigned staff', b.staff)}${D('Enquiry date', b.edate && dayLabel(b.edate))}${D('Source', b.source)}</div>
         ${b.notes ? `<p class="note" style="margin-top:10px">${esc(b.notes)}</p>` : ''}${c ? `<button class="more" data-go="client" data-arg="${c.id}">Open client →</button>` : ''}`)}
       ${money() ? card('Money', `<dl class="kv"><dt>Package</dt><dd>${fmt(m.pprice)}</dd>${num(b.extras) ? `<dt>Extras</dt><dd>${fmt(b.extras)}</dd>` : ''}${num(b.transport) ? `<dt>Transport</dt><dd>${fmt(b.transport)}</dd>` : ''}${m.express ? `<dt>Express</dt><dd>${fmt(m.express)}</dd>` : ''}${num(b.discount) ? `<dt>Discount${b.coupon ? ' (' + esc(b.coupon) + ')' : ''}</dt><dd>−${fmt(b.discount)}</dd>` : ''}
@@ -638,14 +661,29 @@ function clients() {
   if (g === 'inactive') rows = rows.filter(x => x.c.active === 'Inactive');
   if (g === 'yes') rows = rows.filter(x => x.c.updates === 'Yes');
   if (g === 'bmon') rows = rows.filter(x => String(x.c.bday || '').slice(5, 7) === t.slice(5, 7)).sort((a, b) => String(a.c.bday).slice(8).localeCompare(String(b.c.bday).slice(8)));
+  if (g === 'best' && money()) return bestClients(rows, t);
   if (g !== 'bmon') rows.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name)));
   return `<div class="ph"><div><h1>Clients</h1><p class="sub">${M.L('client').length} clients · ${M.L('client').filter(c => c.updates === 'Yes').length} said yes to offers</p></div><div class="row">${A() === 'admin' ? `<button class="btn" id="promob">${ic('bell')}Send a promo</button>` : ''}${can('client', true) ? `<button class="btn pri" data-new="client">${ic('plus')}New client</button>` : ''}</div></div>
-    ${tabBar('cl', [['all', 'All'], ['vip', 'VIP & repeat'], money() && ['owing', 'Owing'], ['leads', 'Leads'], ['yes', 'Said yes to offers'], ['bmon', 'Birthdays this month'], ['inactive', 'Inactive']].filter(Boolean), 'all')}
+    ${tabBar('cl', [['all', 'All'], money() && ['best', 'Best clients'], ['vip', 'VIP & repeat'], money() && ['owing', 'Owing'], ['leads', 'Leads'], ['yes', 'Said yes to offers'], ['bmon', 'Birthdays this month'], ['inactive', 'Inactive']].filter(Boolean), 'all')}
     <section class="card">${filt('cl', 'Search by name, phone, code, company…')}
     ${rows.length ? `<div class="list">${rows.map(({ c, s }) => `<button class="li" data-open="${c.id}" data-row="cl" data-find="${esc(c.phone + ' ' + c.wa + ' ' + c.email)}"><div class="av">${initials(c.name)}</div><div class="m"><b>${esc(c.name)}</b><small>${esc([c.code, c.phone, c.org, c.loc].filter(Boolean).join(' · '))}</small></div>
       <div class="r">${chip(s.tier.includes('VIP') ? 'c-purple' : s.tier === 'Repeat Client' ? 'c-blue' : s.tier === 'Lead' ? 'c-grey' : 'c-green', s.tier)}${money() && s.owed > 0 ? `<small style="color:var(--red)">${fmt(s.owed)} owed</small>` : ''}</div></button>`).join('')}</div>` : '<p class="empty">No clients here.</p>'}</section>`;
 }
 
+/* Best clients (Fotostudio-style): who spends most, who comes back, who has gone quiet. */
+const clientSeg = (s, t) => !s.jobs ? '' : s.lastJob && daysBetween(s.lastJob, t) > 365 ? 'Sleeping' : s.jobs >= 2 ? 'Loyal' : 'One-off';
+function bestClients(rows, t) {
+  const seg = tabs.seg || 'all', all = rows.filter(x => x.s.spent > 0).map(x => ({ ...x, g: clientSeg(x.s, t), avg: x.s.jobs ? x.s.spent / x.s.jobs : x.s.spent }));
+  const n = k => all.filter(x => x.g === k).length, tot = sum(all, x => x.s.spent);
+  const list = all.filter(x => seg === 'all' || x.g === seg).sort((a, b) => b.s.spent - a.s.spent);
+  const top10 = sum(all.slice().sort((a, b) => b.s.spent - a.s.spent).slice(0, Math.max(1, Math.ceil(all.length / 10))), x => x.s.spent);
+  const hint = { Loyal: 'Two or more shoots, the last one within a year. Thank them: a loyalty code or first pick of mini-session times.', 'One-off': 'One shoot so far. A good time to offer the next session (family, anniversary, graduation).', Sleeping: 'No shoot for over a year. Send a "we miss you" campaign or a special offer.' }[seg] || `Your top 10% of clients brought in ${tot ? Math.round(top10 / tot * 100) : 0}% of client money.`;
+  return `<div class="ph"><div><h1>Best clients</h1><p class="sub">${all.length} paying clients · ${fmt(tot)} in all · ${fmt(all.length ? Math.round(tot / sum(all, x => x.s.jobs || 1)) : 0)} average sale</p></div><div class="row"><button class="btn" data-tab="cl:all">← All clients</button></div></div>
+    <div class="tabs" role="group" aria-label="Groups">${[['all', `All (${all.length})`], ['Loyal', `💜 Loyal (${n('Loyal')})`], ['One-off', `One-off (${n('One-off')})`], ['Sleeping', `😴 Sleeping (${n('Sleeping')})`]].map(([k, l]) => `<button data-tab="seg:${k}" aria-pressed="${seg === k}">${l}</button>`).join('')}</div>
+    <p class="hint" style="margin:8px 0 12px">${esc(hint)}</p>
+    <section class="card">${list.length ? `<div class="tw"><table><thead><tr><th>#</th><th>Client</th><th>Group</th><th class="n">Shoots</th><th class="n">Spent</th><th class="n">Average</th><th>Last shoot</th></tr></thead><tbody>
+      ${list.map((x, i) => `<tr data-open="${x.c.id}"><td>${i + 1}</td><td><b>${esc(x.c.name)}</b></td><td>${chip(x.g === 'Loyal' ? 'c-purple' : x.g === 'Sleeping' ? 'c-grey' : 'c-blue', x.g)}</td><td class="n">${x.s.jobs}</td><td class="n">${fmt(x.s.spent)}</td><td class="n">${fmt(Math.round(x.avg))}</td><td>${x.s.lastJob ? esc(dayLabel(x.s.lastJob)) : '–'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No clients in this group.</p>'}</section>`;
+}
 function clientView() {
   const c = M.client(arg); if (!c) return `<p class="empty">Client not found. <button class="more" data-go="clients">Back</button></p>`;
   const t = today(), s = M.stats(c, t);
@@ -952,6 +990,31 @@ function daysOffSheet() {
   });
 }
 /* ---------- Mini sessions: short back-to-back slots on one day, booked online at #mini/<id> ---------- */
+/* ---------- Venues: places you shoot often, with directions and what to know ---------- */
+const venueOf = loc => { const k = String(loc || '').trim().toLowerCase(); return k ? M.L('venue').find(v => String(v.name).trim().toLowerCase() === k) : null; };
+const mapLink = v => v.map || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([v.name, v.area].filter(Boolean).join(', '))}`;
+function venueList() { let d = document.getElementById('jsvenues'); if (!d) { d = document.createElement('datalist'); d.id = 'jsvenues'; document.body.appendChild(d); } d.innerHTML = M.L('venue').map(v => `<option value="${esc(v.name)}">${esc(v.area || '')}</option>`).join(''); }
+function venues() {
+  const all = M.L('venue').sort((a, b) => String(a.name).localeCompare(String(b.name))), bks = M.L('booking');
+  const used = v => bks.filter(b => venueOf(b.loc) === v).length;
+  return `<div class="ph"><div><h1>Venues</h1><p class="sub">Places you shoot often: directions, fees and what to know before you go. Pick them as a booking's location.</p></div>${can('booking', true) ? `<button class="btn pri" id="vnnew">${ic('plus')}New venue</button>` : ''}</div>
+    <section class="card">${all.length ? `<div class="list">${all.map(v => `<div class="li" style="cursor:auto"><span class="actv">${ic('pin')}</span><div class="m"><b>${esc(v.name)}</b><small>${esc([v.area, v.fee ? 'Fee ' + fmt(v.fee) : '', `${used(v)} shoot${used(v) === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</small>${v.notes ? `<small style="white-space:pre-line">${esc(v.notes)}</small>` : ''}</div>
+      <div class="row" style="gap:4px"><a class="btn sm" href="${esc(mapLink(v))}" target="_blank" rel="noopener">Map</a>${can('booking', true) ? `<button class="btn sm" data-vned="${v.id}">${ic('edit')}</button>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No venues yet. Add the churches, hotels, parks and halls you shoot at.</p>'}</section>`;
+}
+venues.after = () => { const n = $('vnnew'); if (n) n.onclick = () => venueSheet(); document.querySelectorAll('[data-vned]').forEach(b => b.onclick = () => venueSheet(b.dataset.vned)); };
+function venueSheet(id) {
+  const v = id ? M.get(id) : {};
+  open(`<div class="sh"><h2>${id ? 'Edit' : 'New'} venue</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="vnf">
+    <label class="fld"><span>Name <b class="req">*</b></span><input name="name" required value="${esc(v.name || '')}" placeholder="e.g. Bolga Catholic Cathedral"></label><label class="fld"><span>Town / area</span><input name="area" value="${esc(v.area || '')}"></label>
+    <label class="fld wide"><span>Google Maps link (optional)</span><input name="map" type="url" value="${esc(v.map || '')}" placeholder="Paste a link from Google Maps"></label>
+    <label class="fld"><span>Venue fee or permit (GH₵)</span><input name="fee" inputmode="decimal" value="${esc(v.fee || '')}"></label><label class="fld"><span>Contact person / phone</span><input name="contact" value="${esc(v.contact || '')}"></label>
+    <label class="fld wide"><span>What to know</span><textarea name="notes" rows="4" placeholder="Parking, power sockets, best light, rules, where to change…">${esc(v.notes || '')}</textarea></label>
+    <div class="fa">${id ? '<button type="button" class="btn l del" id="vndel">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('vnf').onsubmit = e => { e.preventDefault(); const f = e.target, d = { name: f.name.value.trim(), area: f.area.value.trim(), map: f.map.value.trim(), fee: num(f.fee.value) || '', contact: f.contact.value.trim(), notes: f.notes.value.trim() }; if (id) M.save('venue', id, d); else M.add('venue', d); close(); toast('Saved', 'ok'); render(); };
+    const del = $('vndel'); if (del) del.onclick = () => { if (confirm('Delete this venue? Bookings keep their location text.')) { M.remove(id); close(); render(); } };
+  });
+}
 function minis() {
   const t = today(), all = M.L('mini').sort((a, b) => String(b.date).localeCompare(String(a.date))), here = location.origin + location.pathname;
   const bk = m => M.L('booking').filter(b => b.mini === m.id && !['Cancelled', 'Lost'].includes(b.status));
@@ -975,7 +1038,7 @@ function miniSheet(id) {
   open(`<div class="sh"><h2>${id ? 'Edit' : 'New'} mini session</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="mnf">
     ${F('title', 'Name', 'text', 'required placeholder="e.g. Christmas minis"')}${F('date', 'Day', 'date', 'required')}${F('from', 'First start', 'time', 'required')}${F('to', 'Last finish', 'time', 'required')}
     ${F('len', 'Minutes per session', 'number', 'min="5" required')}${F('gap', 'Break between (minutes)', 'number', 'min="0"')}${F('price', 'Price (GH₵)', 'number', 'min="0"')}${F('dep', 'Pay when booking (GH₵, 0 = pay later)', 'number', 'min="0"')}
-    ${F('loc', 'Place')}${F('incl', 'Included', 'text', 'placeholder="e.g. 5 edited photos, 1 outfit"')}${F('cover', 'Cover photo (Google Drive file ID, optional)')}
+    ${F('loc', 'Place', 'text', 'list="jsvenues"')}${F('incl', 'Included', 'text', 'placeholder="e.g. 5 edited photos, 1 outfit"')}${F('cover', 'Cover photo (Google Drive file ID, optional)')}
     <label class="fld"><span>Show on the booking page</span><select name="on"><option${m.on !== 'No' ? ' selected' : ''}>Yes</option><option${m.on === 'No' ? ' selected' : ''}>No</option></select></label>
     ${F('desc', 'Description', 'area')}<p class="hint wide" id="mnn"></p>
     <div class="fa">${id ? '<button type="button" class="btn l del" id="mndel">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
