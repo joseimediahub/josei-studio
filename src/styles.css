@@ -1907,3 +1907,8 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .me h2 small{font-weight:400;margin-left:6px}
 .bkoff{background:#fdecec;color:#a12;padding:12px;border-radius:12px;margin:12px 0 0}
 .caloff{background:repeating-linear-gradient(135deg,#0000 0 6px,#c0392b14 6px 12px)!important}
+/* instant reels */
+.rlpick figure{position:relative;cursor:pointer;opacity:.75}.rlpick figure.on{opacity:1;outline:3px solid var(--brand);outline-offset:-3px}
+.rlpick figure b{position:absolute;top:6px;left:6px;background:var(--brand);color:#fff;border-radius:99px;min-width:24px;height:24px;display:grid;place-items:center;font-size:12px}
+.rlbar{height:10px;border-radius:9px;background:var(--line,#eee);overflow:hidden}.rlbar i{display:block;height:100%;width:0;background:var(--brand);transition:width .3s}
+.rlvid{display:block;margin:0 auto;max-height:60vh;aspect-ratio:9/16;border-radius:14px;background:#000}

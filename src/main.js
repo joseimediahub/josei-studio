@@ -1637,6 +1637,49 @@ function galShareSheet(g) {
 }
 /* "Ready to publish?" — drafts are hidden from clients until this. */
 /* Pick the cover from the gallery's photos (like Pixieset's "Change cover"). */
+/* Instant reels: pick photos, add words and music, get a 9:16 video made on this device. */
+function reelSheet(gid) {
+  const g = M.get(gid), sets = (g.sets || []).filter(s => (s.files || []).some(f => !f.v || f.po));
+  if (!sets.length) return toast('Add photos first.', 'error');
+  const favs = new Set(Object.values(gstat(g).fav || {}).flatMap(p => p.ids || p.f || []));
+  let si = 0, pick = sets.flatMap(s => s.files.filter(f => !f.v).map(f => f.id)).filter(id => favs.has(id)).slice(0, 12);
+  if (pick.length < 6) pick = [...new Set([...pick, ...sets[0].files.filter(f => !f.v).slice(0, 10).map(f => f.id)])].slice(0, 10);
+  let music = null;
+  const grid = () => sets[si].files.filter(f => !f.v).slice(0, 600).map(f => { const n = pick.indexOf(f.id); return `<figure data-rp="${f.id}" class="${n >= 0 ? 'on' : ''}">${tImg(f.id, 240)}${n >= 0 ? `<b>${n + 1}</b>` : ''}</figure>`; }).join('');
+  const biz = M.biz || {};
+  open(`<div class="sh"><h2>Make a reel</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Tap photos in the order you want them (up to 30). The video is made on this device, ready for Instagram, TikTok and WhatsApp Status.</p>
+    ${sets.length > 1 ? `<div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-rs="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+    <div class="pgrid rlpick" id="rlg">${grid()}</div><p class="hint" id="rln"></p>
+    <form class="form" id="rlf"><label class="fld"><span>Title card</span><input name="title" value="${esc(g.title || '')}" maxlength="60"></label><label class="fld"><span>Under the title</span><input name="sub" value="${esc(g.date ? dayLabel(g.date, true) : '')}" maxlength="80"></label>
+      <label class="fld"><span>End card</span><input name="end" value="${esc(biz.name || 'jOsei Media Hub')}" maxlength="60"></label><label class="fld"><span>Under it</span><input name="endSub" value="${esc(biz.whatsapp ? 'Book: ' + biz.whatsapp : '')}" maxlength="80"></label>
+      <label class="fld"><span>Seconds per photo</span><select name="secs"><option value="1.5">1.5 (fast)</option><option value="2.5" selected>2.5</option><option value="3.5">3.5 (slow)</option></select></label>
+      <label class="fld"><span>Card colour</span><input name="color" type="color" value="#3b1145"></label>
+      <label class="fld wide"><span>Music (optional, an MP3 or M4A on this device)</span><input name="music" type="file" accept="audio/*"></label>
+      <div class="wide" id="rlout"></div>
+      <div class="fa"><button type="button" class="btn" data-close>Close</button><button class="btn pri" id="rlgo">${ic('cam')}Make the reel</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const paint = () => { $('rlg').innerHTML = grid(); $('rln').textContent = `${pick.length} photo${pick.length === 1 ? '' : 's'} chosen · about ${Math.round(pick.length * (+$('rlf').secs.value) + 4.6)} seconds`; wireGrid(); };
+    const wireGrid = () => $('rlg').querySelectorAll('[data-rp]').forEach(f => f.onclick = () => { const id = f.dataset.rp, n = pick.indexOf(id); if (n >= 0) pick.splice(n, 1); else if (pick.length < 30) pick.push(id); else toast('30 photos at most', 'error'); paint(); });
+    sh.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { si = +b.dataset.rs; sh.querySelectorAll('[data-rs]').forEach(x => x.setAttribute('aria-pressed', x === b)); paint(); });
+    const f = $('rlf'); f.secs.onchange = paint; f.music.onchange = () => { music = f.music.files[0] || null; };
+    paint();
+    f.onsubmit = async e => {
+      e.preventDefault(); if (pick.length < 2) return toast('Choose at least 2 photos', 'error');
+      const { makeReel, canMakeReel } = await import('./reel.js');
+      if (!canMakeReel()) return toast('This browser cannot make videos. Try Chrome.', 'error');
+      const go = $('rlgo'), out = $('rlout'); go.disabled = true;
+      out.innerHTML = '<div class="rlbar"><i></i></div><p class="hint">Making your reel… keep this page open.</p>';
+      try {
+        const r = await makeReel(pick.map(id => thumb(id, 1600)), { title: f.title.value.trim(), sub: f.sub.value.trim(), end: f.end.value.trim(), endSub: f.endSub.value.trim(), secs: +f.secs.value, color: f.color.value, music, onProgress: x => { const i = out.querySelector('.rlbar i'); if (i) i.style.width = Math.round(x * 100) + '%'; } });
+        const ext = r.type.includes('mp4') ? 'mp4' : 'webm', name = `${(g.title || 'reel').replace(/[^\w-]+/g, '-').slice(0, 40)}-reel.${ext}`, url = URL.createObjectURL(r.blob), file = new File([r.blob], name, { type: r.type });
+        out.innerHTML = `<video class="rlvid" src="${url}" controls playsinline loop></video><div class="row" style="gap:6px;justify-content:center;margin-top:8px"><a class="btn pri" href="${url}" download="${esc(name)}">Download</a>${navigator.canShare && navigator.canShare({ files: [file] }) ? '<button type="button" class="btn wa" id="rlsh">Share</button>' : ''}</div>${r.skipped ? `<p class="hint">${r.skipped} photo${r.skipped === 1 ? '' : 's'} could not be loaded and were left out.</p>` : ''}${ext === 'webm' ? '<p class="hint">This browser saves WebM. Instagram may need MP4: make it in Chrome on a phone, or convert it.</p>' : ''}`;
+        const s = $('rlsh'); if (s) s.onclick = () => navigator.share({ files: [file], title: g.title || 'Reel' }).catch(() => {});
+      } catch (er) { out.innerHTML = `<p class="hint" style="color:var(--red)">${esc(er.message)}</p>`; }
+      go.disabled = false;
+    };
+  });
+}
 function coverPicker(gid) {
   const g = M.get(gid), sets = (g.sets || []).filter(s => (s.files || []).some(f => !f.v || f.po));
   if (!sets.length) return toast('Add photos first, then pick one as the cover.', 'error');
@@ -1808,7 +1851,7 @@ function galView() {
   const flags = [g.reg && (g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone'), g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' && 'Watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', (g.lock === 'Yes' || g.lock === 'dl') && (bal > 0 ? (g.lock === 'dl' ? 'Downloads locked: balance due' : 'Locked: balance due') : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
   const cvb = `<button class="gcvb" id="gcvb"${ed ? '' : ' disabled'} aria-label="Change cover">${g.cover ? tImg(g.cover, 480) : '<em>No cover yet</em>'}${ed ? `<span>${ic('edit')}Change cover</span>` : ''}</button>`;
   return `<div class="ph"><div class="gphl">${cvb}<div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small> ${g.pub === 'No' ? chip('c-amber', 'Draft') : chip('c-green', 'Published')}</h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div></div>
-    <div class="row"><a class="btn" href="${galPreview(g)}" target="_blank" rel="noopener">${ic('eye')}Preview</a><button class="btn" id="gshare">${ic('link')}Share</button>${ed && g.pub === 'No' ? `<button class="btn pri" id="gpub">Publish</button>` : wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${all.length ? `<button class="btn" id="gdlall"${driveOn() ? "" : " disabled title=\"Connect Google Drive first\""}>${ic("up")}Download all <small>(${all.length})</small></button>` : ""}${ed ? `<button class="btn" id="gthm">🎨 Design</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
+    <div class="row"><a class="btn" href="${galPreview(g)}" target="_blank" rel="noopener">${ic('eye')}Preview</a><button class="btn" id="gshare">${ic('link')}Share</button><button class="btn" id="greel" title="Make a 9:16 video for Instagram, TikTok or Status">${ic('cam')}Reel</button>${ed && g.pub === 'No' ? `<button class="btn pri" id="gpub">Publish</button>` : wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${all.length ? `<button class="btn" id="gdlall"${driveOn() ? "" : " disabled title=\"Connect Google Drive first\""}>${ic("up")}Download all <small>(${all.length})</small></button>` : ""}${ed ? `<button class="btn" id="gthm">🎨 Design</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
     <div class="stats mb">
       <div class="stat"><div class="t"><span class="ico i-purple">${ic('gallery')}</span><div><div class="l">Photos</div><div class="v">${all.filter(f => !f.v).length}</div></div></div><div class="f">${all.some(f => f.v) ? `${all.filter(f => f.v).length} video${all.filter(f => f.v).length === 1 ? '' : 's'} · ` : ''}${sets.length} set${sets.length === 1 ? '' : 's'}${g.folder ? `<a href="${folderUrl(g.folder)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div></div>
       <div class="stat"><div class="t"><span class="ico i-blue">${ic('eye')}</span><div><div class="l">Views</div><div class="v">${num(st.views)}</div></div></div><div class="f">${st.last ? 'Last opened ' + ago(st.last) : 'Not opened yet'}</div></div>
@@ -1874,6 +1917,7 @@ galView.after = () => {
   const saveSets = (ss, extra = {}) => M.save('gallery', g.id, { sets: ss, ...extra });
   const as = document.querySelector('[data-gaddset]'); if (as) as.onclick = () => { const n = (prompt('Name of the new set (e.g. Ceremony, Reception, Family)') || '').trim(); if (!n) return; const ss = sets(); ss.push({ name: n, files: [] }); galSet = ss.length - 1; tabs.gpick = ''; saveSets(ss); };
   const cv = $('gcvb'); if (cv && !cv.disabled) cv.onclick = () => coverPicker(arg);
+  const rl = $('greel'); if (rl) rl.onclick = () => reelSheet(arg);
   const sd = document.querySelector('[data-gsetd]'); if (sd) sd.onclick = () => setDescSheet(sets(), galSet, saveSets);
   const rn = document.querySelector('[data-grenset]'); if (rn) rn.onclick = () => { const ss = sets(), n = (prompt('Rename this set', ss[galSet].name) || '').trim(); if (!n) return; ss[galSet].name = n; saveSets(ss); };
   const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = () => { const ss = sets(); if (ss[galSet].files.length && !confirm(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };
