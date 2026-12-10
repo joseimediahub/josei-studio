@@ -157,6 +157,7 @@ export async function galleryPage(el, slug) {
       ${books.length && all.length ? `<button class="cgfind" id="bk">📖 Make a photobook with ${d.favs ? `my ${d.sel ? 'chosen' : 'favourite'} photos` : 'these photos'}</button>` : ''}
       ${d.faces && all.length ? `<button class="cgfind" id="fm">🤳 Find my photos with a selfie</button>` : ''}
       ${sets.length > 1 || d.faces ? `<nav class="cgsets" id="sets">${sets.map((s, i) => `<button data-s="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}<button data-s="-1" id="fmset" hidden>🤳 My photos</button></nav>` : ''}
+      <p class="cgsetd" id="setd" hidden></p>
       <main class="cgg" id="grid"></main>
       ${d.dl && all.length ? `<button class="cgall" id="da2">${svg('down')}${isPhone() ? 'Save all to phone' : 'Download all'}</button>` : ''}
       <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
@@ -186,6 +187,8 @@ export async function galleryPage(el, slug) {
     const f = shown();
     document.querySelectorAll('#sets [data-s]').forEach(b => b.setAttribute('aria-pressed', !st.only && +b.dataset.s === st.set));
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
+    const sd = document.getElementById('setd'), sdt = !st.only && st.set >= 0 && sets[st.set] ? sets[st.set].desc || '' : '';
+    if (sd) { sd.textContent = sdt; sd.hidden = !sdt; }
     grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"${picked.has(x.id) ? ' class="cgpicked"' : ''}><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${img(x.id, 800, x.n)}${wmark}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
       : !all.length && videos.length ? '' : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;

@@ -1814,3 +1814,18 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .gfn-off .pgrid figcaption{display:none}
 .pubopt{display:grid;gap:8px;margin:12px 0}.pubopt label{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1.5px solid var(--line,#e5e5e5);border-radius:12px;cursor:pointer}
 .pubopt label:has(input:checked){border-color:var(--brand,#6d1f7c);background:var(--brandL,#f6eef8)}.pubopt span{display:flex;flex-direction:column;gap:2px}.pubopt small{color:var(--mute)}
+.setdesc{margin:-4px 0 10px;white-space:pre-line}
+.cgsetd{max-width:640px;margin:6px auto 14px;padding:0 16px;text-align:center;white-space:pre-line;line-height:1.6;opacity:.8;font-size:15px}
+.cmtpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:10px}
+.cmtpl button{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:14px;border:1.5px solid var(--line,#e5e5e5);border-radius:14px;background:var(--card,#fff);cursor:pointer;font:inherit;color:inherit}
+.cmtpl button:hover{border-color:var(--brand,#6d1f7c)}.cmtpl span{font-size:26px}.cmtpl small{color:var(--mute)}
+#sheet:has(.cmed){max-width:min(1040px,96vw)}
+.cmed{display:grid;grid-template-columns:1fr 300px;gap:20px;align-items:start}
+.cmch{cursor:pointer}.cmch input{margin:0 4px 0 0}
+.cmpv{position:sticky;top:0}.cmphone{margin-top:6px;background:#e7ddd3;border-radius:22px;padding:18px 14px;min-height:360px}
+.cmbub{background:#fff;color:#111;border-radius:12px 12px 12px 2px;padding:10px 12px;font-size:14px;line-height:1.45;white-space:pre-line;box-shadow:0 1px 2px #0002}
+.cmbub b{font-size:15px}.cmbtn{display:block;margin:10px 0 4px;padding:9px;text-align:center;border-radius:9px;background:var(--brand,#6d1f7c);color:#fff;font-weight:600}
+.cmbub small{display:block;color:#0a7cff;word-break:break-all;font-size:12px}
+.cmq .cmdone{opacity:.55}.cmq .cmdone b::after{content:' ✓';color:var(--green,#1e9e5a)}
+@media (max-width:760px){.cmed{grid-template-columns:1fr}.cmpv{position:static}}
+.cmed .form>.wide,.cmed .form>h3,.cmed .form>.fa{grid-column:1/-1}

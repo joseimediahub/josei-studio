@@ -945,7 +945,7 @@ Deno.serve(async req => {
         const selMax = Math.max(0, +g.selMax || 0), selExtra = Math.max(0, +g.selExtra || 0);
         return reply(200, {
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
-          sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), files: (x.files || []).filter((f: any) => !f.v).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
+          sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), desc: clean(x.desc, 500), files: (x.files || []).filter((f: any) => !f.v).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
           // While the balance is unpaid only the short watermarked preview is handed out, never the full video.
           videos: vids.map((f: any) => ({ id: dlDue ? '' : clean(f.id, 80), pv: clean(f.pv, 80), po: clean(f.po, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0, dur: Math.max(0, Math.round(+f.dur || 0)) })),
           books,

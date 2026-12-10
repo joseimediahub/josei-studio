@@ -66,7 +66,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -183,7 +183,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -1481,6 +1481,17 @@ function galShareSheet(g) {
   });
 }
 /* "Ready to publish?" — drafts are hidden from clients until this. */
+/* A short story for one set (e.g. "Ceremony"), shown to clients above that set's photos. */
+function setDescSheet(ss, i, saveSets) {
+  open(`<div class="sh"><h2>Description · ${esc(ss[i].name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="sdf"><label class="fld wide"><span>Description <small class="hint" id="sdl"></small></span><textarea name="d" rows="5" maxlength="500" placeholder="Optional. e.g. The vows at St. Joseph's, with family from Navrongo and Accra.">${esc(ss[i].desc || '')}</textarea></label>
+    <p class="hint wide">Clients see this above the photos in this set, to tell the story.</p>
+    <div class="fa"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('sdf'), cnt = () => { $('sdl').textContent = `${f.elements.d.value.length} / 500`; }; f.oninput = cnt; cnt();
+    f.onsubmit = e => { e.preventDefault(); const d = f.elements.d.value.trim().slice(0, 500); if (d) ss[i].desc = d; else delete ss[i].desc; close(); saveSets(ss); };
+  });
+}
 function publishSheet(g) {
   const cover = g.cover ? `https://lh3.googleusercontent.com/d/${g.cover}=w900` : '';
   open(`<div class="sh"><h2>Ready to publish?</h2><button class="x" data-close aria-label="Close">×</button></div>
@@ -1645,7 +1656,8 @@ function galView() {
     : picks ? (people.length ? people.map(p => `<section class="card mb"><h2>${esc(p.name || 'Client')} <small>${p.ids.length} ${g.sel === 'Yes' ? 'chosen' : 'favourite' + (p.ids.length === 1 ? '' : 's')}</small>${g.sel === 'Yes' ? (selIsSent(g, p) ? `${chip('c-green', 'Selection sent ' + dayLabel(p.sent.slice(0, 10)))}${p.extra ? chip('c-amber', `${p.extra} extra · ${fmt(p.extraCost)}`) : ''}${ed && !((g.selDone || {})[p.vid] >= p.sent) ? `<button class="more" data-seldone="${esc(p.vid)}">Mark as done</button>` : ''}${ed ? `<button class="more" data-reopen="${esc(p.vid)}">Reopen for changes</button>` : ''}` : chip('c-grey', 'Still choosing')) : ''}<button class="more" data-copy="${esc(p.ids.map(id => (byId.get(id) || {}).n).filter(Boolean).join(', '))}">Copy file names</button><button class="more" data-lr="${esc(p.ids.map(id => String((byId.get(id) || {}).n || '').replace(/\.[^.]+$/, '')).filter(Boolean).join(' OR '))}" title="Paste into the Lightroom filter bar">Lightroom filter</button><button class="more" data-pcsv="${esc(p.vid || '')}">CSV</button></h2>
         <div class="pgrid">${p.ids.filter(id => byId.has(id)).map(id => `<figure title="${esc((p.notes || {})[id] || '')}">${tImg(id)}<figcaption>${(p.notes || {})[id] ? '📝 ' : ''}${((p.pins || {})[id] || []).length ? '📍' + p.pins[id].length + ' ' : ''}${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>${Object.keys(p.pins || {}).length ? `<h3 class="sub" style="margin:12px 0 6px">Spots marked on photos</h3><div class="list">${Object.entries(p.pins).filter(([id]) => byId.has(id)).map(([id, l]) => `<div class="li"><div class="pinth" style="position:relative;width:96px;flex:none">${tImg(id, 200)}${l.map((q, k) => `<i class="pindot" style="left:${q.x}%;top:${q.y}%">${k + 1}</i>`).join('')}</div><div class="m"><b>${esc(byId.get(id).n)}</b><small>${l.map((q, k) => `${k + 1}. ${esc(q.t)}`).join('<br>')}</small></div></div>`).join('')}</div>` : ''}${Object.keys(p.notes || {}).length ? `<div class="list" style="margin-top:10px">${Object.entries(p.notes).filter(([id]) => byId.has(id)).map(([id, t]) => `<div class="li"><div class="m"><b>${esc(byId.get(id).n)}</b><small>📝 ${esc(t)}</small></div></div>`).join('')}</div>` : ''}</section>`).join('') : `<div class="card"><p class="empty">When the client taps the heart on photos, their picks show here, so you know which ones to edit or print.</p></div>`) : `
     <section class="card${tabs.gsz === 'l' ? ' gsz-l' : ''}${tabs.gfn === 'off' ? ' gfn-off' : ''}" id="gdrop">
-      <h2>${esc(sets[galSet].name)} <small>${(sets[galSet].files || []).length} files · sorted by name</small>${ed && sets.length > 1 ? `<button class="more" data-gdelset>Delete set</button>` : ''}${ed ? `<button class="more" data-grenset>Rename</button>` : ''}</h2>
+      <h2>${esc(sets[galSet].name)} <small>${(sets[galSet].files || []).length} files · sorted by name</small>${ed && sets.length > 1 ? `<button class="more" data-gdelset>Delete set</button>` : ''}${ed ? `<button class="more" data-grenset>Rename</button><button class="more" data-gsetd>${sets[galSet].desc ? 'Edit description' : 'Add description'}</button>` : ''}</h2>
+      ${sets[galSet].desc ? `<p class="sub setdesc">${esc(sets[galSet].desc)}</p>` : ''}
       ${ed ? `<div class="upbox${up && up.running ? ' on' : ''}" id="upbox">
         <label class="btn pri${driveOn() ? '' : ' dis'}">${ic('up')}Add photos or videos<input type="file" id="gfiles" multiple accept="image/*,.heic,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v" hidden${driveOn() ? '' : ' disabled'}></label>
         <span class="hint" id="upmsg">${up ? (up.running ? `Uploading ${up.done} of ${up.total}…` : `Last upload: ${up.total - up.fails} added${up.fails ? `, <b style="color:var(--red)">${up.fails} failed</b> (try those again)` : ''}`) : 'Or drag photos and videos here. They go straight into your Google Drive. Each video also gets a 30-second watermarked preview (made here, so keep this tab open).'}</span>
@@ -1689,6 +1701,7 @@ galView.after = () => {
   const sets = () => (M.get(g.id).sets || [{ name: 'Highlights', files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
   const saveSets = (ss, extra = {}) => M.save('gallery', g.id, { sets: ss, ...extra });
   const as = document.querySelector('[data-gaddset]'); if (as) as.onclick = () => { const n = (prompt('Name of the new set (e.g. Ceremony, Reception, Family)') || '').trim(); if (!n) return; const ss = sets(); ss.push({ name: n, files: [] }); galSet = ss.length - 1; tabs.gpick = ''; saveSets(ss); };
+  const sd = document.querySelector('[data-gsetd]'); if (sd) sd.onclick = () => setDescSheet(sets(), galSet, saveSets);
   const rn = document.querySelector('[data-grenset]'); if (rn) rn.onclick = () => { const ss = sets(), n = (prompt('Rename this set', ss[galSet].name) || '').trim(); if (!n) return; ss[galSet].name = n; saveSets(ss); };
   const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = () => { const ss = sets(); if (ss[galSet].files.length && !confirm(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };
   if (phSel.g !== g.id) { phSel.g = g.id; phSel.ids.clear(); }
@@ -2507,6 +2520,166 @@ function promoSheet() {
         close(); toast(`Promo sent to ${sent}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}`, failed ? 'error' : 'ok');
       } catch (er) { btn.disabled = false; paint(); toast(er.message, 'error'); }
     };
+  });
+}
+/* ---------- Marketing campaigns (like Pixieset's email campaigns, sent by WhatsApp, SMS or email) ---------- */
+const CAMP_TPL = [
+  { id: 'open', icon: '📅', name: 'Bookings open', head: 'Bookings are open!', body: 'Hello {name}, our calendar for the new season is open. Weddings, birthdays, family portraits and events: pick your date before it is taken.', btn: 'Book a date', link: 'book' },
+  { id: 'mini', icon: '📸', name: 'Mini sessions', head: 'Mini sessions this month', body: 'Hello {name}, {studio} is running short mini sessions: 20 minutes, 10 edited photos, one special price. Spaces are few.', btn: 'Reserve a spot', link: 'book' },
+  { id: 'sale', icon: '🎁', name: 'Holiday sale', head: 'Holiday offer from {studio}', body: 'Hello {name}, this festive season enjoy a special discount on family portraits and photobooks. Make memories with the people you love.', btn: 'See the offer', link: 'book' },
+  { id: 'review', icon: '⭐', name: 'Ask for a review', head: 'How did we do?', body: 'Hello {name}, thank you for choosing {studio}. A short review helps other families find us. It takes one minute.', btn: 'Leave a review', link: 'review' },
+  { id: 'thanks', icon: '🙏', name: 'Thank you', head: 'Thank you!', body: 'Hello {name}, thank you for trusting {studio} with your special moments this year. We are grateful and hope to see you again soon.', btn: 'See our work', link: 'portfolio' },
+  { id: 'refer', icon: '🤝', name: 'Refer a friend', head: 'Know someone getting married?', body: 'Hello {name}, if a friend or family member needs a photographer, send them our way. Mention your name when they book and you both get a gift.', btn: 'Share our page', link: 'portfolio' },
+  { id: 'book', icon: '📖', name: 'Photobooks', head: 'Turn your photos into a book', body: 'Hello {name}, your best photos deserve more than a phone. Our printed photobooks make a gift that lasts for generations.', btn: 'Design a photobook', link: 'photobook' },
+  { id: 'blank', icon: '✏️', name: 'Blank', head: '', body: 'Hello {name}, ', btn: '', link: '' },
+];
+const CAMP_LINKS = [['', 'No button'], ['book', 'Booking page'], ['review', 'Leave a review'], ['portfolio', 'Portfolio'], ['photobook', 'Photobooks'], ['shirts', 'T-shirts'], ['frames', 'Frames'], ['url', 'Another link…']];
+const CAMP_CH = { wa: ['WhatsApp', 'wa'], sms: ['SMS', 'phone'], email: ['Email', 'link'] };
+const campLink = x => x.link === 'url' ? String(x.url || '').trim() : x.link ? publicLink(x.link) : '';
+const callName = p => String(p.nick || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'there';
+const campFill = (s, p) => String(s || '').replace(/\{name\}/g, callName(p)).replace(/\{studio\}/g, M.biz.name || 'jOsei Media Hub');
+function campText(x, p) {
+  const l = campLink(x);
+  return [x.head && campFill(x.head, p), campFill(x.body, p), l && `${x.btn ? campFill(x.btn, p) + ': ' : ''}${l}`].filter(Boolean).join('\n\n');
+}
+/* Everyone who said Yes to offers: clients, and gallery participants who ticked "keep me updated". */
+function campPeople(x) {
+  const a = x.aud || {}, digits = p => String(p || '').replace(/\D/g, '').slice(-9), seen = new Set(), out = [];
+  if (a.who !== 'parts') for (const c of M.L('client')) {
+    if (c.updates !== 'Yes' || c.active === 'Inactive') continue;
+    if (a.svc && !String(c.wants || '').includes(a.svc)) continue;
+    if (a.town && String(c.loc || '').replace(/^bolgatanga$/i, 'Bolga').trim() !== a.town) continue;
+    if (a.mon && String(c.bday || '').slice(5, 7) !== a.mon) continue;
+    const ph = c.wa || c.phone; if (ph) seen.add(digits(ph));
+    out.push({ id: c.id, kind: 'client', name: c.name, nick: c.nick, phone: ph || '', email: c.email || '' });
+  }
+  if (a.who !== 'clients' && !a.svc && !a.town && !a.mon) for (const v of M.L('visitor')) {
+    if (v.consent !== 'Yes' || !(v.phone || v.email)) continue;
+    const d = digits(v.phone); if (d && seen.has(d)) continue; if (d) seen.add(d);
+    out.push({ id: v.id, kind: 'visitor', name: v.name, phone: v.phone || '', email: v.email || '' });
+  }
+  return out.filter(p => x.chan === 'email' ? /@/.test(p.email) : x.chan === 'sms' ? p.kind === 'client' && p.phone : p.phone);
+}
+
+function campaigns() {
+  if (!money()) return noAccess();
+  const all = M.L('campaign').sort((a, b) => String(b.at || b._at || '').localeCompare(String(a.at || a._at || '')));
+  const st = x => x.status === 'Sent' ? ['c-green', 'Sent'] : x.status === 'Sending' ? ['c-blue', 'Sending'] : ['c-grey', 'Draft'];
+  const reach = M.L('client').filter(c => c.updates === 'Yes' && c.active !== 'Inactive').length + M.L('visitor').filter(v => v.consent === 'Yes').length;
+  return `<div class="ph"><div><h1>Campaigns</h1><p class="sub">Send offers and news to everyone who said Yes to updates (${reach} people) by WhatsApp, SMS or email</p></div>
+    <div class="row">${can('campaign', true) ? `<button class="btn pri" id="cmnew">${ic('plus')}New campaign</button>` : ''}</div></div>
+    ${all.length ? `<section class="card"><div class="list">${all.map(x => { const [cl, s] = st(x), ch = CAMP_CH[x.chan] || CAMP_CH.wa, n = (x.sent || []).length;
+      return `<button class="li" data-cm="${x.id}"><span class="actv">${ic(ch[1])}</span><div class="m"><b>${esc(x.name || x.head || 'Untitled campaign')}</b><small>${esc([ch[0], (CAMP_TPL.find(t => t.id === x.tpl) || {}).name, x.at && dayLabel(String(x.at).slice(0, 10))].filter(Boolean).join(' · '))}</small></div><span class="r">${n ? `<small class="sub">${n} sent${x.failN ? ` · ${x.failN} failed` : ''}</small> ` : ''}${chip(cl, s)}</span></button>`; }).join('')}</div></section>`
+    : `<div class="card"><p class="empty">No campaigns yet. Tap “New campaign”, pick a template, edit the words, then send it to your clients and participants who said Yes to offers.</p></div>`}`;
+}
+campaigns.after = () => {
+  const n = $('cmnew'); if (n) n.onclick = campPick;
+  document.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => campEdit(b.dataset.cm));
+};
+function campPick() {
+  open(`<div class="sh"><h2>New campaign</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Pick a template. You can change every word before sending.</p>
+    <div class="cmtpl">${CAMP_TPL.map(t => `<button data-t="${t.id}"><span>${t.icon}</span><b>${esc(t.name)}</b><small>${esc(campFill(t.head || 'Start from an empty message', {}))}</small></button>`).join('')}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+      const t = CAMP_TPL.find(x => x.id === b.dataset.t);
+      const id = M.add('campaign', { name: t.id === 'blank' ? 'New campaign' : t.name, tpl: t.id, head: t.head, body: t.body, btn: t.btn, link: t.link, chan: 'wa', aud: { who: 'both' }, status: 'Draft', sent: [] });
+      close(); setTimeout(() => campEdit(id), 200);
+    });
+  });
+}
+function campEdit(id) {
+  const x0 = M.get(id); if (!x0) return;
+  const yes = M.L('client').filter(c => c.updates === 'Yes');
+  const services = [...new Set(yes.flatMap(c => String(c.wants || '').split(',').map(s => s.trim()).filter(Boolean)))].sort();
+  const towns = [...new Set(yes.map(c => String(c.loc || '').trim()).filter(Boolean).map(s => s.replace(/^bolgatanga$/i, 'Bolga')))].sort();
+  const MNS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const a = x0.aud || {}, sent = x0.status === 'Sent', opt = (v, l, cur) => `<option value="${esc(v)}"${String(cur || '') === v ? ' selected' : ''}>${esc(l)}</option>`;
+  open(`<div class="sh"><h2>${esc(x0.name || 'Campaign')} ${chip(sent ? 'c-green' : 'c-grey', sent ? 'Sent' : x0.status || 'Draft')}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="cmed"><form class="form" id="cmf">
+      <label class="fld wide"><span>Campaign name (only your team sees it)</span><input name="name" value="${esc(x0.name || '')}" maxlength="80"></label>
+      <div class="wide"><span class="hint">Send by</span><div class="row" style="gap:6px;margin-top:4px">${Object.entries(CAMP_CH).map(([k, [l]]) => `<label class="chip cmch"><input type="radio" name="chan" value="${k}"${(x0.chan || 'wa') === k ? ' checked' : ''}> ${l}</label>`).join('')}</div></div>
+      <label class="fld wide"><span>Heading</span><input name="head" value="${esc(x0.head || '')}" maxlength="90" placeholder="e.g. Bookings are open!"></label>
+      <label class="fld wide"><span>Message <small class="hint" id="cml"></small></span><textarea name="body" rows="6" maxlength="900">${esc(x0.body || '')}</textarea></label>
+      <p class="hint wide">{name} becomes what each person likes to be called; {studio} becomes ${esc(M.biz.name || 'your studio name')}.</p>
+      <label class="fld"><span>Button links to</span><select name="link">${CAMP_LINKS.map(([v, l]) => opt(v, l, x0.link)).join('')}</select></label>
+      <label class="fld"><span>Button words</span><input name="btn" value="${esc(x0.btn || '')}" maxlength="40" placeholder="e.g. Book a date"></label>
+      <label class="fld wide" id="cmurl"${x0.link === 'url' ? '' : ' hidden'}><span>Link</span><input name="url" type="url" value="${esc(x0.url || '')}" placeholder="https://"></label>
+      <h3 class="wide" style="margin:8px 0 0">Who gets it</h3>
+      <label class="fld"><span>People</span><select name="who">${opt('both', 'Clients and gallery participants', a.who || 'both')}${opt('clients', 'Clients only', a.who)}${opt('parts', 'Gallery participants only', a.who)}</select></label>
+      <label class="fld"><span>Interested in</span><select name="svc"><option value="">Any service</option>${services.map(s => opt(s, s, a.svc)).join('')}</select></label>
+      <label class="fld"><span>Town</span><select name="town"><option value="">Anywhere</option>${towns.map(s => opt(s, s, a.town)).join('')}</select></label>
+      <label class="fld"><span>Birthday in</span><select name="mon"><option value="">Any month</option>${MNS.map((m, i) => opt(String(i + 1).padStart(2, '0'), m, a.mon)).join('')}</select></label>
+      <div class="wide" id="cmwho"></div>
+      <div class="fa"><button type="button" class="btn del" id="cmdel">${ic('trash')}Delete</button><button type="button" class="btn" id="cmdup">Duplicate</button><button type="button" class="btn" data-close>Close</button><button type="button" class="btn pri" id="cmgo">Send</button></div>
+    </form>
+    <aside class="cmpv"><span class="hint">What people get</span><div class="cmphone"><div class="cmbub" id="cmbub"></div></div></aside></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('cmf'), E = f.elements;
+    const read = () => ({ name: E.name.value.trim(), chan: (f.querySelector('[name=chan]:checked') || {}).value || 'wa', head: E.head.value.trim(), body: E.body.value.trim(), link: E.link.value, btn: E.btn.value.trim(), url: E.url.value.trim(), aud: { who: E.who.value, svc: E.svc.value, town: E.town.value, mon: E.mon.value } });
+    let tm = 0;
+    const paint = () => {
+      const x = { ...M.get(id), ...read() }, ppl = campPeople(x), left = ppl.filter(p => !(x.sent || []).includes(p.id)), t = campText(x, { nick: 'Ama' });
+      $('cmurl').hidden = x.link !== 'url';
+      const parts = t.length <= 160 ? 1 : Math.ceil(t.length / 153);
+      $('cml').textContent = x.chan === 'sms' ? `${t.length} letters · ${parts} SMS each` : `${t.length} letters`;
+      const l = campLink(x), bub = esc(campText({ ...x, link: '' }, { nick: 'Ama' })).replace(/^(.+)$/m, '<b>$1</b>');
+      $('cmbub').innerHTML = `${bub}${l ? `<a class="cmbtn">${esc(campFill(x.btn || 'Open', { nick: 'Ama' }))}</a><small>${esc(l)}</small>` : ''}`;
+      const filt = x.aud.svc || x.aud.town || x.aud.mon;
+      $('cmwho').innerHTML = `<p style="margin:0 0 4px"><b>${ppl.length}</b> ${ppl.length === 1 ? 'person' : 'people'}${(x.sent || []).length ? ` · <b>${left.length}</b> not sent yet` : ''}${x.chan === 'sms' ? ` · about <b>${left.length * parts}</b> SMS credits` : ''}</p>
+        <p class="hint" style="margin:0">${esc(ppl.slice(0, 8).map(p => p.nick || p.name || p.phone).join(', '))}${ppl.length > 8 ? '…' : ''}</p>
+        ${x.chan === 'sms' && x.aud.who !== 'clients' ? '<p class="hint" style="margin:4px 0 0">SMS goes to clients only. Use WhatsApp to reach gallery participants too.</p>' : ''}${filt && x.aud.who !== 'clients' ? '<p class="hint" style="margin:4px 0 0">Service, town and birthday filters only pick clients.</p>' : ''}${x.chan === 'email' ? '<p class="hint" style="margin:4px 0 0">Email opens your mail app with everyone in BCC, so no one sees the others’ addresses.</p>' : ''}`;
+      $('cmgo').textContent = left.length ? `Send to ${left.length}` : 'Everyone has it'; $('cmgo').disabled = !left.length || !x.body;
+      clearTimeout(tm); tm = setTimeout(() => M.save('campaign', id, read()), 500);
+    };
+    f.oninput = paint; f.onchange = paint; paint();
+    $('cmdel').onclick = () => { if (!confirm('Move this campaign to the recycle bin?')) return; M.remove(id); close(); render(); };
+    $('cmdup').onclick = () => { const { id: _i, code: _c, _at, ...x } = { ...M.get(id), ...read() }; const nid = M.add('campaign', { ...x, name: (x.name || 'Campaign') + ' (copy)', status: 'Draft', sent: [], failN: 0, at: '' }); close(); setTimeout(() => campEdit(nid), 200); };
+    $('cmgo').onclick = () => { clearTimeout(tm); M.save('campaign', id, read()); campSend(id); };
+  });
+}
+/* Sending: WhatsApp one tap per person, SMS through Arkesel (server checks consent and sends each person once), email via the mail app in BCC batches. */
+function campSend(id) {
+  const x = M.get(id), ppl = campPeople(x), done = new Set(x.sent || []), left = ppl.filter(p => !done.has(p.id));
+  const mark = ids => { const s = new Set([...(M.get(id).sent || []), ...ids]); M.save('campaign', id, { sent: [...s], status: ppl.every(p => s.has(p.id)) ? 'Sent' : 'Sending', at: new Date().toISOString() }); };
+  if (x.chan === 'sms') {
+    if (!confirm(`Send this SMS to ${left.length} ${left.length === 1 ? 'client' : 'clients'}? This uses your Arkesel credit and cannot be undone.`)) return;
+    const camp = 'c' + String(id).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 23);
+    (async () => {
+      let sent = 0, failed = 0, skipped = 0; toast('Sending…');
+      try {
+        for (let i = 0; i < left.length; i += 100) {
+          const r = await promoSend(store, { text: campText(x, { nick: '{name}' }), camp, ids: left.slice(i, i + 100).map(p => p.id) });
+          sent += r.sent; failed += r.failed; skipped += r.skipped;
+          mark(left.slice(i, i + 100).map(p => p.id));
+        }
+        M.save('campaign', id, { failN: (M.get(id).failN || 0) + failed });
+        close(); render(); toast(`Sent to ${sent}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}`, failed ? 'error' : 'ok');
+      } catch (e) { toast(e.message, 'error'); }
+    })();
+    return;
+  }
+  if (x.chan === 'email') {
+    const groups = []; for (let i = 0; i < left.length; i += 40) groups.push(left.slice(i, i + 40));
+    const subj = campFill(x.head || x.name, {}), body = campText(x, { nick: 'there' });
+    open(`<div class="sh"><h2>Send by email</h2><button class="x" data-close aria-label="Close">×</button></div>
+      <p class="sub">Each button opens your mail app with up to 40 people in BCC. Emails say “Hello there” because one email goes to many people.</p>
+      <div class="list">${groups.map((g, i) => `<div class="li"><div class="m"><b>Group ${i + 1}</b><small>${g.length} people</small></div><a class="btn sm pri" data-eg="${i}" href="mailto:?bcc=${encodeURIComponent(g.map(p => p.email).join(','))}&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}">Open email</a></div>`).join('')}</div>
+      <div class="fa"><button class="btn" data-close>Done</button></div>`, sh => {
+      sh.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { close(); render(); });
+      sh.querySelectorAll('[data-eg]').forEach(b => b.addEventListener('click', () => { mark(groups[+b.dataset.eg].map(p => p.id)); b.textContent = 'Opened ✓'; b.classList.remove('pri'); }));
+    });
+    return;
+  }
+  open(`<div class="sh"><h2>Send on WhatsApp</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Tap each person: WhatsApp opens with their message ready, you press send there. Ticked people are remembered, so you can stop and continue later.</p>
+    <p class="hint" id="cmwl"></p>
+    <div class="list cmq">${ppl.map(p => `<div class="li${done.has(p.id) ? ' cmdone' : ''}" id="cq-${p.id}"><div class="m"><b>${esc(p.name || 'Guest')}</b><small>${esc(p.phone)}${p.kind === 'visitor' ? ' · gallery participant' : ''}</small></div><a class="btn sm wa" target="_blank" rel="noopener" data-wq="${p.id}" href="${esc(M.wa({ phone: p.phone }, campText(x, p)))}">${ic('wa')}${done.has(p.id) ? 'Again' : 'WhatsApp'}</a></div>`).join('')}</div>
+    <div class="fa"><button class="btn" data-close>Done</button></div>`, sh => {
+    const cnt = () => { const s = new Set(M.get(id).sent || []); $('cmwl').textContent = `${ppl.filter(p => s.has(p.id)).length} of ${ppl.length} sent`; };
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { close(); render(); });
+    sh.querySelectorAll('[data-wq]').forEach(b => b.addEventListener('click', () => { mark([b.dataset.wq]); $('cq-' + b.dataset.wq).classList.add('cmdone'); b.lastChild.textContent = 'Again'; cnt(); }));
+    cnt();
   });
 }
 async function payCard() {
