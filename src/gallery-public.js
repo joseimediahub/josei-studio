@@ -414,7 +414,23 @@ export async function galleryPage(el, slug) {
     const f = byId.get(id);
     modal(`<h2>Order a print or frame</h2><div class="cgothumb">${img(id, 400, f.n)}<small>${esc(f.n)}</small></div>
       <form id="of"><div class="cgprods">${d.products.map((p, i) => `<label><input type="radio" name="p" value="${esc(p.id)}"${i ? '' : ' checked'}><span><b>${esc(p.name)}</b>${p.desc ? `<small>${esc(p.desc)}</small>` : ''}</span><em>${fmt(p.price)}</em></label>`).join('')}</div>
+      <button type="button" class="cgskip" id="rmv">🛋️ See it on your wall</button><div class="cgroom" id="room" hidden><div class="cgwall"><i class="cgart" id="art"></i><svg class="cgsofa" viewBox="0 0 200 60" aria-hidden="true"><path d="M8 22a8 8 0 0 1 16 0v4h152v-4a8 8 0 0 1 16 0v30H8z" fill="#7d6b5d"/><rect x="24" y="8" width="152" height="22" rx="6" fill="#8e7b6c"/><rect x="14" y="52" width="6" height="8" fill="#4a3d33"/><rect x="180" y="52" width="6" height="8" fill="#4a3d33"/></svg></div><small id="rmn"></small></div>
       <label class="cgqty">Quantity <input name="q" type="number" min="1" max="100" value="1" inputmode="numeric"></label><button class="cgb">Add to basket</button></form>`, (m, done) => {
+      // Room view (like CloudSpot's wall preview): the print drawn to scale above a 2 m sofa, from the size in the product name.
+      const room = () => {
+        const p = d.products.find(x => x.id === m.querySelector('#of').p.value) || {}, nm = String(p.name || '');
+        const A = { a4: [21, 29.7], a3: [29.7, 42], a2: [42, 59.4], a1: [59.4, 84.1], a0: [84.1, 118.9] };
+        let s = null; const k = /\b(a[0-4])\b/i.exec(nm), x = /(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(cm|in|inch|inches|")?/i.exec(nm);
+        if (k) s = A[k[1].toLowerCase()]; else if (x) { const u = /cm/i.test(x[3] || '') || (!x[3] && +x[1] > 30) ? 1 : 2.54; s = [+x[1] * u, +x[2] * u]; }
+        const r = f.w && f.h ? f.w / f.h : 1.5; if (!s) s = [30, 45];
+        let [w, h] = [Math.min(...s), Math.max(...s)]; if (r > 1) [w, h] = [h, w];
+        const art = m.querySelector('#art'), wall = m.querySelector('.cgwall'), cm = wall.clientWidth / 300;
+        art.style.cssText = `width:${w * cm}px;height:${h * cm}px;background-image:url('${m.querySelector('.cgothumb img').src}')`;
+        art.classList.toggle('fr', /frame|canvas/i.test(nm));
+        m.querySelector('#rmn').textContent = `${Math.round(w)} × ${Math.round(h)} cm above a 2-metre sofa${k || x ? '' : ' (size not in the product name, so this is a guess)'}`;
+      };
+      m.querySelector('#rmv').onclick = () => { const r = m.querySelector('#room'); r.hidden = !r.hidden; if (!r.hidden) room(); };
+      m.querySelectorAll('[name=p]').forEach(i => i.addEventListener('change', () => { if (!m.querySelector('#room').hidden) room(); }));
       m.querySelector('#of').onsubmit = e => { e.preventDefault(); const p = e.target.p.value, q = Math.max(1, Math.min(100, +e.target.q.value || 1)); const had = cart.find(c => c.id === id && c.p === p); if (had) had.qty += q; else cart.push({ id, p, qty: q }); saveCart(); done(); toast('Added to your basket'); };
     }, 'wide');
   }
