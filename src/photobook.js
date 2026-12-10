@@ -11,8 +11,9 @@ import { esc, fmt } from './ui.js';
 import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, PB_FX, genLayouts, randomLayout, cleanRects, layoutOf, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
 import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
-import { pageHTML, coverHTML, coverSpread, coverFace, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
+import { pageHTML, coverHTML, coverSpread, coverFace, COVER_INFO, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
 import { api, visitor } from './frames.js';
+import { newAlbumDialog } from './pbsources.js';
 import { payButton, wirePay } from './pay.js';
 
 /* ---------- photos and the project, kept on this device ---------- */
@@ -224,8 +225,9 @@ function landing(el, b) {
   el.innerHTML = `${top(b)}<section class="pbcase"><div class="pbcase-top"><h2>${greet()}</h2>
       <div class="pbcase-tools"><label class="pbsrch"><span>⌕</span><input id="pbq" placeholder="Search your books" value="${esc(shelfQuery)}"></label><select id="pbfl" aria-label="Show"></select>
       <div class="pbcr"><button class="pbb gold" id="pbcr" aria-haspopup="true">＋ CREATE</button><div class="pbcrm" id="pbcrm" hidden>
-        <label><i>＋</i><span><b>New album</b><small>From a folder of photos</small></span><input type="file" id="pbdir" webkitdirectory multiple hidden></label>
-        <label><i>▦</i><span><b>New album from photos</b><small>Pick the photos one by one</small></span><input type="file" id="pbfls" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+        <button data-new=""><i>＋</i><span><b>New album</b><small>From a folder on this device</small></span></button>
+        <button data-new="gal"><i>◎</i><span><b>From my online gallery</b><small>The gallery we sent you</small></span></button>
+        <button data-new="drive"><i>△</i><span><b>From Google Drive</b><small>Or paste any link</small></span></button>
         <a href="#photobook/new" data-help="1"><i>♡</i><span><b>Order an album design</b><small>Send the shoot. We design it.</small></span></a>
         ${data.frames ? '<a href="#frames"><i>▢</i><span><b>Order frames</b><small>Print a photo in a frame</small></span></a>' : ''}</div></div></div></div>
     <div class="pbcase-box"><div class="pbcubs" id="pbcubs"></div></div><div class="pbcase-floor"></div></section>
@@ -240,7 +242,8 @@ function landing(el, b) {
       <div><i>🚚</i><b>Track it</b><p>An order code by SMS. Follow it from printing to ready.</p></div>
     </section>
     <section class="fprices"><h2>Books and prices</h2><div class="pbsizes">${A.map(x => `<a href="#photobook/new" data-a="${esc(x.id)}"><span class="pbsz" style="aspect-ratio:${x.w}/${x.h}"><i></i></span><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em>${x.extra ? `<small>+${fmt(x.extra)} for 2 more pages</small>` : ''}</a>`).join('')}</div>
-      ${(data.covers || []).length ? `<p class="fnote">${data.covers.filter(c => !c.out).length} covers: ${data.covers.filter(c => !c.out).map(c => `${esc(c.name)}${c.price ? ` +${fmt(c.price)}` : ''}`).join(' · ')}${data.covers.some(c => c.price) ? '' : ', all included in the price'}.</p>` : ''}</section>
+      ${(data.covers || []).length ? `<h2 class="pbcvh">Covers you can choose</h2><p class="fnote">${data.covers.some(c => c.price) ? 'Prices show where a cover costs more.' : 'Every cover is included in the price of the book.'} Your names or a date go on the front.</p>
+      <div class="pbcvt">${Object.keys(COVER_TYPES).filter(t => data.covers.some(c => c.type === t && !c.out)).map(t => `<div><b>${esc(COVER_TYPES[t])}</b><p>${esc(COVER_INFO[t] || '')}</p><span>${data.covers.filter(c => c.type === t && !c.out).map(c => `<i title="${esc(c.name)}"><u style="background:${t === 'photo' ? 'linear-gradient(135deg,#c9a227,#36013d)' : coverFace(c)}"></u>${esc(c.name)}${c.price ? ` <em>+${fmt(c.price)}</em>` : ''}</i>`).join('')}</span></div>`).join('')}</div>` : ''}</section>
     ${data.note ? `<p class="fnote">🚚 ${esc(data.note)}</p>` : ''}`;
   const startNew = async (help, albumId) => { if (P.pages.length || P.photos.length) await newBook(); P.help = help; if (albumId) P.album = albumId; location.hash = '#photobook/new'; };
   el.querySelectorAll('[data-help]').forEach(x => x.onclick = e => { e.preventDefault(); startNew(x.dataset.help === '1'); });
@@ -248,20 +251,19 @@ function landing(el, b) {
   const menu = el.querySelector('#pbcrm');
   el.querySelector('#pbcr').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
   document.addEventListener('click', closeCr); // the same function each time, so it is only added once
-  const startWith = async files => {
-    const list = [...files].filter(f => /^image\/(jpeg|png|webp)$/.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name));
-    if (!list.length) return alert('No JPG or PNG photos in there. (iPhone HEIC photos: send them as JPG.)');
-    if (P.pages.length || P.photos.length) await newBook(); // the book that was open stays on the shelf
-    pending = list; P.title = P.title || (list[0].webkitRelativePath || '').split('/')[0].replace(/[_-]+/g, ' ').slice(0, 60);
-    location.hash = '#photobook/new';
-  };
-  el.querySelector('#pbdir').onchange = e => startWith(e.target.files);
-  el.querySelector('#pbfls').onchange = e => startWith(e.target.files);
+  el.querySelectorAll('[data-new]').forEach(x => x.onclick = () => { menu.hidden = true; newAlbum(x.dataset.new); });
   el.querySelector('#pbq').oninput = e => { shelfQuery = e.target.value; shelf(el); };
   el.querySelector('#pbfl').onchange = e => { shelfFilter = e.target.value; shelf(el); };
   shelf(el);
   window.scrollTo(0, 0);
 }
+/** New album: choose the photos (this device, the online gallery, Google Drive or a link), then choose the book. */
+const newAlbum = start => newAlbumDialog(async (list, title) => {
+  if (P.pages.length || P.photos.length) await newBook(); // the book that was open stays on the shelf
+  pending = list; P.help = false;
+  P.title = P.title || String(title || '').replace(/[_-]+/g, ' ').trim().slice(0, 60);
+  location.hash = '#photobook/new';
+}, start);
 /** The bookcase: every book made on this device, standing in its cubby with its cover facing out. */
 async function shelf(el) {
   const box = el.querySelector('#pbcubs'); if (!box) return;
@@ -278,13 +280,13 @@ async function shelf(el) {
     const x = list[i];
     if (!x) return `<div class="pbcub2${i === list.length && shelfFilter !== 'del' ? ' add' : ''}"><i class="lamp"></i>${i === list.length && shelfFilter !== 'del' ? `<a href="#photobook/new" class="pbaddbk" data-help="0"><span>＋</span>New book</a>` : ''}</div>`;
     const A = alb(x.album), st = ST[x.st] || ST.design;
-    return `<div class="pbcub2"><i class="lamp on"></i><button class="pbbk2" data-id="${esc(x.id)}" title="Open ${esc(x.title || A.name)}" style="aspect-ratio:${A.w}/${A.h}"><span class="pbbk2c" id="cv-${esc(x.id)}"><span class="pbbk2t">${esc(x.title || A.name)}</span></span><s></s></button>
+    return `<div class="pbcub2"><i class="lamp on"></i><button class="pbbk2" data-id="${esc(x.id)}" title="Open ${esc(x.title || A.name)}" style="aspect-ratio:${A.w}/${A.h};--t:${Math.round(Math.min(22, 7 + (x.spreads || 0) * 0.4))}px"><i class="bkbk"></i><i class="bkpg"></i><i class="bktop"></i><span class="pbbk2c" id="cv-${esc(x.id)}"><span class="pbbk2t">${esc(x.title || A.name)}</span></span><s></s></button>
       <button class="pbbk2m" data-m="${esc(x.id)}" title="More" aria-label="More">⋮</button>
       <p class="pbbk2n"><i style="background:${x.del ? '#888' : st[1]}" title="${x.del ? 'Deleted' : st[0]}"></i>${esc(x.title || 'Untitled book')}<small>${esc(A.w + '×' + A.h)} · ${x.spreads || 0} spread${x.spreads === 1 ? '' : 's'}${x.code ? ' · ' + esc(x.code) : ''}</small></p></div>`;
   }).join('');
   if (!list.length && shelfFilter === 'all' && !q) box.insertAdjacentHTML('beforeend', '<p class="pbshelf-empty">Your bookshelf is empty. Press ＋ CREATE and choose your photos: your first book will stand here.</p>');
   if (!list.length && q) box.insertAdjacentHTML('beforeend', `<p class="pbshelf-empty">No book called “${esc(shelfQuery)}”.</p>`);
-  box.querySelectorAll('[data-help]').forEach(x => x.onclick = async e => { e.preventDefault(); if (P.pages.length || P.photos.length) await newBook(); P.help = false; location.hash = '#photobook/new'; });
+  box.querySelectorAll('[data-help]').forEach(x => x.onclick = e => { e.preventDefault(); newAlbum(''); });
   const open = async id => { const x = BOOKS.find(y => y.id === id); if (x && x.del) return bookMenu(id, null); if (id !== P.id) await openBook(id); location.hash = '#photobook/edit'; };
   box.querySelectorAll('.pbbk2').forEach(x => {
     x.onclick = () => open(x.dataset.id);
@@ -350,10 +352,27 @@ function specs(el, b) {
   if (C.length && !C.find(c => c.id === P.cover && !c.out)) P.cover = (C.find(c => !c.out) || {}).id || '';
   let tab = 'all';
   const types = ['all', ...Object.keys(COVER_TYPES).filter(t => C.some(c => c.type === t))];
+  /** "What you're getting": the book as it will look, standing in 3D, and everything that comes with it. */
+  const youGet = (a, c, pr) => {
+    const ph = !c || c.type === 'photo', img = (P.cs && tsrc(P.cs.k)) || pendURLs()[0] || '';
+    const tt = `<div class="pbct"><b>${esc(P.title || '')}</b>${P.sub ? `<small>${esc(P.sub)}</small>` : ''}</div>`;
+    const face = ph ? `<div class="pbp pbcov ph" style="aspect-ratio:${a.w}/${a.h};background:${img ? `center/cover url('${img}')` : 'linear-gradient(135deg,#c9a227,#36013d)'}">${P.title || P.sub ? tt : ''}</div>` : coverHTML(P, a, c, tsrc);
+    const spreads = Math.round(a.pages / 2), tk = Math.round(Math.min(22, 7 + spreads * 0.4));
+    const kind = c ? COVER_TYPES[c.type] || '' : 'Photo cover';
+    return `<div class="pbget"><div class="pbget3"><span class="pbbk2" style="aspect-ratio:${a.w}/${a.h};--t:${tk}px"><i class="bkbk"></i><i class="bkpg"></i><i class="bktop"></i><span class="pbbk2c">${face}</span><s></s></span></div>
+      <div><p class="pbkick">WHAT YOU'RE GETTING</p><ul>
+        <li><b>${esc(a.name)}</b> photobook, ${a.w} × ${a.h} cm (${shapeOf(a).toLowerCase()})</li>
+        <li><b>${a.pages} pages</b> included (${spreads} spreads)${a.extra ? `, then ${fmt(a.extra)} for every 2 more` : ''}</li>
+        <li><b>${esc(c ? c.name : 'Photo cover')}</b>${kind && c && !c.name.toLowerCase().includes(kind.toLowerCase().split(' ')[0]) ? ` (${esc(kind.toLowerCase())})` : ''}: ${esc(COVER_INFO[c ? c.type : 'photo'] || '')}${c && c.price ? ` +${fmt(c.price)}` : ''}</li>
+        <li>${P.title ? `<b>“${esc(P.title)}”</b> on the cover` : 'Your names or a date on the cover: type them below'}</li>
+        <li>You see and flip through every page before you order</li>
+        ${data.note ? `<li>${esc(data.note)}</li>` : ''}
+      </ul><p class="pbgetp">${fmt(pr.one || 0)}<small> for this book</small></p></div></div>`;
+  };
   const draw = () => {
     const a = album(), c = cover(), pr = albumPrice(a, c, Math.max(a.pages, P.pages.length), 1);
     el.innerHTML = `${top(b)}<a class="fback" href="#photobook">← Back to photobooks</a>
-      <div class="pbspec"><div>${pending ? `<div class="pbmos"><span>${pendURLs().map(u => `<img src="${u}" alt="">`).join('')}</span><p><b>${pending.length} photos</b><small>They are read when you start designing.</small><label class="pbb sm">Change folder<input type="file" id="pbdir2" webkitdirectory multiple hidden></label></p></div>` : ''}<h2>${pending ? 'New album' : 'Choose your book'}</h2>
+      <div class="pbspec"><div>${pending ? `<div class="pbmos"><span>${pendURLs().map(u => `<img src="${u}" alt="">`).join('')}</span><p><b>${pending.length} photo${pending.length === 1 ? '' : 's'}</b><small>They are read when you start designing.</small><label class="pbb sm">Change folder<input type="file" id="pbdir2" webkitdirectory multiple hidden></label></p></div>` : ''}<h2>${pending ? 'New album' : 'Choose your book'}</h2>
         <p class="pbrh">Album size</p>
         ${['Square', 'Landscape', 'Portrait'].filter(g => A.some(x => shapeOf(x) === g)).map(g => `<div class="pbszg"><small>${g}</small><div class="pbalb">${A.filter(x => shapeOf(x) === g).map(x => `<button data-a="${esc(x.id)}" aria-pressed="${x.id === P.album}">${bookPic(x, pendURLs()[0] || (P.cs && tsrc(P.cs.k)))}<b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em></button>`).join('')}</div></div>`).join('')}
         <label class="pbfld"><span>Title on the cover</span><input id="pbti" maxlength="60" placeholder="e.g. Ama & Kofi" value="${esc(P.title)}"></label>
@@ -362,15 +381,17 @@ function specs(el, b) {
         <label class="pbchk"><input type="checkbox" id="pbhp" ${P.help ? 'checked' : ''}> Design it for me: I will add the photos, you lay out the pages</label>
         <div class="pbtot"><span>${esc(a.name)}${c ? ` · ${esc(c.name)}` : ''}<br><small>${a.pages} pages included${a.extra ? `, ${fmt(a.extra)} for each 2 more` : ''}</small></span><b>${fmt(pr.one || 0)}</b></div>
         <a class="pbgo" href="#photobook/edit">${P.pages.length ? 'Back to my book' : 'Start designing'} →</a></div>
-      ${C.length ? `<div><p class="pbkick">THE COVER COLLECTION</p><h2>A beautiful beginning.</h2>
+      <div>${youGet(a, c, pr)}${C.length ? `<p class="pbkick">THE COVER COLLECTION</p><h2>A beautiful beginning.</h2>
         <div class="pbtabs">${types.map(t => `<button data-t="${t}" aria-pressed="${t === tab}">${t === 'all' ? 'All' : esc(COVER_TYPES[t])}</button>`).join('')}</div>
-        <div class="pbcovs">${C.filter(x => tab === 'all' || x.type === tab).map(x => `<button data-c="${esc(x.id)}" aria-pressed="${x.id === P.cover}" ${x.out ? 'disabled' : ''}><i style="background:${x.type === 'photo' ? (P.cs && tsrc(P.cs.k) ? `center/cover url('${tsrc(P.cs.k)}')` : 'linear-gradient(135deg,#c9a227,#36013d)') : coverFace(x)}">${x.type === 'photo' ? '<span>Your photo</span>' : ''}</i><b>${esc(x.name)}</b><small>${x.out ? 'Out of stock' : x.price ? '+' + fmt(x.price) : 'Included'}</small></button>`).join('')}</div></div>` : ''}</div>`;
+        ${tab !== 'all' && COVER_INFO[tab] ? `<p class="pbcvd">${esc(COVER_INFO[tab])}</p>` : ''}
+        <div class="pbcovs">${C.filter(x => tab === 'all' || x.type === tab).map(x => `<button data-c="${esc(x.id)}" aria-pressed="${x.id === P.cover}" ${x.out ? 'disabled' : ''}><i style="background:${x.type === 'photo' ? (P.cs && tsrc(P.cs.k) ? `center/cover url('${tsrc(P.cs.k)}')` : 'linear-gradient(135deg,#c9a227,#36013d)') : coverFace(x)}">${x.type === 'photo' ? '<span>Your photo</span>' : ''}</i><b>${esc(x.name)}</b><small>${x.out ? 'Out of stock' : x.price ? '+' + fmt(x.price) : 'Included'}</small></button>`).join('')}</div>` : ''}</div></div>`;
     el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { P.album = x.dataset.a; save(); draw(); });
     el.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { P.cover = x.dataset.c; save(); draw(); });
     el.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { tab = x.dataset.t; draw(); });
     el.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { P.gap = x.dataset.g; P.sp = { ...GAP_CM[P.gap] }; P.pages.forEach(p => delete p.sp); save(); draw(); });
-    el.querySelector('#pbti').oninput = e => { P.title = e.target.value; save(); };
-    el.querySelector('#pbsu').oninput = e => { P.sub = e.target.value; save(); };
+    const regets = () => { const g = el.querySelector('.pbget'); if (g) g.outerHTML = youGet(album(), cover(), albumPrice(album(), cover(), Math.max(album().pages, P.pages.length), 1)); };
+    el.querySelector('#pbti').oninput = e => { P.title = e.target.value; save(); regets(); };
+    el.querySelector('#pbsu').oninput = e => { P.sub = e.target.value; save(); regets(); };
     el.querySelector('#pbhp').onchange = e => { P.help = e.target.checked; save(); };
     const d2 = el.querySelector('#pbdir2'); if (d2) d2.onchange = e => { const l = [...e.target.files].filter(f => /\.(jpe?g|png|webp)$/i.test(f.name)); if (l.length) { pendURLs(true); pending = l; draw(); } };
     el.querySelector('.pbgo').onclick = () => { const a2 = album(); if (P.pages.length < a2.pages) { P.pages = P.pages.concat(Array.from({ length: a2.pages - P.pages.length }, () => ({ l: 'one', s: [null], t: '' }))); } cur = 0; sel = null; save(); };

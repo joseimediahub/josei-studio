@@ -429,6 +429,37 @@ Deno.serve(async req => {
       });
     }
 
+    if (b.a === 'pbdrive') {
+      // New album → Google Drive: the photos in a folder the client shared "anyone with the link".
+      // Folders that belong to the studio itself are refused, so a gallery's own folder can't be read around its rules.
+      const id = clean(b.folder, 80), rk = clean(b.rk, 80);
+      if (!/^[\w-]{10,80}$/.test(id) || (rk && !/^[\w-]{1,80}$/.test(rk))) return reply(400, { error: 'That is not a Google Drive folder link.' });
+      const tok = await driveToken();
+      const H: Record<string, string> = { authorization: 'Bearer ' + tok };
+      if (rk) H['x-goog-drive-resource-keys'] = `${id}/${rk}`;
+      const fr = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,mimeType,ownedByMe&supportsAllDrives=true`, { headers: H });
+      const shareMsg = 'We could not open that folder. In Google Drive press Share, set General access to "Anyone with the link", copy the link and paste it again.';
+      if (!fr.ok) return reply(400, { error: shareMsg });
+      const fo = await fr.json();
+      if (fo.mimeType !== 'application/vnd.google-apps.folder') return reply(400, { error: 'That link is to one file, not a folder. Paste the folder’s link, or use Paste a link for single photos.' });
+      if (fo.ownedByMe) return reply(400, { error: 'This folder is one of ours. Use "My online gallery" and paste your gallery link instead.' });
+      const files: any[] = []; let page = '', more = false;
+      for (let i = 0; i < 3; i++) {
+        const q = encodeURIComponent(`'${id}' in parents and trashed=false and (mimeType='image/jpeg' or mimeType='image/png' or mimeType='image/webp')`);
+        const lr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=name_natural&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,imageMediaMetadata(time))${page ? '&pageToken=' + page : ''}`, { headers: H });
+        if (!lr.ok) return reply(400, { error: shareMsg });
+        const lj = await lr.json();
+        for (const f of lj.files || []) {
+          const t = Date.parse(String(f.imageMediaMetadata?.time || '').replace(/^(\d{4}):(\d\d):(\d\d) /, '$1-$2-$3T'));
+          files.push({ id: clean(f.id, 80), n: clean(f.name, 120), t: Number.isFinite(t) ? t : 0 });
+        }
+        page = lj.nextPageToken || '';
+        if (!page) break;
+        if (files.length >= 1500) { more = true; break; }
+      }
+      return reply(200, { name: clean(fo.name, 80), files: files.slice(0, 1500), more: more || files.length > 1500 });
+    }
+
     if (b.a === 'pbook' || b.a === 'pbup' || b.a === 'porder') {
       const s = await settings(), biz = s.business || {};
       const albums = (s.store?.albums || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), w: +x.w || 30, h: +x.h || 30, price: +x.price, pages: Math.max(2, Math.round(+x.pages || 20)), extra: +x.extra || 0, desc: clean(x.desc, 200) }));

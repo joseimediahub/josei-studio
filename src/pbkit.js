@@ -9,6 +9,14 @@ export const GAP_CM = { classic: { e: 1.2, g: 0.4 }, thin: { e: 0.5, g: 0.25 }, 
 export const bookGap = (B, album) => ({ ...pbSpace(B && B.sp ? B.sp : GAP_CM[B && B.gap] || GAP_CM.classic), w: album.w, h: album.h });
 
 /** Background for a cover material: the colour with a leather / suede / linen grain. */
+/** What each kind of cover is, in a line a client understands. */
+export const COVER_INFO = {
+  photo: 'One of your own photos printed right on the cover, with your title on it. It can wrap round the spine to the back.',
+  leather: 'Warm, classic leather with a fine grain that wears in beautifully. Your title goes on the front.',
+  suede: 'Soft, velvety suede with a quiet, premium feel. Your title goes on the front.',
+  lux: 'Our richest finish: a textured cover with a soft sheen. Your title goes on the front.',
+  linen: 'Woven linen fabric, natural and soft to the touch. Your title goes on the front.',
+};
 export function coverFace(c) {
   const col = (c && c.colour) || '#5a3a24', t = c && c.type;
   if (t === 'leather') return `radial-gradient(circle at 30% 20%,rgba(255,255,255,.14),transparent 60%),repeating-linear-gradient(37deg,rgba(0,0,0,.07) 0 1px,transparent 1px 3px),repeating-linear-gradient(-53deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px),${col}`;
