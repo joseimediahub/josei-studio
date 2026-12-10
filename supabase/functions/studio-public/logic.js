@@ -690,4 +690,16 @@ export const SHIRT_DEFAULTS = {
   colours: [{ name: 'White', hex: '#ffffff' }, { name: 'Black', hex: '#151515' }, { name: 'Green', hex: '#2f6b3e' }, { name: 'Orange', hex: '#e8742c' }, { name: 'Grey', hex: '#9a9a9a' }],
   back: 6,
   days: '3-5',
+  designs: [
+    { id: 'd1-gye-nyam', name: 'Gye Nyame Print', cat: 'Culture', extra: 0, pic: './shirts/gye-nyame.jpg', desc: 'A bold golden Adinkra symbol on black. A design rooted in Ghanaian heritage.' },
+    { id: 'd2-chosen', name: 'Chosen', cat: 'Christian Inspired', extra: 0, pic: './shirts/chosen.jpg', desc: 'Christian inspired tee: Chosen One.' },
+    { id: 'd3-independ', name: 'Independence Arch Tee', cat: 'Culture', extra: 0, pic: './shirts/independence-arch.jpg', desc: 'A grey tee with an architectural print, a simple tribute to an Accra landmark.' },
+    { id: 'd4-saved-by', name: 'Saved by Grace', cat: 'Christian Inspired', extra: 0, pic: './shirts/saved-by-grace.jpg', desc: 'Christian inspired tee: Saved by Grace.' },
+    { id: 'd5-size-doe', name: 'Size Does Not Matter', cat: 'Photographer', extra: 0, pic: './shirts/size-does-not-matter.jpg', desc: 'For creatives: people only see results. Let your shirt say it loud.' },
+    { id: 'd6-rich-ris', name: 'Rich : Risk', cat: 'Entrepreneur', extra: 0, pic: './shirts/rich-risk.jpg', desc: 'There is no Rich without Risk.' },
+    { id: 'd7-sold-out', name: 'Sold Out For Christ', cat: 'Christian Inspired', extra: 0, pic: './shirts/sold-out-for-christ.jpg', desc: 'Bold in faith and unashamed, with striking gold lettering.' },
+    { id: 'd8-hope', name: 'Hope', cat: 'Christian Inspired', extra: 0, pic: './shirts/hope.jpg', desc: 'A simple design with a powerful message: minimalist line art in a soft cream finish.' },
+    { id: 'd9-godfiden', name: 'God·fidence – Knowing I Can’t But He Can', cat: 'Christian Inspired', extra: 0, pic: './shirts/godfidence.jpg', desc: 'Confidence rooted in faith, not self.' },
+    { id: 'd10-no-excus', name: 'No Excuses – Now or Never', cat: 'Entrepreneur', extra: 0, pic: './shirts/no-excuses.jpg', desc: 'Stop waiting, start doing. A bold design for people who take action.' },
+  ],
 };

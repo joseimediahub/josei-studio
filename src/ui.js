@@ -104,6 +104,6 @@ export function imgSrc(u) {
   const m = s.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=|thumbnail\?id=)([\w-]{20,})/) || s.match(/docs\.google\.com\/uc\?id=([\w-]{20,})/);
   if (m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1200`;
   const lh = s.match(/^https:\/\/lh\d\.googleusercontent\.com\//);
-  return lh || /^https:\/\//.test(s) ? s : '';
+  return lh || /^https:\/\//.test(s) || /^\.\/shirts\/[\w-]+\.(jpe?g|png|webp)$/.test(s) ? s : ''; // and our own starter T-shirt pictures
 }
 export const coverBg = (u, fallback) => { const s = imgSrc(u); return s ? `center/cover no-repeat url('${s.replace(/'/g, '%27')}'), ${fallback}` : fallback; };

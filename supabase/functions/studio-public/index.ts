@@ -566,7 +566,7 @@ Deno.serve(async req => {
       const types = (own ? st.shirtTypes : SHIRT_DEFAULTS.types).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: +x.price, desc: clean(x.desc, 200) }));
       const colours = ((st.shirtColours || []).length ? st.shirtColours : SHIRT_DEFAULTS.colours).filter((x: any) => x && x.name).map((x: any) => ({ name: clean(x.name, 30), hex: /^#[0-9a-f]{3,8}$/i.test(String(x.hex || '')) ? String(x.hex) : '#ffffff' }));
       const sizes = (Array.isArray(st.shirtSizes) && st.shirtSizes.length ? st.shirtSizes : ['S', 'M', 'L', 'XL', '2XL', '3XL']).map((x: any) => clean(x, 6)).slice(0, 10);
-      const designs = (st.shirts || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), cat: clean(x.cat, 40), extra: Math.max(0, +x.extra || 0), pic: clean(x.pic, 500), desc: clean(x.desc, 600) }));
+      const designs = ((st.shirts || []).length ? st.shirts : SHIRT_DEFAULTS.designs).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), cat: clean(x.cat, 40), extra: Math.max(0, +x.extra || 0), pic: clean(x.pic, 500), desc: clean(x.desc, 600) }));
       const back = Math.max(0, own ? +st.shirtBack || 0 : (st.shirtBack ?? SHIRT_DEFAULTS.back)), locs = parseLocs(biz.frameLocs);
       if (b.a === 'shirts') return reply(200, { types, colours, sizes, designs, back, locs, days: clean(st.shirtDays || SHIRT_DEFAULTS.days, 30), payOn: !!(await psKey()), pbooks: (st.albums || []).length, frames: (st.frames || []).length, biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, momo: biz.momo, momoName: biz.momoName } });
       if (!types.length) return reply(400, { error: 'T-shirts are not on sale yet. Please WhatsApp us.' });
@@ -764,7 +764,7 @@ Deno.serve(async req => {
       return reply(200, {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
-        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: Math.max(1, (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length), shirtPics: (s.store?.shirts || []).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
+        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: Math.max(1, (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length), shirtPics: ((s.store?.shirts || []).length ? s.store.shirts : SHIRT_DEFAULTS.designs).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };
