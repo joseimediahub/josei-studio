@@ -15,7 +15,7 @@ import { contractHTML, printDoc } from './docs.js';
 import { payButton, wirePay, payReturn, startPay } from './pay.js';
 import { framesPage } from './frames.js';
 import { shirtsPage, teeSVG } from './shirts.js';
-import { photobookPage } from './photobook.js';
+import { photobookPage } from './photobook.js';
 import { LINK_DEFAULTS, linkHref } from './links.js';
 
 export async function api(body) {
@@ -52,12 +52,13 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
-    if (p === 'links') return linksPage(el, id);
-    if (p === 'me') return portalPage(el, id);
+    if (p === 'links') return linksPage(el, id);
+    if (p === 'me') return portalPage(el, id);
     if (p === 'gift') return giftPage(el);
-    if (p === 'giftcard') return giftCard(el, id);
+    if (p === 'mini') return id ? miniPage(el, id) : minisPage(el);
+    if (p === 'giftcard') return giftCard(el, id);
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
     if (p === 'q') return questPage(el, id);
@@ -307,8 +308,8 @@ function booking(el, pre) {
       ${c ? `<div class="card"><h2 class="mb">2. Choose a package</h2><div class="pkgs">${c.pk.map((x, i) => `<button class="pkg" data-pk="${i}" aria-pressed="${st.pk === i}"><b>${esc(x[0].split(': ').pop())}${x[3] ? ` <em class="chip c-purple">${esc(x[3])}</em>` : ''}</b><span>${fmt(x[1])}</span><small>${esc(x[2])}</small></button>`).join('')}</div>
         ${c.add && c.add.length ? `<h2 class="mb" style="margin-top:16px">Add-ons (optional)</h2><div class="pkgs">${c.add.map((x, i) => `<button class="pkg" data-add="${i}" aria-pressed="${st.add.has(i)}"><b>${esc(x[0])}</b><span>${num(x[1]) ? '+ ' + fmt(x[1]) : 'Ask us'}</span></button>`).join('')}</div>` : ''}</div>` : ''}
       ${p ? `<div class="card" id="bdt"><h2 class="mb">3. Choose a date and time</h2><label class="fld"><span>Shoot date <b class="req">*</b></span><input id="bdate" type="date" min="${addDays(todayISO(), 1)}" value="${esc(st.date || '')}"><small class="hint" id="busy"></small></label>
-        ${st.date ? `<p class="hint" style="margin:12px 0 8px">Available start times on ${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p><div class="bkslots">${slotsFor(st.date).map(s => `<button type="button" data-time="${s.t}" aria-pressed="${st.time === s.t}"${s.free ? '' : ' disabled title="Already booked"'}>${esc(s.label)}</button>`).join('') || '<p class="hint">Loading times…</p>'}</div><p class="hint" style="margin-top:8px">Times greyed out are already booked. Need a different time? Say so in the notes.</p>` : ''}</div>` : ''}
-      ${p && st.date && st.time ? `<div class="card"><h2 class="mb">4. Your details</h2><form class="form" id="bf">
+        ${st.date ? `<p class="hint" style="margin:12px 0 8px">Available start times on ${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>${offFor(st.date) !== null ? `<p class="bkoff">🚫 We are closed on that day${offFor(st.date) ? ` (${esc(offFor(st.date))})` : ''}. Please choose another date.</p>` : `<div class="bkslots">${slotsFor(st.date).map(s => `<button type="button" data-time="${s.t}" aria-pressed="${st.time === s.t}"${s.free ? '' : ' disabled title="Already booked"'}>${esc(s.label)}</button>`).join('') || '<p class="hint">Loading times…</p>'}</div><p class="hint" style="margin-top:8px">Times greyed out are already booked. Need a different time? Say so in the notes.</p>`}` : ''}</div>` : ''}
+      ${p && st.date && st.time && offFor(st.date) === null ? `<div class="card"><h2 class="mb">4. Your details</h2><form class="form" id="bf">
         <label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
         <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" type="tel" inputmode="tel" required autocomplete="tel"></label>
         <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
@@ -424,6 +425,38 @@ async function giftCard(el, id) {
     ${paid ? `<div class="row" style="justify-content:center;gap:8px;margin-top:14px"><a class="btn wa" href="${wa}" target="_blank" rel="noopener">Send it on WhatsApp</a><button class="btn" id="gfp">Print</button></div>` : ''}</div>`;
   const pr = el.querySelector('#gfp'); if (pr) pr.onclick = () => window.print();
 }
+/* ---------- mini sessions: #mini (all open) and #mini/<id> (pick a short slot) ---------- */
+const miniDay = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+async function minisPage(el) {
+  let d; try { d = await api({ a: 'minis' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  document.title = 'Mini sessions · ' + d.biz.name;
+  el.innerHTML = `<div class="me"><p class="mek">${esc(d.biz.name)}</p><h1>Mini sessions</h1><p class="sub">Short themed sessions at a special price. Pick one and choose your time.</p>
+    ${d.minis.length ? `<div class="megal" style="margin-top:16px">${d.minis.map(m => `<a href="#mini/${m.id}">${m.cover ? `<img loading="lazy" alt="" src="https://lh3.googleusercontent.com/d/${esc(m.cover)}=w600">` : '<i></i>'}<b>${esc(m.title)}</b><small>${esc(miniDay(m.date))} · ${fmt(m.price)} · ${m.len} min</small></a>`).join('')}</div>` : '<p class="empty">No mini sessions open right now. Check back soon!</p>'}</div>`;
+}
+async function miniPage(el, id) {
+  let d; try { d = await api({ a: 'mini', id }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  document.title = d.title + ' · ' + d.biz.name;
+  let pick = '';
+  const draw = () => {
+    const left = d.slots.filter(s => s.free).length;
+    el.innerHTML = `<div class="me">${d.cover ? `<img class="mnhero" alt="" src="https://lh3.googleusercontent.com/d/${esc(d.cover)}=w1200">` : ''}<p class="mek">${esc(d.biz.name)} · Mini session</p><h1>${esc(d.title)}</h1>
+      <p class="sub">📅 ${esc(miniDay(d.date))}${d.loc ? ` · 📍 ${esc(d.loc)}` : ''}<br><b>${fmt(d.price)}</b> · ${d.len} minutes${d.incl ? ` · ${esc(d.incl)}` : ''}</p>${d.desc ? `<p class="mndesc">${esc(d.desc)}</p>` : ''}
+      <section><h2>Choose your time <small class="hint">${left} of ${d.slots.length} left</small></h2><div class="bkslots">${d.slots.map(s => `<button type="button" data-t="${s.t}" aria-pressed="${pick === s.t}"${s.free ? '' : ' disabled title="Taken"'}>${esc(timeLbl(s.t))}</button>`).join('')}</div></section>
+      ${pick ? `<section><h2>Your details</h2><form class="gfform" id="mnf"><input name="name" required placeholder="Your name" autocomplete="name"><input name="phone" required type="tel" placeholder="Phone / WhatsApp" autocomplete="tel"><input name="email" type="email" placeholder="Email (optional)" autocomplete="email"><textarea name="notes" rows="2" placeholder="Who is in the photo? Anything we should know? (optional)"></textarea>
+        <button class="btn pri" id="mnb">Book ${esc(timeLbl(pick))}${d.payOn && d.price ? ` and pay ${fmt(d.dep || d.price)}` : ''}</button><p class="hint" id="mne" style="color:var(--red)"></p></form></section>` : ''}</div>`;
+    el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { pick = b.dataset.t; draw(); el.querySelector('#mnf').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    const f = el.querySelector('#mnf'); if (!f) return;
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = el.querySelector('#mnb'), er = el.querySelector('#mne'); b.disabled = true; er.textContent = '';
+      try {
+        const r = await api({ a: 'minibook', id, time: pick, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), notes: f.notes.value.trim() });
+        if (r.pay) { location.hash = '#pay/' + r.id; return; }
+        el.innerHTML = `<div class="me"><h1>✓ You are booked!</h1><p class="sub">${esc(d.title)}<br>${esc(miniDay(d.date))} at ${esc(timeLbl(pick))}${d.loc ? `<br>📍 ${esc(d.loc)}` : ''}<br>Reference ${esc(r.code)}</p><p class="mef">${d.biz.whatsapp ? `<a href="${waLink(String(d.biz.whatsapp).replace(/^0/, '233'), `Hello, I booked ${d.title} at ${timeLbl(pick)} (${r.code}).`)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p></div>`;
+      } catch (x) { b.disabled = false; er.textContent = x.message; if (/took that time/.test(x.message)) { try { const n = await api({ a: 'mini', id }); d.slots = n.slots; pick = ''; setTimeout(draw, 1500); } catch {} } }
+    };
+  };
+  draw();
+}
 /* ---------- link in bio: #links/<source> ---------- */
 async function linksPage(el, src) {
   let d; try { d = await api({ a: 'links', src: src || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
@@ -479,6 +512,12 @@ const whenSigned = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric'
 /* ---------- contract: read and e-sign ---------- */
 let busyDays = null, busyInfo = null;
 const timeLbl = t => { const [h, m] = String(t).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+/** Days off: null when open, else the note ('' when none). */
+function offFor(date) {
+  if (!busyInfo || !date) return null;
+  const o = (busyInfo.off || []).find(x => date >= x.from && date <= x.to); if (o) return o.note || '';
+  return (busyInfo.dow || []).includes(new Date(date + 'T12:00').getDay()) ? '' : null;
+}
 /** Start times for a day: every slot between the studio's hours, marked taken when it overlaps a booked shoot. */
 function slotsFor(date) {
   if (!busyInfo) return [];

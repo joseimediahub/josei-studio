@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -184,7 +184,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -855,7 +855,7 @@ function calendar() {
   const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`, next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   const agenda = calEvents(t, addDays(t, 13));
   return `<div class="ph"><div><h1>Calendar</h1><p class="sub">Shoots, deliveries, appointments, tasks and gear</p></div>
-      <div class="row"><button class="btn sm" id="icsx" title="Download a calendar file for Google, Apple or Outlook calendar">${ic('cal')}Export (.ics)</button><button class="btn sm" data-tab="cal:${prev}" aria-label="Previous month">‹</button><b style="min-width:140px;text-align:center">${MN[m - 1]} ${y}</b><button class="btn sm" data-tab="cal:${next}" aria-label="Next month">›</button><button class="btn sm" data-tab="cal:${t.slice(0, 7)}">Today</button>${can('appt', true) ? `<button class="btn pri sm" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div></div>
+      <div class="row">${A() === 'admin' ? `<button class="btn sm" id="dayoff">${ic('cal')}Days off</button>` : ''}<button class="btn sm" data-go="minis">${ic('cam')}Mini sessions</button><button class="btn sm" id="icsx" title="Download a calendar file for Google, Apple or Outlook calendar">${ic('cal')}Export (.ics)</button><button class="btn sm" data-tab="cal:${prev}" aria-label="Previous month">‹</button><b style="min-width:140px;text-align:center">${MN[m - 1]} ${y}</b><button class="btn sm" data-tab="cal:${next}" aria-label="Next month">›</button><button class="btn sm" data-tab="cal:${t.slice(0, 7)}">Today</button>${can('appt', true) ? `<button class="btn pri sm" data-new="appt">${ic('plus')}Appointment</button>` : ''}</div></div>
     <section class="card mb"><div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dh">${d}</div>`).join('')}
       ${days.map(d => `<button class="d${d.slice(0, 7) !== ym ? ' o' : ''}${d === t ? ' t' : ''}" data-day="${d}" aria-label="${esc(dayLabel(d, true))}, ${(by[d] || []).length} items"><b>${+d.slice(8)}</b>${(by[d] || []).slice(0, 4).map(e => `<span class="ev k-${e.k}">${esc(e.t)}</span>`).join('')}${(by[d] || []).length > 4 ? `<span class="ev">+${by[d].length - 4} more</span>` : ''}</button>`).join('')}</div>
       <div class="leg"><span><i style="background:var(--brandL)"></i>Shoot</span><span><i style="background:var(--blueL)"></i>Delivery</span><span><i style="background:var(--amberL)"></i>Appointment</span><span><i style="background:var(--greenL)"></i>Task</span><span><i style="background:var(--greyL)"></i>Gear back</span></div></section>
@@ -886,7 +886,70 @@ function icsExport() {
   a.href = u; a.download = `${M.biz.name || 'jOsei'} shoots ${t}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000);
   toast(`${ev.length} shoots and appointments exported`, 'ok');
 }
-calendar.after = () => { const ix = $('icsx'); if (ix) ix.onclick = icsExport; calDays(); };
+calendar.after = () => {
+  const ix = $('icsx'); if (ix) ix.onclick = icsExport; calDays();
+  const S = M.S, off = S.off || [], dow = S.closedDow || [];
+  document.querySelectorAll('[data-day]').forEach(d => { const day = d.dataset.day, o = off.find(x => day >= x.from && day <= (x.to || x.from)); if (o || dow.includes(new Date(day + 'T12:00').getDay())) { d.classList.add('caloff'); d.title = 'Closed' + (o && o.note ? ': ' + o.note : ''); } });
+  const b = $('dayoff'); if (b) b.onclick = daysOffSheet;
+};
+/* Days off (Fotostudio's "booking closures"): online booking will not offer these days. */
+function daysOffSheet() {
+  const S = M.S, t = today(); let off = (S.off || []).filter(o => (o.to || o.from) >= t);
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const paint = () => `<div class="sh"><h2>Days off</h2><button class="x" data-close aria-label="Close">×</button></div><p class="sub">Clients cannot pick these days on the online booking page.</p>
+    <form class="form" id="dof"><div class="wide"><b>Always closed on</b><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${DOW.map((d, i) => `<label class="chk"><input type="checkbox" name="dow" value="${i}"${(S.closedDow || []).includes(i) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
+      <div class="wide"><b>Closed dates</b>${off.length ? `<div class="list" style="margin-top:6px">${off.map((o, i) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(dayLabel(o.from, true))}${o.to && o.to !== o.from ? ' – ' + esc(dayLabel(o.to, true)) : ''}</b><small>${esc(o.note || '')}</small></div><button type="button" class="btn sm" data-rm="${i}">Remove</button></div>`).join('')}</div>` : '<p class="hint">None yet.</p>'}</div>
+      <label class="fld"><span>From</span><input name="from" type="date" min="${t}"></label><label class="fld"><span>To (optional)</span><input name="to" type="date" min="${t}"></label>
+      <label class="fld wide"><span>Reason (shown to clients, optional)</span><input name="note" maxlength="80" placeholder="e.g. Christmas break, travelling"></label>
+      <div class="fa"><button type="button" class="btn" id="doadd">Add these dates</button><button class="btn pri">Save</button></div></form>`;
+  open(paint(), function wire(sh) {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('dof');
+    const again = () => { sh.innerHTML = paint(); wire(sh); };
+    sh.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { off.splice(+b.dataset.rm, 1); again(); });
+    $('doadd').onclick = () => { const from = f.from.value; if (!from) return toast('Pick the first day', 'error'); const to = f.to.value && f.to.value >= from ? f.to.value : from; off.push({ from, to, note: f.note.value.trim() }); off.sort((a, b) => a.from.localeCompare(b.from)); again(); };
+    f.onsubmit = async e => { e.preventDefault(); if (f.from.value) $('doadd').click();
+      const closedDow = [...$('dof').querySelectorAll('[name=dow]:checked')].map(x => +x.value);
+      try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), off, closedDow } }); toast('Saved', 'ok'); close(); render(); } catch (er) { toast(er.message, 'error'); } };
+  });
+}
+/* ---------- Mini sessions: short back-to-back slots on one day, booked online at #mini/<id> ---------- */
+function minis() {
+  const t = today(), all = M.L('mini').sort((a, b) => String(b.date).localeCompare(String(a.date))), here = location.origin + location.pathname;
+  const bk = m => M.L('booking').filter(b => b.mini === m.id && !['Cancelled', 'Lost'].includes(b.status));
+  return `<div class="ph"><div><h1>Mini sessions</h1><p class="sub">Short themed sessions (Christmas, Valentine's, Mother's Day…) with times clients book themselves</p></div><div class="row"><button class="btn" id="mncopy" data-link="${esc(here + '#mini')}">${ic('link')}Copy page link</button>${can('booking', true) ? `<button class="btn pri" id="mnnew">${ic('plus')}New mini session</button>` : ''}</div></div>
+    ${all.length ? all.map(m => { const b = bk(m), live = m.on !== 'No' && m.date >= t;
+      return `<section class="card mb"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">${esc(m.title)}</h2><p class="sub" style="margin:2px 0 0">${esc(dayLabel(m.date, true))} · ${esc(m.from)}–${esc(m.to)} · ${num(m.len)} min · ${fmt(m.price)}${m.loc ? ' · ' + esc(m.loc) : ''}</p></div>
+        <div class="row" style="gap:6px">${chip(live ? 'c-green' : 'c-grey', live ? 'Open' : m.date < t ? 'Over' : 'Hidden')}<button class="btn sm" data-mnlink="${esc(here + '#mini/' + m.id)}">${ic('link')}Link</button>${can('booking', true) ? `<button class="btn sm" data-mnedit="${m.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+        ${b.length ? `<div class="list" style="margin-top:8px">${b.sort((x, y) => String(x.stime).localeCompare(String(y.stime))).map(x => { const c = M.get(x.client); return `<button class="li" data-open="${x.id}"><div class="m"><b>${esc(x.stime)} · ${esc(c ? c.name : '')}</b><small>${esc(x.code)} · ${esc(x.status)}</small></div></button>`; }).join('')}</div>` : '<p class="hint" style="margin-top:8px">No bookings yet.</p>'}</section>`; }).join('')
+    : `<div class="card"><p class="empty">No mini sessions yet. Make one, share its link on WhatsApp and Instagram, and clients pick their own times.</p></div>`}`;
+}
+minis.after = () => {
+  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => prompt('Copy this link', l));
+  const c = $('mncopy'); if (c) c.onclick = () => cp(c.dataset.link, 'Link copied');
+  document.querySelectorAll('[data-mnlink]').forEach(b => b.onclick = () => cp(b.dataset.mnlink, 'Booking link copied'));
+  const n = $('mnnew'); if (n) n.onclick = () => miniSheet();
+  document.querySelectorAll('[data-mnedit]').forEach(b => b.onclick = () => miniSheet(b.dataset.mnedit));
+};
+function miniSheet(id) {
+  const m = id ? M.get(id) : { title: '', date: addDays(today(), 14), from: '09:00', to: '13:00', len: 20, gap: 10, price: 300, dep: 0, loc: 'Studio', on: 'Yes' };
+  const F = (k, l, ty = 'text', x = '') => `<label class="fld${ty === 'area' ? ' wide' : ''}"><span>${l}</span>${ty === 'area' ? `<textarea name="${k}" rows="3">${esc(m[k] || '')}</textarea>` : `<input name="${k}" type="${ty}" value="${esc(m[k] ?? '')}" ${x}>`}</label>`;
+  open(`<div class="sh"><h2>${id ? 'Edit' : 'New'} mini session</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="mnf">
+    ${F('title', 'Name', 'text', 'required placeholder="e.g. Christmas minis"')}${F('date', 'Day', 'date', 'required')}${F('from', 'First start', 'time', 'required')}${F('to', 'Last finish', 'time', 'required')}
+    ${F('len', 'Minutes per session', 'number', 'min="5" required')}${F('gap', 'Break between (minutes)', 'number', 'min="0"')}${F('price', 'Price (GH₵)', 'number', 'min="0"')}${F('dep', 'Pay when booking (GH₵, 0 = pay later)', 'number', 'min="0"')}
+    ${F('loc', 'Place')}${F('incl', 'Included', 'text', 'placeholder="e.g. 5 edited photos, 1 outfit"')}${F('cover', 'Cover photo (Google Drive file ID, optional)')}
+    <label class="fld"><span>Show on the booking page</span><select name="on"><option${m.on !== 'No' ? ' selected' : ''}>Yes</option><option${m.on === 'No' ? ' selected' : ''}>No</option></select></label>
+    ${F('desc', 'Description', 'area')}<p class="hint wide" id="mnn"></p>
+    <div class="fa">${id ? '<button type="button" class="btn l del" id="mndel">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('mnf'), mm = s => /^\d\d:\d\d$/.test(s) ? +s.slice(0, 2) * 60 + +s.slice(3) : NaN;
+    const info = () => { const a = mm(f.from.value), z = mm(f.to.value), l = +f.len.value || 0, st = l + (+f.gap.value || 0); const n = l && !isNaN(a) && !isNaN(z) && z > a ? Math.floor((z - a - l) / st) + 1 : 0; $('mnn').textContent = n > 0 ? `${n} time slots · up to ${fmt(n * (+f.price.value || 0))} if all are booked` : 'Check the times.'; };
+    f.oninput = info; info();
+    f.onsubmit = e => { e.preventDefault(); const d = Object.fromEntries(['title', 'date', 'from', 'to', 'loc', 'incl', 'cover', 'on', 'desc'].map(k => [k, f[k].value.trim()]));
+      ['len', 'gap', 'price', 'dep'].forEach(k => d[k] = num(f[k].value)); if (id) M.save('mini', id, d); else M.add('mini', d); close(); toast('Saved', 'ok'); render(); };
+    const del = $('mndel'); if (del) del.onclick = () => { if (!confirm('Delete this mini session? Its bookings stay.')) return; M.remove(id); close(); render(); };
+  });
+}
 const calDays = () => document.querySelectorAll('[data-day]').forEach(d => d.onclick = () => {
   const day = d.dataset.day, ev = calEvents(day, day);
   open(`<div class="sh"><h2>${esc(dayLabel(day, true))}</h2><button class="x" data-close aria-label="Close">×</button></div>
@@ -1053,7 +1116,7 @@ function giftSection() {
   const gs = M.L('gift').sort((a, b) => String(b.code).localeCompare(String(a.code))), G = (M.S.gift || {}), here = location.origin + location.pathname;
   const st = g => { const cp = g.coupon && M.get(g.coupon); return g.status === 'Unpaid' ? ['c-gold', 'Awaiting payment'] : cp && num(cp.uses) >= num(cp.max || 1) ? ['c-grey', 'Used'] : okDate(g.expires) && g.expires < today() ? ['c-grey', 'Expired'] : ['c-green', 'Paid · not used yet']; };
   return `<section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Gift vouchers</h2><p class="sub" style="margin:2px 0 0">People buy a session as a gift on <a href="${here}#gift" target="_blank" rel="noopener">your gift page</a>${G.on === false ? ' (switched off)' : ''}.</p></div>
-    <div class="row" style="gap:6px"><button class="btn sm" id="gfcopy" data-link="${esc(here + '#gift')}">${ic('link')}Copy gift page link</button><button class="btn sm" id="gfset">${ic('cog')}Settings</button>${can('coupon', true) ? `<button class="btn sm pri" id="gfadd">${ic('plus')}Sell one in person</button>` : ''}</div></div>
+    <div class="row" style="gap:6px"><button class="btn sm" id="gfcopy" data-link="${esc(here + '#gift')}">${ic('link')}Copy gift page link</button><button class="btn sm" id="gfset">${ic('set')}Settings</button>${can('coupon', true) ? `<button class="btn sm pri" id="gfadd">${ic('plus')}Sell one in person</button>` : ''}</div></div>
     ${gs.length ? `<div class="list" style="margin-top:10px">${gs.map(g => { const [cl, s] = st(g); return `<div class="li" style="cursor:auto"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(g.code)} · ${fmt(g.amount)} for ${esc(g.to)}</b><small>From ${esc(g.from)}${g.phone ? ' · ' + esc(g.phone) : ''}${g.status !== 'Unpaid' ? ' · ' + esc(g.gcode) : ''}${g.expires ? ' · until ' + esc(g.expires) : ''}</small></div>${chip(cl, s)}
       <div class="row" style="gap:4px">${g.status === 'Unpaid' && can('coupon', true) ? `<button class="btn sm" data-gfpaid="${g.id}">Mark paid</button>` : ''}<button class="btn sm" data-gfcard="${esc(here + '#giftcard/' + g.id)}" title="Copy the voucher card link">${ic('link')}</button></div></div>`; }).join('')}</div>` : '<p class="empty" style="margin-top:10px">No gift vouchers yet.</p>'}</section>`;
 }
@@ -3135,7 +3198,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

@@ -1902,3 +1902,8 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .gfcode{margin:16px auto 6px;padding:12px;border-radius:12px;background:#f6eef8;max-width:280px}.gfcode small{display:block;color:var(--mute)}.gfcode b{font-size:22px;letter-spacing:.08em}
 .gfwait{background:#fff7e0;padding:12px;border-radius:12px}
 @media print{.gfbg .row,.paybox{display:none}.pubbg.gfbg{background:#fff}}
+/* mini sessions, days off */
+.mnhero{width:100%;max-height:340px;object-fit:cover;border-radius:18px;margin-bottom:10px}.mndesc{white-space:pre-line;line-height:1.6}
+.me h2 small{font-weight:400;margin-left:6px}
+.bkoff{background:#fdecec;color:#a12;padding:12px;border-radius:12px;margin:12px 0 0}
+.caloff{background:repeating-linear-gradient(135deg,#0000 0 6px,#c0392b14 6px 12px)!important}

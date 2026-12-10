@@ -419,7 +419,50 @@ Deno.serve(async req => {
         (taken[d.sdate] ||= []).push([st, en]); // only times, never who booked
       }
       const hours = { from: Math.min(23, Math.max(0, +sys.bookFrom || 8)), to: Math.min(23, Math.max(0, +sys.bookTo || 17)), step: Math.max(15, +sys.slotMins || 60) };
-      return reply(200, { days: max ? Object.keys(n).filter(d => n[d] >= max) : [], taken, hours });
+      const off = (Array.isArray(sys.off) ? sys.off : []).filter((o: any) => /^\d{4}-\d\d-\d\d$/.test(o?.from || '') && (o.to || o.from) >= today()).slice(0, 60).map((o: any) => ({ from: o.from, to: /^\d{4}-\d\d-\d\d$/.test(o.to || '') ? o.to : o.from, note: clean(o.note, 80) }));
+      const dow = (Array.isArray(sys.closedDow) ? sys.closedDow : []).map((x: any) => +x).filter((x: number) => x >= 0 && x <= 6);
+      return reply(200, { days: max ? Object.keys(n).filter(d => n[d] >= max) : [], taken, hours, off, dow });
+    }
+
+    /* ----- mini sessions (like Fotostudio/CloudSpot): #mini lists them, #mini/<id> books one short slot ----- */
+    if (b.a === 'minis' || b.a === 'mini' || b.a === 'minibook') {
+      const s = await settings(), biz = s.business || {}, payOn = !!(await psKey());
+      const mins = (x: string) => /^\d\d:\d\d$/.test(x || '') ? +x.slice(0, 2) * 60 + +x.slice(3) : NaN, hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const pub = (m: Row) => ({ id: m.id, title: clean(m.data.title, 100), date: clean(m.data.date, 10), loc: clean(m.data.loc, 160), price: +m.data.price || 0, len: +m.data.len || 20, desc: clean(m.data.desc, 1500), cover: clean(m.data.cover, 80), incl: clean(m.data.incl, 300) });
+      const open = (m: Row) => m.data.on !== 'No' && /^\d{4}-\d\d-\d\d$/.test(m.data.date || '') && m.data.date >= today();
+      if (b.a === 'minis') {
+        const ms = (await rows('mini')).filter(open).sort((x, y) => String(x.data.date).localeCompare(String(y.data.date))).slice(0, 30);
+        return reply(200, { minis: ms.map(pub), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub' } });
+      }
+      const id = clean(b.id, 40); if (!UUID.test(id)) return reply(404, { error: 'This mini session was not found.' });
+      const { data: mr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'mini').eq('deleted', false).maybeSingle();
+      if (!mr || !open(mr as Row)) return reply(404, { error: 'This mini session is closed or over. Please WhatsApp us.' });
+      const m = mr.data as any, len = Math.max(5, +m.len || 20), step = len + Math.max(0, +m.gap || 0), from = mins(m.from), to = mins(m.to);
+      const bks = (await rows('booking')).filter(x => x.data.mini === id && !['Cancelled', 'Lost'].includes(x.data.status));
+      const taken = new Set(bks.map(x => x.data.stime));
+      const slots: { t: string, free: boolean }[] = [];
+      if (!isNaN(from) && !isNaN(to)) for (let x = from; x + len <= to && slots.length < 80; x += step) slots.push({ t: hhmm(x), free: !taken.has(hhmm(x)) });
+      if (b.a === 'mini') return reply(200, { ...pub(mr as Row), slots, payOn, dep: Math.round((+m.dep || 0)), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
+      // minibook: one slot, first come first served
+      const time = clean(b.time, 5), slot = slots.find(x => x.t === time);
+      if (!slot) return reply(400, { error: 'Please choose a time.' });
+      if (!slot.free) return reply(409, { error: 'Sorry, someone just took that time. Please choose another.' });
+      const name = clean(b.name, 80), phone = clean(b.phone, 30), key = phoneKey(phone);
+      if (!name || !key) return reply(400, { error: 'Please add your name and a phone number.' });
+      if (bks.filter(x => x.data.mphone === key).length >= 2) return reply(429, { error: 'You already have a time at this mini session. WhatsApp us to change it.' });
+      const [clients, bookings] = await Promise.all([rows('client'), rows('booking')]);
+      const client = clients.find(c => phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key);
+      const clientId = client?.id || await insert('client', { code: nextCode(clients, 'CL-'), name, phone, email: clean(b.email, 120), ctype: 'Individual', source: 'Mini session', pref: 'WhatsApp', active: 'Active', added: today() });
+      const code = nextCode(bookings, 'BK-'), price = +m.price || 0, dep = Math.min(price, Math.max(0, +m.dep || 0));
+      const bid = await insert('booking', { code, edate: today(), client: clientId, service: clean(m.service, 60) || 'Mini session', etype: clean(m.title, 100), package: clean(m.title, 100), qty: 1, sdate: m.date, stime: time, etime: hhmm(mins(time) + len),
+        loc: clean(m.loc, 200), source: 'Mini session', pprice: price, depp: price ? Math.round(dep / price * 100) / 100 : 0, mini: id, mphone: key, status: price && dep ? 'Awaiting Deposit' : 'Confirmed', notes: clean(b.notes, 600), by: 'Mini session page' });
+      // the slot could have been taken in the same second: the later one is cancelled again
+      const again = (await rows('booking')).filter(x => x.data.mini === id && x.data.stime === time && !['Cancelled', 'Lost'].includes(x.data.status)).sort((x, y) => String(x.data.code).localeCompare(String(y.data.code)));
+      if (again.length > 1 && again[0].id !== bid) { await db.from('studio_rows').update({ deleted: true }).eq('id', bid); return reply(409, { error: 'Sorry, someone just took that time. Please choose another.' }); }
+      if (!(price && dep)) { const jobs = await rows('job'); await insert('job', { code: nextCode(jobs, 'JB-'), booking: bid, status: 'Confirmed', prio: 'Normal' }); }
+      const to2 = String(biz.notifyPhone || '').trim();
+      if (to2) await sendSMS(intl(to2), `jOsei Studio: ${name} booked ${m.title} at ${time} on ${m.date} (${code}).`).catch(() => {});
+      return reply(200, { id: bid, code, pay: payOn && price > 0 });
     }
 
     /* ----- booking pay page: #pay/<booking id> ----- */
