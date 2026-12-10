@@ -1499,3 +1499,4 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pbsend button:hover:not(:disabled){border-color:#36013d}.pbsend button:disabled{opacity:.55;cursor:not-allowed}.pbsend i{grid-row:1/3;font-style:normal;font-size:26px;text-align:center}.pbsend b{font-size:15px}.pbsend small{color:#7d7268}
 .pblnk{width:100%;padding:10px 12px;border:1px solid #d9cfc2;border-radius:10px;font:inherit;margin:6px 0 10px}
 .pbfail{text-align:center;padding:30px 12px}.pbfail small{color:#8a7f72;display:block;margin-top:6px}.pbfail .row{justify-content:center;gap:10px;display:flex;flex-wrap:wrap}
+.pub.fpw.pbw{max-width:1180px!important;padding:0 clamp(12px,3vw,32px) 60px!important}
