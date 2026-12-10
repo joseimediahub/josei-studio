@@ -1732,3 +1732,11 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pbfaq p{margin:0;padding:0 16px 14px;color:#5d534a;line-height:1.6;font-size:14px}
 .sovs{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}.sov{display:flex;flex-direction:column;gap:6px;max-width:220px}.sov img{max-width:200px;border-radius:8px;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px}
 .sw{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid #0002;vertical-align:-1px}
+/* the T-shirts section on the portfolio page */
+.pfsh{grid-template-columns:1fr 1fr}
+.pfsh-i{display:flex;align-items:center;justify-content:center;gap:10px;aspect-ratio:5/4;padding:18px;border-radius:14px;background:radial-gradient(70% 80% at 70% 20%,rgba(212,167,44,.25),transparent 60%),#4a2f1f;text-decoration:none}
+.pfsh-i i{flex:1;max-width:46%;aspect-ratio:4/5;border-radius:10px;box-shadow:0 14px 30px rgba(0,0,0,.35);transition:transform .3s}
+.pfsh-i i:nth-child(2){transform:translateY(16px)}.pfsh-i:hover i{transform:translateY(-4px)}
+.pfsh-i .pfsh-t{display:grid;place-items:center;background:none;box-shadow:none}.pfsh-i .pfsh-t .shtee{width:100%;filter:drop-shadow(0 12px 20px rgba(0,0,0,.4))}
+.pfcta.ghost{background:transparent!important;border:1.5px solid currentColor;color:inherit!important;margin-left:6px}
+@media (max-width:760px){.pfsh{grid-template-columns:1fr}}

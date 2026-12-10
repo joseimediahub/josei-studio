@@ -656,7 +656,7 @@ Deno.serve(async req => {
       const locs = parseLocs(biz.frameLocs);
       if (b.a === 'frames') {
         const albums = (await rows('album')).filter(x => x.data.show !== 'No' && x.data.cover).sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0));
-        return reply(200, { frames, locs, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), pbooks: (s.store?.albums || []).length, payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, hours: biz.hours, instagram: biz.instagram, facebook: biz.facebook, tiktok: biz.tiktok, momo: biz.momo, momoName: biz.momoName } });
+        return reply(200, { frames, locs, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), pbooks: (s.store?.albums || []).length, shirts: (s.store?.shirtTypes || []).length, payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, hours: biz.hours, instagram: biz.instagram, facebook: biz.facebook, tiktok: biz.tiktok, momo: biz.momo, momoName: biz.momoName } });
       }
       if (b.a === 'ftrack') {
         // Track your order: the random tracking code from the SMS (never the OR- number, which is easy to guess).
@@ -763,7 +763,7 @@ Deno.serve(async req => {
       return reply(200, {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
-        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length,
+        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length, shirtPics: (s.store?.shirts || []).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };

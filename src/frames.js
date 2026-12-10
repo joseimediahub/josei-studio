@@ -65,7 +65,7 @@ function footer(b, wa) {
   return `<footer class="phft"><div class="phw"><div><img src="./letterhead.png" alt="${esc(b.name || '')}"></div>
     <div><h4>Contact us</h4>${b.phones ? `<p>✆ PHONE: ${esc(b.phones)}</p>` : ''}${b.email ? `<p>✉ EMAIL: <a href="mailto:${esc(b.email)}">${esc(b.email)}</a></p>` : ''}${b.address ? `<p>⌂ ${esc(b.address)}</p>` : ''}</div>
     <div><h4>Working hours</h4><p>${esc(b.hours || 'Monday – Saturday')}</p>${data.note ? `<p>${esc(data.note)}</p>` : ''}</div>
-    <div><h4>Quick links</h4><a href="#frames/all">Picture frames</a><a href="#frames/prices">Full price list</a>${data.pbooks ? '<a href="#photobook">Photobooks</a>' : ''}<a href="#portfolio">Our portfolio</a><a href="#frames/track">Track your order</a></div></div>
+    <div><h4>Quick links</h4><a href="#frames/all">Picture frames</a><a href="#frames/prices">Full price list</a>${data.pbooks ? '<a href="#photobook">Photobooks</a>' : ''}${data.shirts ? '<a href="#shirts">T-shirts</a>' : ''}<a href="#portfolio">Our portfolio</a><a href="#frames/track">Track your order</a></div></div>
     <div class="phw phfl"><span>MoMo · Card · Cash</span><span>© ${new Date().getFullYear()} ${esc(b.name || 'jOsei Media Hub')}</span><span class="phsoc">${soc.map(([k, t]) => `<a href="${esc(b[k])}" target="_blank" rel="noopener" aria-label="${k}">${t}</a>`).join('')}${wa ? `<a href="${wa}" target="_blank" rel="noopener" aria-label="WhatsApp">☏</a>` : ''}</span></div></footer>`;
 }
 const lo = f => Math.min(...f.sizes.map(s => s.price)), hi = f => Math.max(...f.sizes.map(s => s.price));
