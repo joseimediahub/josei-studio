@@ -1865,7 +1865,7 @@ function galShare(g) {
   return M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your photos are ready! 🎉\n\n${g.title}\n${galLink(g)}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\nTap a photo to see it big, and the heart to mark your favourites.`));
 }
 /* Named gallery presets (Pixsilos-style): design + protection + download + selection settings, reused. */
-const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music', 'book'];
+const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'creel', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music', 'book'];
 const gPresets = () => ((store.settings.system || {}).gpresets || []).filter(p => p && p.name);
 /** Photos for look previews: this gallery's, then other galleries', then random stand-ins. */
 function samplePhotos(g) {
@@ -2356,7 +2356,7 @@ galView.after = () => {
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => prompt('Copy this', b.dataset.copy)); });
   const gda = $('gdlall'); if (gda) gda.onclick = () => galDownloadAll(M.get(g.id), 'gdlall');
   document.querySelectorAll('[data-gset]').forEach(b => b.onclick = () => { galSet = +b.dataset.gset; tabs.gpick = ''; render(); });
-  const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'book', 'slide', 'social']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
+  const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'book', 'slide', 'social', 'creel']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const gp = document.querySelector('[data-gpick]'); if (gp) gp.onclick = () => { tabs.gpick = 'y'; render(); };
   document.querySelectorAll('[data-gstar]').forEach(b => b.onclick = () => { tabs.gstar = b.dataset.gstar; render(); });
   document.querySelectorAll('[data-gsz]').forEach(b => b.onclick = () => { tabs.gsz = b.dataset.gsz; render(); });

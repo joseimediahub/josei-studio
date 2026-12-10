@@ -294,7 +294,7 @@ export const FORMS = {
     ['flimit', 'Favourites limit (optional)', 'num', { hint: 'e.g. 40 photos for the album. Empty = no limit' }],
     ['ask', 'Ask everyone for a rating?', 'yesno', { def: 'Yes' }], ['shop', 'Sell prints and frames here?', 'yesno', { def: 'No', hint: 'Uses your price list in Settings → Prints, frames & photobooks' }],
     ['book', 'Offer photobooks here?', 'yesno', { def: 'No', hint: 'Clients pick a book from your list in Settings and send their favourites as a photobook request (under Print orders)' }],
-    ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }],
+    ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }], ['creel', 'Clients can make a reel?', 'yesno', { def: 'Yes', hint: 'A 🎬 button lets the client make a short video of their photos, ending with your name, to post and tag you. Only shows when downloads are allowed.' }],
     ['s5', 'Photo selection (client chooses photos)', 'sect'],
     ['sel', 'Ask the client to choose photos?', 'yesno', { def: 'No', hint: 'For albums, prints or editing. The client ticks photos, then taps “Send my selection”. The list locks until you reopen it.' }],
     ['selFor', 'The selection is for', 'select', { options: [['album', 'The album'], ['edit', 'Editing (retouching)'], ['prints', 'Prints and frames'], ['all', 'Album and editing']], def: 'album' }],

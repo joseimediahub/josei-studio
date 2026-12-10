@@ -1169,7 +1169,7 @@ Deno.serve(async req => {
           wmScale: Math.min(60, Math.max(5, +g.wmScale || 15)), wmOp: Math.min(100, Math.max(10, +g.wmOp || 55)),
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
           dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
-          sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No',
+          sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No', creel: g.creel !== 'No',
           sizes: dl ? (g.sizes === 'web' ? ['2048'] : g.sizes === 'both' ? ['orig', '2048'] : g.sizes === 'all' ? ['orig', '3600', '2048', '1024'] : ['orig']) : [],
           me: visitor ? { name: visitor.name, phone: visitor.phone, email: visitor.email } : null,
           mine: mine ? mine.ids || [] : [], notes: mine ? mine.notes || {} : {}, pins: mine ? mine.pins || {} : {}, name: mine ? mine.name || '' : '',
