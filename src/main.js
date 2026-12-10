@@ -1960,19 +1960,24 @@ async function qrSheet(g) {
 /** T-shirts: the blank shirts, colours, sizes, the back-print price and the ready-made designs (the #shirts page). */
 function shirtSheet() {
   const st = store.settings.store || {};
+  // nothing saved yet: start with real lines to edit (not grey hints, which save as empty)
+  const fresh = !(st.shirtTypes || []).length;
+  const ex = fresh ? { types: 'Jersey Texture | 45 | 300 GSM: soft, lightweight cotton-blend jersey for everyday prints\nUltra Cotton | 50 | 650 GSM: denser cotton that holds its shape wash after wash', cols: 'White | #ffffff\nBlack | #151515\nGreen | #2f6b3e\nOrange | #e8742c\nGrey | #9a9a9a', back: 6, days: '3-5' } : null;
   open(`<div class="sh"><h2>T-shirts</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">What the T-shirts page sells. Clients pick a ready-made design or put their own name, logo or artwork on a shirt. <a href="${publicLink('shirts')}" target="_blank" rel="noopener">Open the page</a></p>
-    <form class="form"><label class="fld wide"><span>Shirt types</span><textarea id="sht" rows="3" placeholder="Jersey Texture | 45 | 300 GSM: soft, lightweight cotton-blend jersey for everyday prints&#10;Ultra Cotton | 50 | 650 GSM: denser cotton that holds its shape wash after wash">${esc(shirtTypesText(st.shirtTypes))}</textarea><small class="hint">One per line: <b>name | price per shirt | what it is like</b>.</small></label>
-    <label class="fld wide"><span>Colours</span><textarea id="shc" rows="3" placeholder="White | #ffffff&#10;Black | #151515&#10;Green | #2f6b3e&#10;Orange | #e8742c&#10;Grey | #9a9a9a">${esc(shirtColoursText(st.shirtColours))}</textarea><small class="hint">One per line: <b>name | colour code</b>.</small></label>
+    ${fresh ? '<p class="hint mb"><b>Filled in with examples to start you off.</b> Change the names and prices to yours, then press Save.</p>' : ''}
+    <form class="form"><label class="fld wide"><span>Shirt types</span><textarea id="sht" rows="3" placeholder="Jersey Texture | 45 | 300 GSM: soft, lightweight cotton-blend jersey for everyday prints&#10;Ultra Cotton | 50 | 650 GSM: denser cotton that holds its shape wash after wash">${esc(ex ? ex.types : shirtTypesText(st.shirtTypes))}</textarea><small class="hint">One per line: <b>name | price per shirt | what it is like</b>.</small></label>
+    <label class="fld wide"><span>Colours</span><textarea id="shc" rows="3" placeholder="White | #ffffff&#10;Black | #151515&#10;Green | #2f6b3e&#10;Orange | #e8742c&#10;Grey | #9a9a9a">${esc(ex && !(st.shirtColours || []).length ? ex.cols : shirtColoursText(st.shirtColours))}</textarea><small class="hint">One per line: <b>name | colour code</b>.</small></label>
     <label class="fld"><span>Sizes</span><input id="shs" value="${esc((st.shirtSizes || ['S', 'M', 'L', 'XL', '2XL', '3XL']).join(', '))}" placeholder="S, M, L, XL, 2XL, 3XL"></label>
-    <label class="fld"><span>Printing the back too adds (per shirt)</span><input id="shb" type="number" min="0" value="${esc(st.shirtBack ?? '')}" placeholder="6"></label>
-    <label class="fld"><span>Ready in (working days)</span><input id="shd" value="${esc(st.shirtDays || '')}" placeholder="3-5"></label>
+    <label class="fld"><span>Printing the back too adds (per shirt)</span><input id="shb" type="number" min="0" value="${esc(st.shirtBack ?? (ex ? ex.back : ''))}" placeholder="6"></label>
+    <label class="fld"><span>Ready in (working days)</span><input id="shd" value="${esc(st.shirtDays || (ex ? ex.days : ''))}" placeholder="3-5"></label>
     <label class="fld wide"><span>Ready-made designs</span><textarea id="shd2" rows="6" placeholder="Gye Nyame Print | Culture | 0 | https://drive.google.com/file/d/…/view | A bold golden Adinkra symbol on black&#10;Saved by Grace | Christian Inspired | 0 | https://… | ">${esc(shirtsText(st.shirts))}</textarea><small class="hint">One per line: <b>name | category | extra price (on top of the shirt) | picture link (Google Drive or any photo link) | short description</b>.</small></label>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="shsv">Save</button></div></form>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('shsv').onclick = async e => {
       e.preventDefault();
       const next = { ...st, shirtTypes: parseShirtTypes($('sht').value), shirtColours: parseShirtColours($('shc').value), shirtSizes: parseSizes($('shs').value), shirtBack: Math.max(0, num($('shb').value)), shirtDays: $('shd').value.trim().slice(0, 30), shirts: parseShirts($('shd2').value) };
+      if (!next.shirtTypes.length) { toast('Add at least one shirt type, like: Jersey Texture | 45 | soft cotton (name | price | what it is like)', 'error'); $('sht').focus(); return; }
       try { await store.saveSettings({ ...store.settings, store: next }); close(); toast(`Saved: ${next.shirtTypes.length} shirt type${next.shirtTypes.length === 1 ? '' : 's'}, ${next.shirtColours.length} colours, ${next.shirts.length} design${next.shirts.length === 1 ? '' : 's'}`, 'ok'); } catch (err) { toast(err.message || 'Could not save', 'error'); }
     };
   });
