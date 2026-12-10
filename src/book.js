@@ -52,13 +52,14 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' ? ' gfbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
-    if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
-    if (p === 'me') return portalPage(el, id);
+    if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
+    if (p === 'me') return portalPage(el, id);
     if (p === 'kitty') return kittyPage(el, id);
-    if (p === 'gift') return giftPage(el);
+    if (p === 'form') return formPage(el, id);
+    if (p === 'gift') return giftPage(el);
     if (p === 'mini') return id ? miniPage(el, id) : minisPage(el);
     if (p === 'giftcard') return giftCard(el, id);
     if (p === 'review') return reviewPage(el, id);
@@ -478,6 +479,33 @@ async function kittyPage(el, id) {
   f.onsubmit = async e => { e.preventDefault(); const b = el.querySelector('#ktb'), er = el.querySelector('#kte'); b.disabled = true; er.textContent = '';
     try { await startPay(api, { for: 'kitty', id, amount: amt(), name: f.name.value.trim(), msg: f.msg.value.trim() }, f.email.value.trim()); } catch (x) { b.disabled = false; er.textContent = x.message; } };
 }
+/* ---------- contact forms: #form/<id> ---------- */
+async function formPage(el, id) {
+  let d; try { d = await api({ a: 'lform', id }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  document.title = d.title + ' · ' + d.biz.name;
+  const q = (x, i) => {
+    const nm = `q${i}`, rq = x.r ? ' required' : '', lab = `<span>${esc(x.l)}${x.r ? ' <b class="req">*</b>' : ''}</span>`;
+    if (x.t === 'area') return `<label class="fld wide">${lab}<textarea name="${nm}" rows="3"${rq}></textarea></label>`;
+    if (x.t === 'date') return `<label class="fld">${lab}<input name="${nm}" type="date"${rq}></label>`;
+    if (x.t === 'choice') return `<label class="fld">${lab}<select name="${nm}"${rq}><option value=""></option>${x.o.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+    return `<label class="fld">${lab}<input name="${nm}"${rq}></label>`;
+  };
+  el.innerHTML = `<div class="me"><p class="mek">${esc(d.biz.name)}</p><h1>${esc(d.title)}</h1>${d.intro ? `<p class="sub" style="white-space:pre-line">${esc(d.intro)}</p>` : ''}
+    <form class="form lfform" id="lff"><label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
+      <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" required type="tel" autocomplete="tel"></label>
+      <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
+      ${d.qs.map(q).join('')}
+      <label class="chk wide"><input type="checkbox" name="optin"> Send me offers and mini-session dates (you can stop any time)</label>
+      <button class="btn pri wide" id="lfb">Send</button><p class="hint wide" id="lfe" style="color:var(--red)"></p></form></div>`;
+  const f = el.querySelector('#lff');
+  f.onsubmit = async e => {
+    e.preventDefault(); const b = el.querySelector('#lfb'), er = el.querySelector('#lfe'); b.disabled = true; er.textContent = '';
+    try {
+      await api({ a: 'lsend', id, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), optin: f.optin.checked, ans: d.qs.map((_, i) => f[`q${i}`].value.trim()) });
+      el.innerHTML = `<div class="me"><h1>✓ Thank you!</h1><p class="sub" style="white-space:pre-line">${esc(d.thanks || 'We have your message and will get back to you soon.')}</p>${d.biz.whatsapp ? `<p class="mef"><a href="${waLink(String(d.biz.whatsapp).replace(/^0/, '233'), `Hello, I just filled in "${d.title}".`)}" target="_blank" rel="noopener">WhatsApp us</a></p>` : ''}</div>`;
+    } catch (x) { b.disabled = false; er.textContent = x.message; }
+  };
+}
 /* ---------- link in bio: #links/<source> ---------- */
 async function linksPage(el, src) {
   let d; try { d = await api({ a: 'links', src: src || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
@@ -682,11 +710,13 @@ async function payPage(el, id) {
     <table class="qtt"><tbody><tr><td>Total</td><td class="n">${fmt(d.total)}</td></tr><tr><td>Paid so far</td><td class="n">${fmt(d.paid)}</td></tr></tbody>
       <tfoot><tr><td>${d.balance > 0 ? (d.dep > 0 ? 'Deposit to pay now' : 'Balance to pay') : 'Balance'}</td><td class="n">${fmt(d.balance > 0 ? due : 0)}</td></tr></tfoot></table>
     ${d.balance <= 0 ? '<div class="qtok">✓ Everything is paid. Thank you!</div>'
-      : `${d.on ? payButton('', due, !d.email) : ''}${d.on && d.dep > 0 && d.balance > d.dep ? `<form class="payf" data-pay2><button class="btn payb">Or pay the full balance: ${fmt(d.balance)}</button><p class="hint payerr" style="color:var(--red)"></p></form>` : ''}
+      : `${d.on && part === 'balance' && d.tips !== false ? `<div class="tipbox"><p>Happy with our work? Add a tip for the team (optional)</p><div class="gfam">${[0, 5, 10, 15].map(p => `<label><input type="radio" name="tip" value="${Math.round(due * p / 100)}"${p ? '' : ' checked'}><span>${p ? `${p}% · ${fmt(Math.round(due * p / 100))}` : 'No tip'}</span></label>`).join('')}</div></div>` : ''}${d.on ? payButton('', due, !d.email) : ''}${d.on && d.dep > 0 && d.balance > d.dep ? `<form class="payf" data-pay2><button class="btn payb">Or pay the full balance: ${fmt(d.balance)}</button><p class="hint payerr" style="color:var(--red)"></p></form>` : ''}
         ${d.studio.momo ? `<p class="qtpay">${d.on ? 'Or send' : 'Send'} it by MoMo to <b>${esc(d.studio.momo)}</b>${d.studio.momoName ? ` (${esc(d.studio.momoName)})` : ''} with <b>${esc(d.code)}</b> as the reference.</p>` : ''}
         ${d.studio.whatsapp ? `<a class="btn wa" href="${waLink(d.studio.whatsapp, `Hello ${d.studio.name}, about my payment for ${d.code}.`)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}`}
   </div>`;
-  wirePay(el, api, { for: 'booking', id, part });
+  const tipOf = () => +((el.querySelector('[name=tip]:checked') || {}).value || 0);
+  wirePay(el, api, () => ({ for: 'booking', id, part, tip: tipOf() }));
+  el.querySelectorAll('[name=tip]').forEach(r => r.onchange = () => { const b = el.querySelector('[data-pay] .payb'); if (b) b.textContent = `Pay ${fmt(due + tipOf())} now · MoMo or card`; });
   const f2 = el.querySelector('[data-pay2]');
   if (f2) f2.onsubmit = async e => { e.preventDefault(); const b = f2.querySelector('button'); b.disabled = true; try { await startPay(api, { for: 'booking', id, part: 'balance' }, (el.querySelector('[data-pay] input[name=email]') || {}).value || ''); } catch (x) { b.disabled = false; f2.querySelector('.payerr').textContent = x.message; } };
 }

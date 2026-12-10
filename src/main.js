@@ -67,7 +67,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -185,7 +185,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -1015,6 +1015,75 @@ function venueSheet(id) {
     const del = $('vndel'); if (del) del.onclick = () => { if (confirm('Delete this venue? Bookings keep their location text.')) { M.remove(id); close(); render(); } };
   });
 }
+/* ---------- Contact forms: public #form/<id>; each answer becomes a client + follow-up ---------- */
+const FORM_TPL = {
+  'Wedding enquiry': { intro: 'Tell us about your big day and we will send you our packages.', qs: '* Wedding date (date)\n* Venue / town\nHow many guests?\nWhat do you need? [Photos, Video, Photos and video]\nAnything else? (long)' },
+  'School / group photo day': { intro: 'Sign up for the photo day.', qs: "* Child's name and class\n* Package [Single portrait, Portrait + class photo, Family add-on]\nNotes (long)" },
+  'General enquiry': { intro: 'Ask us anything. We reply on WhatsApp, usually the same day.', qs: 'What is it for? [Portrait, Family, Event, Corporate, Product, Other]\nWhen? (date)\n* Your message (long)' },
+};
+const formQs = txt => String(txt || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 30).map(l => {
+  const r = l.startsWith('*'), s = l.replace(/^\*\s*/, ''), ch = /\[([^\]]+)\]\s*$/.exec(s), ty = /\((long|date)\)\s*$/i.exec(s);
+  const lab = s.replace(/\[[^\]]+\]\s*$/, '').replace(/\((long|date)\)\s*$/i, '').trim();
+  return { l: lab, r, t: ch ? 'choice' : ty ? (ty[1].toLowerCase() === 'long' ? 'area' : 'date') : 'text', o: ch ? ch[1].split(/\s*,\s*/).filter(Boolean) : [] };
+});
+const formTxt = qs => (qs || []).map(q => `${q.r ? '* ' : ''}${q.l}${q.t === 'choice' ? ` [${q.o.join(', ')}]` : q.t === 'area' ? ' (long)' : q.t === 'date' ? ' (date)' : ''}`).join('\n');
+function forms() {
+  const all = M.L('lform').sort((a, b) => String(a.title).localeCompare(String(b.title))), here = location.origin + location.pathname;
+  const got = f => M.L('followup').filter(x => x.reason === 'Contact form' && x.related === String(f.title).slice(0, 60));
+  return `<div class="ph"><div><h1>Contact forms</h1><p class="sub">Share a form link (Instagram bio, WhatsApp, your website). Each answer arrives as a client and a follow-up, and you get an SMS.</p></div>${can('client', true) ? `<button class="btn pri" id="lfnew">${ic('plus')}New form</button>` : ''}</div>
+    <section class="card">${all.length ? `<div class="list">${all.map(f => `<div class="li" style="cursor:auto"><span class="actv">${ic('task')}</span><div class="m"><b>${esc(f.title)}</b><small>${(f.qs || []).length} question${(f.qs || []).length === 1 ? '' : 's'} · ${got(f).length} answer${got(f).length === 1 ? '' : 's'}${f.on === 'No' ? ' · closed' : ''}</small></div>
+      <div class="row" style="gap:4px"><button class="btn sm" data-lfcopy="${esc(here + '#form/' + f.id)}">${ic('link')}Copy</button><button class="btn sm" data-lfqr="${esc(here + '#form/' + f.id)}" data-t="${esc(f.title)}">QR</button>${got(f).length ? `<button class="btn sm" data-go="followups">Answers</button>` : ''}${can('client', true) ? `<button class="btn sm" data-lfed="${f.id}">${ic('edit')}</button>` : ''}</div></div>`).join('')}</div>` : '<p class="empty">No forms yet. Start from a ready-made one: wedding enquiry, school photo day or a general enquiry.</p>'}</section>`;
+}
+forms.after = () => {
+  const n = $('lfnew'); if (n) n.onclick = () => formSheet();
+  document.querySelectorAll('[data-lfed]').forEach(b => b.onclick = () => formSheet(b.dataset.lfed));
+  document.querySelectorAll('[data-lfcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lfcopy).then(() => toast('Form link copied', 'ok'), () => prompt('Copy this link', b.dataset.lfcopy)));
+  document.querySelectorAll('[data-lfqr]').forEach(b => b.onclick = () => linkQR(b.dataset.lfqr, b.dataset.t, 'Scan to fill in the form'));
+};
+function formSheet(id) {
+  const f0 = id ? M.get(id) : { title: '', intro: '', qs: [], thanks: '', on: 'Yes' };
+  open(`<div class="sh"><h2>${id ? 'Edit' : 'New'} contact form</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${id ? '' : `<div class="tabs" role="group" aria-label="Start from">${Object.keys(FORM_TPL).map(k => `<button type="button" data-tpl="${esc(k)}">${esc(k)}</button>`).join('')}</div>`}
+    <form class="form" id="lfm"><label class="fld wide"><span>Title <b class="req">*</b></span><input name="title" required maxlength="100" value="${esc(f0.title)}"></label>
+      <label class="fld wide"><span>Words at the top</span><textarea name="intro" rows="2">${esc(f0.intro || '')}</textarea></label>
+      <label class="fld wide"><span>Questions (one per line; name, phone and email are always asked)</span><textarea name="qs" rows="7" placeholder="* Wedding date (date)&#10;Venue&#10;Package [Gold, Silver, Bronze]&#10;Anything else? (long)">${esc(formTxt(f0.qs))}</textarea>
+        <small class="hint">Start a line with * if it must be answered. End it with (date), (long) for a big box, or [A, B, C] for choices.</small></label>
+      <label class="fld wide"><span>Thank-you message</span><input name="thanks" maxlength="400" value="${esc(f0.thanks || '')}" placeholder="We have your message and will get back to you soon."></label>
+      <label class="fld"><span>Open</span><select name="on"><option${f0.on !== 'No' ? ' selected' : ''}>Yes</option><option${f0.on === 'No' ? ' selected' : ''}>No</option></select></label>
+      <div class="fa">${id ? '<button type="button" class="btn l del" id="lfdel">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('lfm');
+    sh.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { const T = FORM_TPL[b.dataset.tpl]; f.title.value = b.dataset.tpl; f.intro.value = T.intro; f.qs.value = T.qs; });
+    f.onsubmit = e => { e.preventDefault(); const d = { title: f.title.value.trim(), intro: f.intro.value.trim(), qs: formQs(f.qs.value), thanks: f.thanks.value.trim(), on: f.on.value }; if (id) M.save('lform', id, d); else M.add('lform', d); close(); toast('Saved', 'ok'); render(); };
+    const del = $('lfdel'); if (del) del.onclick = () => { if (confirm('Delete this form? Answers already received stay in Follow-ups.')) { M.remove(id); close(); render(); } };
+  });
+}
+/* ---------- Links & QR: every public page in one place, with QR posters and website embed codes ---------- */
+function share() {
+  const here = location.origin + location.pathname, L = [
+    ['Book a session', '#book', 'Clients choose a package, date and time.'], ['Link in bio', '#links/ig', 'For Instagram, TikTok and WhatsApp bios.'], ['Portfolio', '#portfolio', 'Your best work.'],
+    ['Gift vouchers', '#gift', 'People buy a session as a gift.'], ['Mini sessions', '#mini', 'All open mini sessions.'], ['Photobooks', '#photobook', 'Design and order a photobook.'], ['Frames & prints', '#frames', 'Order frames and prints.'],
+    ...M.L('mini').filter(m => m.on !== 'No' && m.date >= today()).map(m => [m.title, '#mini/' + m.id, 'Mini session booking page.']),
+    ...M.L('lform').filter(f => f.on !== 'No').map(f => [f.title, '#form/' + f.id, 'Contact form.']),
+  ];
+  return `<div class="ph"><div><h1>Links & QR</h1><p class="sub">Every page clients can open, with a QR poster to print and a code to put it inside your own website</p></div></div>
+    <section class="card"><div class="list">${L.map(([t, h, s]) => `<div class="li" style="cursor:auto"><span class="actv">${ic('link')}</span><div class="m"><b>${esc(t)}</b><small>${esc(s)}</small></div>
+      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" data-shc="${esc(here + h)}">Copy</button><a class="btn sm" href="${esc(here + h)}" target="_blank" rel="noopener">Open</a><button class="btn sm" data-shq="${esc(here + h)}" data-t="${esc(t)}">QR poster</button><button class="btn sm" data-she="${esc(here + h)}" data-t="${esc(t)}">Website code</button></div></div>`).join('')}</div></section>`;
+}
+share.after = () => {
+  document.querySelectorAll('[data-shc]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.shc).then(() => toast('Link copied', 'ok'), () => prompt('Copy this link', b.dataset.shc)));
+  document.querySelectorAll('[data-shq]').forEach(b => b.onclick = () => linkQR(b.dataset.shq, b.dataset.t, 'Scan with your phone camera'));
+  document.querySelectorAll('[data-she]').forEach(b => b.onclick = () => {
+    const code = `<iframe src="${b.dataset.she}" title="${esc(b.dataset.t)}" style="width:100%;min-height:900px;border:0;border-radius:12px" loading="lazy" allow="payment"></iframe>`;
+    open(`<div class="sh"><h2>Website code: ${esc(b.dataset.t)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+      <p class="sub">Paste this where the page should appear on your website. WordPress: a “Custom HTML” block. Wix: Embed › “Embed a code”. Squarespace: a “Code” block.</p>
+      <textarea readonly rows="5" style="width:100%;font-family:monospace;font-size:13px" id="shcode">${esc(code)}</textarea>
+      <div class="fa"><button class="btn" data-close>Close</button><button class="btn pri" id="shcp">Copy the code</button></div>`, sh => {
+      sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+      $('shcp').onclick = () => navigator.clipboard.writeText(code).then(() => toast('Code copied', 'ok'), () => { $('shcode').select(); });
+    });
+  });
+};
 function minis() {
   const t = today(), all = M.L('mini').sort((a, b) => String(b.date).localeCompare(String(a.date))), here = location.origin + location.pathname;
   const bk = m => M.L('booking').filter(b => b.mini === m.id && !['Cancelled', 'Lost'].includes(b.status));
@@ -2470,16 +2539,17 @@ function designStudio(g0) {
   });
 }
 
-async function qrSheet(g) {
-  const url = galLink(g);
+const qrSheet = g => linkQR(galLink(g), g.title, 'Scan to see and download your photos');
+/** A printable QR poster for any public link (gallery, booking page, gift vouchers, forms, mini sessions…). */
+async function linkQR(url, title, sub) {
   const svgQR = await QRCode.toString(url, { type: 'svg', margin: 1, color: { dark: '#1b2a4a', light: '#ffffff' } });
-  open(`<div class="sh"><h2>QR code: ${esc(g.title)}</h2><button class="x" data-close aria-label="Close">×</button></div>
-    <div class="qrcard" id="qrc"><img src="./letterhead.png" alt=""><div class="qr">${svgQR}</div><b>${esc(g.title)}</b><small>Scan to see and download your photos</small></div>
+  open(`<div class="sh"><h2>QR code: ${esc(title)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="qrcard" id="qrc"><img src="./letterhead.png" alt=""><div class="qr">${svgQR}</div><b>${esc(title)}</b><small>${esc(sub || 'Scan with your phone camera')}</small></div>
     <p class="hint">Print it on a card or show it at the event. Guests scan it with their phone camera.</p>
     <div class="fa"><button class="btn" id="qrd">Download image</button><button class="btn pri" id="qrp">${ic('print')}Print</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
-    $('qrd').onclick = async () => { const u = await QRCode.toDataURL(url, { width: 1200, margin: 2, color: { dark: '#1b2a4a' } }); const a = document.createElement('a'); a.href = u; a.download = `${g.title || 'gallery'} QR.png`; a.click(); };
-    $('qrp').onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print.', 'error'); w.document.write(`<html><head><title>${esc(g.title)}</title><style>body{font-family:Poppins,sans-serif;text-align:center;padding:40px}img{max-width:320px}.qr svg{width:300px;height:300px}b{display:block;font-size:22px;margin-top:10px}</style></head><body>${$('qrc').innerHTML}<script>onload=()=>print()<\/script></body></html>`); w.document.close(); };
+    $('qrd').onclick = async () => { const u = await QRCode.toDataURL(url, { width: 1200, margin: 2, color: { dark: '#1b2a4a' } }); const a = document.createElement('a'); a.href = u; a.download = `${title || 'link'} QR.png`; a.click(); };
+    $('qrp').onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print.', 'error'); w.document.write(`<html><head><title>${esc(title)}</title><style>body{font-family:Poppins,sans-serif;text-align:center;padding:40px}img{max-width:320px}.qr svg{width:300px;height:300px}b{display:block;font-size:22px;margin-top:10px}</style></head><body>${$('qrc').innerHTML}<script>onload=()=>print()<\/script></body></html>`); w.document.close(); };
   });
 }
 
@@ -2724,7 +2794,7 @@ function settings() {
     ['frameLocs', 'Frames checkout: pick-up points and delivery areas, one per line (“Pickup: name | fee” or “Delivery: area | fee”)', 'area', { wide: 1, ph: 'Pickup: Studio, GNA Building, Bolgatanga | 0\nDelivery: Bolgatanga town | 20\nDelivery: Navrongo | 40' }],
     ['momo', 'MoMo number'], ['momoName', 'MoMo name'], ['momoReg', 'MoMo registered name'], ['bank', 'Bank'], ['acctName', 'Account name'], ['acctNo', 'Account number'], ['branch', 'Branch'], ['signName', 'Signature name'], ['signTitle', 'Signature title']];
   const SF = [['depositPct', 'Usual deposit %', 'pct'], ['turnaround', 'Delivery days after shoot', 'num'], ['express48', 'Express 48h charge (GH₵)', 'money'], ['express24', 'Express 24h charge (GH₵)', 'money'], ['dueSoon', '"Due soon" means within (days)', 'num'], ['quoteDays', 'Quote links stay open for (days)', 'num'], ['maxPerDay', 'Shoots per day before the booking page says “fully booked” (0 = off)', 'num'], ['bookFrom', 'Booking page: first start time (hour, e.g. 8)', 'num'], ['bookTo', 'Booking page: last start time (hour, e.g. 17)', 'num'], ['slotMins', 'Booking page: minutes between start times', 'num'],
-    ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
+    ['specialDays', 'Show special days within (days)', 'num'], ['notContacted', '"Not contacted" after (days)', 'num'], ['vipAt', 'VIP after spending (GH₵)', 'money'], ['countryCode', 'Country code', 'text'], ['tips', 'Offer a tip when clients pay the balance online', 'yesno', { def: 'Yes' }], ['signOff', 'Message sign-off', 'text', { wide: 1 }]];
   return `<div class="ph"><div><h1>Settings</h1><p class="sub">Signed in as ${esc(store.email)} · ${esc(A())}</p></div></div>
     <div class="grid g2 mb">
       ${heroPicsCard()}
@@ -2751,7 +2821,7 @@ settings.after = () => {
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
   const BF = ['name', 'tin', 'phones', 'email', 'address', 'services', 'site', 'whatsapp', 'intro', 'pdf', 'notifyPhone', 'instagram', 'facebook', 'tiktok', 'youtube', 'hours', 'replyTime', 'frameNote', 'frameDays', 'pbDays', 'frameLocs', 'momo', 'momoName', 'momoReg', 'bank', 'acctName', 'acctNo', 'branch', 'signName', 'signTitle'].map(k => [k]);
-  const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['signOff']];
+  const SF = [['depositPct', '', 'pct'], ['turnaround', '', 'num'], ['express48', '', 'money'], ['express24', '', 'money'], ['dueSoon', '', 'num'], ['specialDays', '', 'num'], ['notContacted', '', 'num'], ['vipAt', '', 'money'], ['countryCode'], ['tips'], ['signOff']];
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
   wireSkins($('main')); wireHeroPics();
   $('cpw').onclick = passwordSheet; $('rsy').onclick = () => { store.resync(); toast('Reloading…'); }; $('so3').onclick = signOut;
@@ -3343,7 +3413,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

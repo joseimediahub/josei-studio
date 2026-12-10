@@ -108,7 +108,10 @@ async function payable(b: Record<string, any>) {
     const amount = b.part === 'deposit' && dep > 0 ? dep : x.m.balance;
     if (!(amount > 0)) throw new Error('Nothing is owed on this booking. Thank you!');
     const { data: cl } = await db.from('studio_rows').select('data').eq('id', x.bk.data.client || '00000000-0000-0000-0000-000000000000').maybeSingle();
-    return { amount, label: `${b.part === 'deposit' && dep > 0 ? 'Deposit' : 'Balance'} for ${x.bk.data.code} (${x.bk.data.service || 'booking'})`, meta: { for: 'booking', id: x.bk.id }, email: cl?.data?.email || '' };
+    // an optional tip, only with the final balance (Fotostudio-style "tips on invoices")
+    const isBal = !(b.part === 'deposit' && dep > 0), sys = (await settings()).system || {};
+    const tip = isBal && ![false, 'No'].includes(sys.tips) ? Math.max(0, Math.min(5000, Math.round(amount * 0.5), Math.round(+b.tip || 0))) : 0;
+    return { amount: amount + tip, label: `${isBal ? 'Balance' : 'Deposit'} for ${x.bk.data.code} (${x.bk.data.service || 'booking'})${tip ? ` + GH₵ ${tip} tip` : ''}`, meta: { for: 'booking', id: x.bk.id, ...(tip ? { tip } : {}) }, email: cl?.data?.email || '' };
   }
   if (what === 'order') {
     const { data: o } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'order').eq('deleted', false).maybeSingle();
@@ -159,7 +162,13 @@ async function recordPay(tx: any) {
   const how = tx.channel === 'mobile_money' ? 'MoMo (Paystack)' : tx.channel === 'card' ? 'Card (Paystack)' : 'Paystack';
   if (meta.for === 'booking') {
     const pays = await rows('payment');
-    await insert('payment', { code: nextCode(pays, 'RC-'), booking: meta.id, date: today(), amount, method: how, ref, recv: 'Online', notes: meta.kname ? `Group kitty: ${clean(meta.kname, 60)}${meta.kmsg ? ' (' + clean(meta.kmsg, 200) + ')' : ''}` : 'Paid online through Paystack', ...(meta.kname ? { kname: clean(meta.kname, 60), kmsg: clean(meta.kmsg, 200) } : {}) });
+    const tip = Math.max(0, Math.min(amount, +meta.tip || 0));
+    if (tip) {
+      const { data: tb } = await db.from('studio_rows').select('data').eq('id', meta.id).maybeSingle();
+      await insert('payment', { code: nextCode(pays, 'RC-'), booking: '', date: today(), amount: tip, method: how, ref: ref + '-TIP', recv: 'Online', tip: true, notes: `Tip with the balance for ${tb?.data?.code || 'a booking'}. Thank you!` });
+      pays.push({ id: '', data: { code: nextCode(pays, 'RC-') } } as any);
+    }
+    await insert('payment', { code: nextCode(pays, 'RC-'), booking: meta.id, date: today(), amount: amount - tip, method: how, ref, recv: 'Online', notes: meta.kname ? `Group kitty: ${clean(meta.kname, 60)}${meta.kmsg ? ' (' + clean(meta.kmsg, 200) + ')' : ''}` : 'Paid online through Paystack', ...(meta.kname ? { kname: clean(meta.kname, 60), kmsg: clean(meta.kmsg, 200) } : {}) });
     // Pixsilos-style automation: once the deposit is in, the booking is Confirmed and gets its job.
     const x = await bookingMoneyOf(meta.id);
     if (x && ['New Enquiry', 'Quote Sent', 'Awaiting Deposit'].includes(x.bk.data.status) && x.m.paid >= x.m.depReq) {
@@ -482,7 +491,7 @@ Deno.serve(async req => {
       const { data: cl } = await db.from('studio_rows').select('data').eq('id', x.bk.data.client || '00000000-0000-0000-0000-000000000000').maybeSingle();
       return reply(200, {
         code: x.bk.data.code, service: clean(x.bk.data.service, 80), pkg: clean(x.bk.data.package, 80), date: clean(x.bk.data.sdate, 10), first: clean(String(cl?.data?.nick || cl?.data?.name || '').split(' ')[0], 40), email: !!cl?.data?.email,
-        total: x.m.total, paid: x.m.paid, balance: x.m.balance, dep: Math.max(0, x.m.depReq - x.m.paid), on: !!(await psKey()),
+        total: x.m.total, paid: x.m.paid, balance: x.m.balance, dep: Math.max(0, x.m.depReq - x.m.paid), on: !!(await psKey()), tips: ![false, 'No'].includes((s.system || {}).tips),
         studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '', momo: biz.momo || '', momoName: biz.momoName || '' },
       });
     }
@@ -925,6 +934,32 @@ Deno.serve(async req => {
       const gifts = (pr || []).map(p => p.data).filter((p: any) => p.kname).sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))).slice(0, 100).map((p: any) => ({ name: clean(p.kname, 60), msg: clean(p.kmsg, 200), date: clean(p.date, 10) }));
       return reply(200, { title: clean(k.kittyTitle, 100) || `A photo session for ${clean(k.kittyFor, 60) || 'someone special'}`, forName: clean(k.kittyFor, 60), note: clean(k.kittyNote, 500), what: clean(k.etype || k.service, 60), date: clean(k.sdate, 10),
         total: x.m.total, paid: x.m.paid, left: x.m.balance, gifts, payOn: !!(await psKey()), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
+    }
+    /* ----- contact forms: #form/<id> (Fotostudio-style lead forms) ----- */
+    if (b.a === 'lform' || b.a === 'lsend') {
+      const id = clean(b.id, 40); if (!UUID.test(id)) return reply(404, { error: 'This form was not found.' });
+      const { data: fr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'lform').eq('deleted', false).maybeSingle();
+      if (!fr || fr.data.on === 'No') return reply(404, { error: 'This form is closed. Please WhatsApp us.' });
+      const s = await settings(), biz = s.business || {}, F = fr.data as any;
+      const qs = (Array.isArray(F.qs) ? F.qs : []).slice(0, 30).map((q: any) => ({ l: clean(q.l, 160), t: ['text', 'area', 'date', 'choice'].includes(q.t) ? q.t : 'text', o: (Array.isArray(q.o) ? q.o : []).slice(0, 20).map((x: any) => clean(x, 80)), r: !!q.r }));
+      if (b.a === 'lform') return reply(200, { title: clean(F.title, 120), intro: clean(F.intro, 1500), thanks: clean(F.thanks, 500), qs, biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
+      const name = clean(b.name, 80), phone = clean(b.phone, 30), key = phoneKey(phone);
+      if (!name || !key) return reply(400, { error: 'Please add your name and a phone number.' });
+      const ans = Array.isArray(b.ans) ? b.ans : [];
+      const lines: string[] = [];
+      for (let i = 0; i < qs.length; i++) { const v = clean(ans[i], 2000); if (qs[i].r && !v) return reply(400, { error: `Please answer: ${qs[i].l}` }); if (v) lines.push(`${qs[i].l}: ${v}`); }
+      const since = new Date(Date.now() - 3600e3).toISOString();
+      const { count: hour } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'followup').eq('data->>reason', 'Contact form').gte('updated_at', since);
+      if ((hour ?? 0) >= 40) return reply(429, { error: 'We are getting a lot of messages right now. Please WhatsApp us instead.' });
+      const [clients, fus] = await Promise.all([rows('client'), rows('followup')]);
+      const client = clients.find(c => phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key);
+      if (client && fus.filter(f => f.data.client === client.id && f.data.reason === 'Contact form' && f.data.created === today()).length >= 3) return reply(429, { error: 'We already have your messages for today. We will be in touch soon!' });
+      const clientId = client?.id || await insert('client', { code: nextCode(clients, 'CL-'), name, phone, email: clean(b.email, 120), ctype: 'Individual', source: 'Contact form: ' + clean(F.title, 60), pref: 'WhatsApp', active: 'Active', added: today(), updates: b.optin ? 'Yes' : '' });
+      await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: clientId, related: clean(F.title, 60), reason: 'Contact form', due: today(), status: 'Open', outcome: [`${clean(F.title, 80)} (form)`, ...lines].join('\n').slice(0, 4000) });
+      await db.from('studio_rows').update({ data: { ...F, n: (+F.n || 0) + 1, last: new Date().toISOString() } }).eq('id', id);
+      const to2 = String(biz.notifyPhone || '').trim();
+      if (to2) await sendSMS(intl(to2), `jOsei Studio: new "${clean(F.title, 40)}" form from ${name} (${phone}). See Follow-ups.`).catch(() => {});
+      return reply(200, { ok: true });
     }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};

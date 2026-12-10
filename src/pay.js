@@ -7,6 +7,12 @@ import { esc, fmt } from './ui.js';
 export async function startPay(api, body, email = '') {
   const back = location.origin + location.pathname + '?p=1&back=' + encodeURIComponent(location.hash || '');
   const r = await api({ a: 'pay', ...body, email, back });
+  // Inside a website's frame: Paystack needs the whole window, so ask for one more tap.
+  if (window.top !== window.self) {
+    const box = document.createElement('div'); box.className = 'paybox';
+    box.innerHTML = `<p><b>Almost there</b><br><small>Tap below to pay ${fmt(r.amount)} on Paystack.</small></p><a class="btn pri" target="_blank" rel="noopener" href="${esc(r.url)}">Continue to payment</a>`;
+    document.body.appendChild(box); return;
+  }
   location.href = r.url;
 }
 

@@ -1919,3 +1919,4 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .ktlist{display:grid;gap:6px;margin-top:12px;text-align:left}.ktlist div{background:#faf6fb;border-radius:10px;padding:8px 10px}.ktlist span{display:block;font-style:italic;color:var(--mute);font-size:14px}
 .prio .prico{font-size:20px;width:34px;text-align:center;flex:none}
 .venbox{grid-column:1/-1;background:var(--soft,#f6f1f8);border-radius:10px;padding:8px 10px;font-size:14px}.venbox a{display:inline-flex;gap:4px;align-items:center;font-weight:600}.venbox svg{width:16px;height:16px}.venbox small{display:block;white-space:pre-line;color:var(--mute);margin-top:4px}
+.tipbox{margin:12px 0 4px}.tipbox p{margin:0 0 8px;font-weight:600}.tipbox .gfam span{font-size:13px;padding:10px 6px}
