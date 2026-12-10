@@ -413,9 +413,10 @@ function prioCard() {
   const t = today(), P = [], nm = b => { const c = M.clientOf(b); return c ? c.nick || c.name : b.code; };
   const days = d => okDate(d) ? daysBetween(t, d) : 999;
   const live = M.L('booking').filter(b => !['Cancelled', 'Lost', 'Completed'].includes(b.status));
+  let stale = 0;
   for (const b of live) {
     const d = days(b.sdate);
-    if (b.status === 'New Enquiry' && !b.qsent) P.push([90 - Math.min(20, days(b.edate) < 0 ? -days(b.edate) : 0), '📩', `Reply to ${nm(b)}'s enquiry${b.sdate ? ` (${dayLabel(b.sdate)})` : ''}`, b.id]);
+    if (b.status === 'New Enquiry' && !b.qsent) { if (days(b.edate) >= -14 && !(okDate(b.sdate) && d < 0)) P.push([90 + Math.max(-20, days(b.edate)), '📩', `Reply to ${nm(b)}'s enquiry${b.sdate ? ` (${dayLabel(b.sdate)})` : ''}`, b.id]); else stale++; }
     else if (b.qsent && !b.qacc && ['New Enquiry', 'Quote Sent'].includes(b.status) && daysBetween(String(b.qsent).slice(0, 10), t) >= 3) P.push([60, '📝', `Follow up the quote for ${nm(b)} (sent ${ago(b.qsent)})`, b.id]);
     if (d >= 0 && d <= 1 && ['Confirmed', 'Awaiting Deposit', 'Rescheduled'].includes(b.status)) P.push([100 - d, '📸', `${d ? 'Tomorrow' : 'Today'}: ${b.etype || b.service || 'shoot'} for ${nm(b)}${b.stime ? ' at ' + b.stime : ''}. Check gear and the place.`, b.id]);
     if (money() && b.status === 'Awaiting Deposit' && d >= 0 && d <= 7) P.push([85 - d, '💰', `Deposit still not paid for ${nm(b)}: shoot ${dayLabel(b.sdate)}`, b.id]);
@@ -424,8 +425,10 @@ function prioCard() {
   for (const j of M.L('job')) { if (['Delivered', 'Closed', 'Cancelled'].includes(j.status)) continue; const d = days(M.jobDue(j)); if (d <= 2) { const b = M.booking(j.booking); P.push([d < 0 ? 95 : 80 - d, d < 0 ? '⏰' : '🎞️', d < 0 ? `Delivery is ${-d} day${d === -1 ? '' : 's'} late: ${b ? nm(b) : j.code}` : `Deliver ${b ? nm(b) : j.code}'s photos ${d ? `in ${d} day${d === 1 ? '' : 's'}` : 'today'}`, j.id]); } }
   for (const g of M.L('gallery')) { const d = days(g.expire); if (g.pub !== 'No' && d >= 0 && d <= 3) P.push([50, '⌛', `Gallery "${g.title}" closes ${d ? `in ${d} day${d === 1 ? '' : 's'}` : 'today'}: remind the client`, g.id]); }
   if (money()) for (const g of M.L('gift')) if (g.status === 'Unpaid' && daysBetween(g.made || t, t) >= 1) P.push([55, '🎁', `Collect payment for ${g.from}'s gift voucher (${fmt(g.amount)})`, null, 'coupons']);
+  if (stale) P.push([30, '🧹', `${stale} old enquir${stale === 1 ? 'y is' : 'ies are'} still open: mark ${stale === 1 ? 'it' : 'them'} Lost or follow up`, null, 'bookings']);
   if (!P.length) return '';
   P.sort((a, b) => b[0] - a[0]);
+  { let n = 0; for (let i = 0; i < P.length; i++) if (P[i][1] === '📩' && ++n > 3) P.splice(i--, 1); } // at most 3 replies, so other jobs show
   return `<section class="card mb prio"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Today's priorities</h2><small class="sub">${P.length} thing${P.length === 1 ? '' : 's'} to do</small></div>
     <div class="list">${P.slice(0, 7).map(([, i, l, id, pg]) => `<button class="li" ${id ? `data-open="${id}"` : `data-go="${pg}"`}><span class="prico">${i}</span><div class="m"><b>${esc(l)}</b></div></button>`).join('')}</div>${P.length > 7 ? `<p class="hint">and ${P.length - 7} more.</p>` : ''}</section>`;
 }
@@ -673,7 +676,10 @@ function clients() {
 /* Best clients (Fotostudio-style): who spends most, who comes back, who has gone quiet. */
 const clientSeg = (s, t) => !s.jobs ? '' : s.lastJob && daysBetween(s.lastJob, t) > 365 ? 'Sleeping' : s.jobs >= 2 ? 'Loyal' : 'One-off';
 function bestClients(rows, t) {
-  const seg = tabs.seg || 'all', all = rows.filter(x => x.s.spent > 0).map(x => ({ ...x, g: clientSeg(x.s, t), avg: x.s.jobs ? x.s.spent / x.s.jobs : x.s.spent }));
+  // a "shoot" is a booking that was paid for (or has a job), whether or not a job record exists
+  const pays = M.L('payment'), paidB = new Set(pays.filter(p => p.booking && num(p.amount) > 0 && !p.refund).map(p => p.booking));
+  const shootsOf = c => M.L('booking').filter(b => b.client === c.id && b.status !== 'Cancelled' && (paidB.has(b.id) || M.L('job').some(j => j.booking === b.id)));
+  const seg = tabs.seg || 'all', all = rows.filter(x => x.s.spent > 0).map(x => { const sh = shootsOf(x.c), last = sh.map(b => b.sdate).filter(d => okDate(d) && d <= t).sort().pop() || x.s.lastJob || ''; const s = { ...x.s, jobs: Math.max(sh.length, x.s.jobs || 0, 1), lastJob: last }; return { ...x, s, g: clientSeg(s, t), avg: s.spent / s.jobs }; });
   const n = k => all.filter(x => x.g === k).length, tot = sum(all, x => x.s.spent);
   const list = all.filter(x => seg === 'all' || x.g === seg).sort((a, b) => b.s.spent - a.s.spent);
   const top10 = sum(all.slice().sort((a, b) => b.s.spent - a.s.spent).slice(0, Math.max(1, Math.ceil(all.length / 10))), x => x.s.spent);
