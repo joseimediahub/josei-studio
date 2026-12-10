@@ -133,11 +133,20 @@ export async function photobookPage(el, id) {
   el.classList.add('fpw', 'pbw'); el.parentElement.classList.add('pfbg');
   pbFonts();
   if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); }
-  if (id === 'proof') return proofPage(el, b, location.hash.split('/')[2] || '');
-  if (!(data.albums || []).length) { el.innerHTML = `${top(b)}<p class="empty">Our photobook list is on its way. Please WhatsApp us for prices.</p>`; return; }
-  if (id === 'new') return specs(el, b);
-  if (id === 'edit' && album()) return editor(el, b);
-  return landing(el, b);
+  // whatever goes wrong while drawing (say a book saved on this device by an older version), never leave "Loading" on screen
+  try {
+    if (id === 'proof') return await proofPage(el, b, location.hash.split('/')[2] || '');
+    if (!(data.albums || []).length) { el.innerHTML = `${top(b)}<p class="empty">Our photobook list is on its way. Please WhatsApp us for prices.</p>`; return; }
+    if (id === 'new') return await specs(el, b);
+    if (id === 'edit' && album()) return await editor(el, b);
+    return await landing(el, b);
+  } catch (e) {
+    console.error(e);
+    el.innerHTML = `${top(b)}<div class="pbfail"><p class="empty">Sorry, the photobook maker could not open${id === 'proof' ? ' this book' : ' the book saved on this device'}.<br><small>${esc(e.message || String(e))}</small></p>
+      <p class="row"><button class="pbb" onclick="location.reload()">Try again</button>${id === 'proof' ? '' : '<button class="pbb gold" id="pbfresh">Start a new book</button>'}</p></div>`;
+    const f = el.querySelector('#pbfresh');
+    if (f) f.onclick = async () => { if (!confirm('Clear the book saved on this device and start a new one?')) return; await kv('proj', null).catch(() => {}); await clearProject().catch(() => {}); location.hash = '#photobook'; location.reload(); };
+  }
 }
 const wa = b => (b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '');
 const top = b => `<header class="fhd"><a href="#portfolio"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}"></a><nav><a href="#portfolio">Portfolio</a><a href="#photobook">Photobooks</a>${data.frames ? '<a href="#frames">Frames</a>' : ''}<a href="#frames/track">Track order</a>${wa(b) ? `<a href="${wa(b)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a class="fpill" href="#book">Book a session</a></nav></header>`;
