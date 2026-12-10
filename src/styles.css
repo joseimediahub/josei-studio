@@ -1533,7 +1533,17 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pbcub2{position:relative;aspect-ratio:1/1.02;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:22px 10% 0;border-right:9px solid #302a25;border-bottom:16px solid #3a332d;background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 6px),linear-gradient(#262120,#1a1714);box-shadow:inset 0 10px 24px rgba(0,0,0,.55),inset 0 -2px 0 rgba(255,255,255,.04)}
 .pbcub2:nth-child(5n){border-right:0}
 .pbcub2 .lamp{position:absolute;top:0;left:50%;width:34px;height:4px;margin-left:-17px;background:#555;border-radius:0 0 4px 4px}
-.pbcub2 .lamp.on{background:#ffe6a8;box-shadow:0 0 10px 2px rgba(255,214,140,.7)}.pbcub2 .lamp.on::after{content:'';position:absolute;left:-60px;right:-60px;top:3px;height:130px;background:radial-gradient(50% 100% at 50% 0,rgba(255,220,150,.16),transparent);pointer-events:none}
+/* the lamp in each cubby: on over a book, and when the pointer comes into any cubby its light fades in down the back wall */
+.pbcub2 .lamp{z-index:1;transition:background .35s,box-shadow .35s}
+.pbcub2 .lamp.on,.pbcub2:hover .lamp{background:#ffe6a8;box-shadow:0 0 10px 2px rgba(255,214,140,.7)}
+.pbcub2:hover .lamp{background:#fff1c9;box-shadow:0 0 14px 4px rgba(255,214,140,.85),0 0 40px 8px rgba(255,200,120,.25)}
+.pbcub2::before{content:'';position:absolute;left:0;right:0;top:0;height:92%;pointer-events:none;opacity:0;transition:opacity .45s ease;
+  background:radial-gradient(42% 70% at 50% 0,rgba(255,226,170,.55),rgba(255,205,135,.2) 42%,transparent 75%),radial-gradient(70% 100% at 50% 0,rgba(255,210,140,.14),transparent 80%)}
+.pbcub2:has(.lamp.on)::before{opacity:.45}
+.pbcub2:hover::before{opacity:1}
+.pbcub2::after{content:'';position:absolute;left:8%;right:8%;bottom:0;height:10px;pointer-events:none;opacity:0;transition:opacity .45s;background:radial-gradient(50% 100% at 50% 100%,rgba(255,214,150,.22),transparent)}
+.pbcub2:hover::after{opacity:1}
+.pbbk2{z-index:1}.pbcub2:hover .pbbk2{filter:brightness(1.08)}
 .pbbk2{position:relative;display:block;width:78%;max-height:72%;padding:0;border:0;background:#3b3632;cursor:pointer;margin-bottom:6%;border-radius:2px 4px 4px 2px;box-shadow:0 12px 18px rgba(0,0,0,.55),-3px 0 0 #1114 inset;transition:transform .2s,box-shadow .2s;outline:2px solid transparent;outline-offset:3px}
 .pbbk2:hover,.pbbk2:focus-visible{transform:translateY(-4px);outline-color:#d4a72c;box-shadow:0 18px 26px rgba(0,0,0,.6)}
 .pbbk2c{position:absolute;inset:0;overflow:hidden;border-radius:inherit;display:flex;align-items:center;justify-content:center}.pbbk2c>.pbp{width:100%!important;height:100%;aspect-ratio:auto!important}
