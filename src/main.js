@@ -1574,7 +1574,7 @@ function galView() {
         <div class="upbar"><i id="upbar" style="width:${up && up.running ? Math.round(up.pct * 100) : 0}%"></i></div></div>` : ''}
       ${(sets[galSet].files || []).length ? `<div class="row mb" style="gap:6px;align-items:center"><span class="hint">Team stars (only your team sees these):</span>${[0, 3, 4, 5].map(n => `<button class="chip${(+tabs.gstar || 0) === n ? ' on' : ''}" data-gstar="${n}">${n ? '★'.repeat(n) + (n < 5 ? '+' : '') : 'All'}</button>`).join('')}</div>` : ''}
       ${ed && phSel.g === g.id && phSel.ids.size ? `<div class="gbulk" role="region" aria-label="Selected photos"><b>${phSel.ids.size} selected</b><button class="btn sm" id="pbsall">Select all ${(sets[galSet].files || []).length}</button><button class="btn sm" id="pbdl"${driveOn() ? '' : ' disabled title="Connect Google Drive first"'}>${ic('up')}Download${phSel.ids.size > 1 ? ' (zip)' : ''}</button>${phSel.ids.size === 1 ? '<button class="btn sm" id="pbcov">Make cover</button>' : ''}<span class="pbst" aria-label="Team stars">${[1, 2, 3, 4, 5].map(n => `<button class="tsb" data-pbst="${n}" aria-label="${n} stars">★</button>`).join('')}<button class="more" data-pbst="0">No stars</button></span>${sets.length > 1 ? `<label class="pbmv"><span class="sr">Move to set</span><select id="pbmv"><option value="">Move to set…</option>${sets.map((x, i) => i === galSet ? '' : `<option value="${i}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}<button class="btn sm del" id="pbdel">${ic('trash')}Remove</button><button class="btn sm" id="pbclr">Clear</button></div>` : ''}
-      ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.filter(f => !+tabs.gstar || ((g.stars || {})[f.id] || 0) >= +tabs.gstar).map(f => `<figure data-ph="${f.id}" class="${f.id === g.cover ? 'cov' : ''}${phSel.ids.has(f.id) ? ' picked' : ''}">${ed ? `<button class="ppk" data-ppick="${esc(f.id)}" aria-pressed="${phSel.ids.has(f.id)}" aria-label="Select ${esc(f.n)}" title="Select">${ic('check')}</button>` : ''}${ed ? `<button class="dots" data-pmenu="${esc(f.id)}" aria-label="More options for ${esc(f.n)}" title="More">⋯</button>` : ''}${fImg(f)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}${(g.stars || {})[f.id] ? `<i class="tstar">${'★'.repeat(g.stars[f.id])}</i>` : ''}</figure>`).join('') || '<p class="empty">No photos with that many stars yet.</p>'}</div>` : '<p class="empty">No photos in this set yet.</p>'}
+      ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.filter(f => !+tabs.gstar || ((g.stars || {})[f.id] || 0) >= +tabs.gstar).map(f => `<figure data-ph="${f.id}" class="${f.id === g.cover ? 'cov' : ''}${phSel.ids.has(f.id) ? ' picked' : ''}">${ed ? `<button class="ppk" data-ppick="${esc(f.id)}" aria-pressed="${phSel.ids.has(f.id)}" aria-label="Select ${esc(f.n)}" title="Select">${ic('check')}</button>` : ''}${ed ? `<button class="dots" data-pmenu="${esc(f.id)}" aria-label="More options for ${esc(f.n)}" title="More">⋯</button>` : ''}${fImg(f)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}${(g.stars || {})[f.id] ? `<i class="tstar">${'★'.repeat(g.stars[f.id])}</i>` : ''}</figure>`).join('') || '<p class="empty">No photos with that many stars yet.</p>'}${upWaiting(g.id, sets[galSet].name).map(([x, i]) => upTileHTML(x, i)).join('')}</div>` : upWaiting(g.id, sets[galSet].name).length ? `<div class="pgrid upgrid">${upWaiting(g.id, sets[galSet].name).map(([x, i]) => upTileHTML(x, i)).join('')}</div>` : '<p class="empty">No photos in this set yet.</p>'}
     </section>`}`;
 }
 galView.after = () => {
@@ -1700,11 +1700,24 @@ async function galUpload(gid, fileList) {
     if (skip) { files = files.filter(f => !dupes.includes(f)); if (!files.length) return toast('Nothing new to add — all of those are already here.'); }
   }
   const setName = ((M.get(gid).sets || [])[galSet] || { name: 'Highlights' }).name;
-  const up = ups[gid] = { done: 0, total: files.length, pct: 0, fails: 0, running: true };
-  const paint = () => { const bar = $('upbar'), msg = $('upmsg'); if (bar) bar.style.width = Math.round(up.pct * 100) + '%'; if (msg && up.running) msg.textContent = `Uploading ${up.done} of ${up.total}… keep this page open`; };
+  files = files.filter(upOk);
+  if (!files.length) return toast('Those are not photos or videos.', 'error');
+  // Pixieset-style: every picked file shows at once as a tile (with a preview), then "Processing", then joins the set.
+  const items = files.map((f, i) => ({ f, n: f.name, size: f.size, set: setName, p: 0, st: 'wait', url: i < 120 && /^image\/(jpe?g|png|webp|gif)$/i.test(f.type) ? URL.createObjectURL(f) : '' }));
+  const byFile = new Map(items.map(x => [x.f, x]));
+  const bytes = items.reduce((s, x) => s + x.size, 0) || 1;
+  const up = ups[gid] = { gid, title: M.get(gid).title || 'Gallery', done: 0, total: files.length, pct: 0, fails: 0, running: true, items, bytes, t0: Date.now(), speed: 0, hist: [] };
+  updOpen = true;
+  const paint = () => { if (!up.tick) up.tick = setTimeout(() => { up.tick = 0; paintNow(); }, 250); };
+  const paintNow = () => {
+    const now = Date.now(), sent = up.pct * bytes; up.hist.push([now, sent]); while (up.hist.length > 2 && now - up.hist[0][0] > 4000) up.hist.shift();
+    const [t1, b1] = up.hist[0]; if (now - t1 > 500) up.speed = (sent - b1) / ((now - t1) / 1000);
+    const bar = $('upbar'), msg = $('upmsg'); if (bar) bar.style.width = Math.round(up.pct * 100) + '%'; if (msg && up.running) msg.textContent = `Uploading ${up.done} of ${up.total}… keep this page open`;
+    upTiles(up); updPaint();
+  };
   const stop = e => { e.preventDefault(); e.returnValue = ''; };
   window.addEventListener('beforeunload', stop);
-  render();
+  render(); updPaint();
   try {
     let g = M.get(gid);
     if (!g.folder) { const folder = await makeFolder(store, `${g.title || 'Gallery'} (${g.code})`); M.save('gallery', gid, { folder }); g = M.get(gid); }
@@ -1713,26 +1726,65 @@ async function galUpload(gid, fileList) {
       if (!pending.length) return;
       const cur = M.get(gid), ss = (cur.sets && cur.sets.length ? cur.sets : [{ name: setName, files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
       let s = ss.find(x => x.name === setName); if (!s) { s = { name: setName, files: [] }; ss.push(s); }
-      s.files.push(...pending); pending = [];
+      const adding = pending.map(r => r.item); s.files.push(...pending.map(({ item, ...r }) => r)); pending = [];
       s.files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true }));
       const first = s.files.find(f => !f.v) || s.files.find(f => f.po);
+      adding.forEach(x => { if (x) { x.st = 'added'; if (x.url) setTimeout(() => URL.revokeObjectURL(x.url), 5000); } });
       M.save('gallery', gid, { sets: ss, ...(cur.cover || !first ? {} : { cover: first.v ? first.po : first.id }) });
     };
-    await uploadMany(store, g.folder, files, (done, total, res) => {
+    await uploadMany(store, g.folder, files, (done, total, res, f) => {
       up.done = done;
-      if (res && res.id) pending.push(res); else up.fails++;
+      const x = byFile.get(f);
+      if (res && res.id) { if (x) x.st = 'done'; pending.push({ ...res, item: x }); } else { up.fails++; if (x) { x.st = 'fail'; x.err = (res && res.message) || 'Upload failed'; } }
       clearTimeout(timer); timer = setTimeout(commit, 1200);
       paint();
-    }, p => { up.pct = p; paint(); }, { wm: g.wmText || M.biz.name || 'jOsei Media' });
+    }, p => { up.pct = p; paint(); }, { wm: g.wmText || M.biz.name || 'jOsei Media', onFile: (f, p) => { const x = byFile.get(f); if (x && x.st !== 'done' && x.st !== 'fail') { x.p = p; x.st = p >= 1 ? 'proc' : 'up'; } } });
     clearTimeout(timer); commit();
-    up.running = false;
+    up.running = false; up.end = Date.now(); updPaint();
     toast(up.fails ? `${up.total - up.fails} files added, ${up.fails} failed. Add the failed ones again.` : `${up.total} file${up.total === 1 ? '' : 's'} added`, up.fails ? 'error' : 'ok');
   } catch (e) {
-    up.running = false; toast(e.message, 'error');
+    up.running = false; up.end = Date.now(); up.error = e.message; items.forEach(x => { if (x.st !== 'added') x.st = 'fail'; }); toast(e.message, 'error');
   } finally {
     window.removeEventListener('beforeunload', stop);
-    render();
+    items.forEach(x => { if (x.st === 'fail' && x.url) { URL.revokeObjectURL(x.url); x.url = ''; } });
+    render(); updPaint();
   }
+}
+/* ---- Upload panel and waiting tiles (like Pixieset: bottom-right card with items, MB and speed) ---- */
+const upOk = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name) || /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
+let updOpen = false, updList = false;
+const mb = b => (b / 1048576).toFixed(b < 10485760 ? 2 : 1) + ' MB';
+const lastUp = () => Object.values(ups).filter(u => u && u.items).sort((a, b) => (b.running - a.running) || (b.t0 - a.t0))[0];
+/** Tiles for files still on their way, shown after the set's photos. */
+function upTileHTML(x, i) {
+  const pct = Math.round(x.p * 100), lab = x.st === 'wait' ? 'Waiting' : x.st === 'up' ? pct + '%' : x.st === 'fail' ? 'Failed' : 'Processing';
+  return `<figure class="uptile ${x.st}" data-upi="${i}" title="${esc(x.n)}">${x.url ? `<img src="${x.url}" alt="" decoding="async" loading="lazy">` : `<span class="upnm">${esc(x.n)}</span>`}<div class="upov">${x.st === 'fail' ? '<b>!</b>' : '<i class="upspin"></i>'}<small>${lab}</small></div>${x.st === 'up' ? `<div class="upp"><i style="width:${pct}%"></i></div>` : ''}</figure>`;
+}
+const upWaiting = (gid, set) => { const u = ups[gid]; return u && u.items ? u.items.map((x, i) => [x, i]).filter(([x]) => x.set === set && x.st !== 'added') : []; };
+function upTiles(up) {
+  const grid = document.querySelector('#gdrop .pgrid, #gdrop .upgrid'); if (!grid || arg !== up.gid) return;
+  up.items.forEach((x, i) => {
+    const el = grid.querySelector(`[data-upi="${i}"]`); if (!el) return;
+    if (x.st === 'added') return; // stays until the set re-renders with the real photo
+    const cls = 'uptile ' + x.st; if (el.className !== cls || x.st === 'up') el.outerHTML = upTileHTML(x, i);
+  });
+}
+function updPaint() {
+  let el = $('upd'); const u = lastUp();
+  if (!u || !updOpen) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'upd'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+  const ok = u.items.filter(x => x.st === 'done' || x.st === 'added').length, left = u.items.filter(x => x.st !== 'done' && x.st !== 'added' && x.st !== 'fail').length;
+  const head = u.running
+    ? `<span class="updi">${ic('up')}</span><div class="updt"><b>Uploading ${left} item${left === 1 ? '' : 's'}</b><small>${mb(u.pct * u.bytes)} / ${mb(u.bytes)}${u.speed > 0 ? ` · ${(u.speed * 8 / 1e6).toFixed(2)} Mbit/s` : ''}</small></div>`
+    : u.fails ? `<span class="updi bad">!</span><div class="updt"><b>${ok} uploaded, ${u.fails} failed</b><small>${esc(u.error || 'Add the failed ones again')}</small></div>`
+    : `<span class="updi ok">✓</span><div class="updt"><b>Upload completed</b><small>${ok} item${ok === 1 ? '' : 's'} uploaded</small></div>`;
+  el.className = u.running ? 'run' : u.fails ? 'bad' : 'ok';
+  el.innerHTML = `<div class="updh">${head}<button class="updb" id="updl" aria-label="${updList ? 'Hide' : 'Show'} the files" aria-expanded="${updList}">${updList ? '⌄' : '⌃'}</button><button class="updb" id="updx" aria-label="Close">×</button></div>
+    ${updList ? `<div class="updls"><p class="hint">${esc(u.title)}</p>${u.items.map(x => `<div class="updr ${x.st}"><span>${esc(x.n)}</span><small>${x.st === 'up' ? Math.round(x.p * 100) + '%' : x.st === 'wait' ? 'Waiting' : x.st === 'proc' ? 'Processing' : x.st === 'fail' ? 'Failed' : '✓'}</small></div>`).join('')}</div>` : ''}
+    ${u.running ? `<div class="updbar"><i style="width:${Math.round(u.pct * 100)}%"></i></div>` : ''}`;
+  $('updl').onclick = () => { updList = !updList; updPaint(); };
+  $('updx').onclick = () => { if (u.running) toast('The upload carries on. Keep this page open until it finishes.'); updOpen = false; updPaint(); };
+  el.querySelector('.updt').onclick = () => { if (arg !== u.gid || view !== 'gal') go('gal', u.gid); };
 }
 function photoSheet(gid, fid) {
   const g = M.get(gid), ss = (g.sets || []).map(s => ({ ...s, files: [...(s.files || [])] }));

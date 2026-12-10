@@ -1740,3 +1740,25 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pfsh-i .pfsh-t{display:grid;place-items:center;background:none;box-shadow:none}.pfsh-i .pfsh-t .shtee{width:100%;filter:drop-shadow(0 12px 20px rgba(0,0,0,.4))}
 .pfcta.ghost{background:transparent!important;border:1.5px solid currentColor;color:inherit!important;margin-left:6px}
 @media (max-width:760px){.pfsh{grid-template-columns:1fr}}
+/* Upload: waiting tiles and the bottom-right panel (Pixieset-style) */
+.pgrid .uptile{position:relative;background:var(--line,#eee);border-radius:10px;overflow:hidden;aspect-ratio:1;display:grid;place-items:center}
+.pgrid .uptile img{width:100%;height:100%;object-fit:cover;filter:saturate(.6) brightness(.85);transition:filter .3s}
+.pgrid .uptile.proc img{filter:none;opacity:.75}
+.pgrid .uptile .upnm{font-size:11px;color:var(--mute);padding:8px;text-align:center;word-break:break-all}
+.pgrid .uptile .upov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff;text-shadow:0 1px 3px #0008;font-size:12px}
+.pgrid .uptile.wait .upov{color:var(--mute);text-shadow:none}
+.pgrid .uptile .upspin{width:22px;height:22px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:upspin .9s linear infinite}
+.pgrid .uptile.fail{outline:2px solid var(--red,#c0392b)}.pgrid .uptile.fail .upov b{font-size:20px;width:30px;height:30px;border-radius:50%;background:var(--red,#c0392b);display:grid;place-items:center}
+.pgrid .uptile .upp{position:absolute;left:8px;right:8px;bottom:8px;height:4px;border-radius:4px;background:#fff6;overflow:hidden}.pgrid .uptile .upp i{display:block;height:100%;background:#fff}
+@keyframes upspin{to{transform:rotate(360deg)}}
+#upd{position:fixed;right:18px;bottom:18px;z-index:60;width:min(360px,calc(100vw - 24px));background:var(--card,#fff);color:var(--ink,#222);border-radius:12px;box-shadow:0 10px 30px #0003;overflow:hidden;border:1px solid var(--line,#eee)}
+#upd .updh{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 14px}
+#upd .updi{width:26px;height:26px;display:grid;place-items:center;color:var(--brand,#6d1f7c);flex:none}#upd .updi svg{width:20px;height:20px}
+#upd .updi.ok{color:var(--green,#1e9e5a);font-size:20px;font-weight:700}#upd .updi.bad{color:#fff;background:var(--red,#c0392b);border-radius:50%;font-weight:700}
+#upd .updt{flex:1;min-width:0;cursor:pointer}#upd .updt b{display:block;font-size:15px}#upd .updt small{color:var(--mute);font-size:12.5px}
+#upd .updb{background:none;border:0;font-size:18px;width:30px;height:30px;border-radius:8px;color:var(--mute);cursor:pointer}#upd .updb:hover{background:var(--line,#eee)}
+#upd .updbar{height:4px;background:var(--line,#eee)}#upd .updbar i{display:block;height:100%;background:var(--brand,#6d1f7c);transition:width .3s}
+#upd .updls{max-height:240px;overflow:auto;border-top:1px solid var(--line,#eee);padding:6px 14px 10px}#upd .updls .hint{margin:4px 0}
+#upd .updr{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:3px 0}#upd .updr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#upd .updr small{color:var(--mute);flex:none}
+#upd .updr.fail small{color:var(--red,#c0392b)}#upd .updr.done small,#upd .updr.added small{color:var(--green,#1e9e5a)}
+@media (max-width:520px){#upd{right:12px;bottom:calc(12px + env(safe-area-inset-bottom))}}

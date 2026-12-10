@@ -166,7 +166,7 @@ export async function uploadMany(store, folderId, files, onEach, onBytes, opts =
       const f = list[i++];
       let res = null, err = null;
       for (let attempt = 0; attempt < 3 && !res; attempt++) {
-        try { const on = p => { prog.set(f, p); report(); }; res = isVid(f) ? await uploadVideo(store, folderId, f, on, opts) : await uploadFile(store, folderId, f, on); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
+        try { const on = p => { prog.set(f, p); report(); opts.onFile && opts.onFile(f, p); }; res = isVid(f) ? await uploadVideo(store, folderId, f, on, opts) : await uploadFile(store, folderId, f, on); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1500 * (attempt + 1))); }
       }
       prog.set(f, 1); report(); done++;
       if (res) out.push(res);
