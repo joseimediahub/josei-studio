@@ -55,6 +55,7 @@ export function publicPage(root) {
     root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
+    if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
     if (p === 'me') return portalPage(el, id);
     if (p === 'gift') return giftPage(el);
     if (p === 'mini') return id ? miniPage(el, id) : minisPage(el);
@@ -356,7 +357,7 @@ function booking(el, pre) {
       if (!v('name') || String(v('phone')).replace(/\D/g, '').length < 9 || !st.date || !st.time) { document.getElementById('err').textContent = 'Please add your name, a phone number, a date and a time.'; return; }
       const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const r = await api({ a: 'enquiry', cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
+        const r = await api({ a: 'enquiry', ref: (() => { try { return sessionStorage.getItem('jsref') || ''; } catch { return ''; } })(), cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
         el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><div class="card" style="text-align:center"><h1 class="ptitle" style="font-size:24px">Thank you, ${esc(v('name').split(' ')[0])}! 🎉</h1>
           <p>Your request <b>${esc(r.code)}</b> is in. We'll WhatsApp you shortly to confirm the date and price.</p>${r.whatsapp ? `<a class="btn wa" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello jOsei Media, I just sent booking request ${r.code}.`)}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>` : ''}</div>`;
       } catch (er) { btn.disabled = false; btn.textContent = 'Send booking request'; document.getElementById('err').textContent = er.message; }
@@ -387,7 +388,8 @@ async function portalPage(el, tok) {
     ${up.length ? `<section><h2>Coming up</h2>${up.map(bk).join('')}</section>` : ''}
     ${past.length ? `<section><h2>${up.length ? 'Earlier' : 'Your sessions'}</h2>${past.map(bk).join('')}</section>` : ''}
     ${d.docs.length ? `<section><h2>Documents</h2><div class="metodo">${d.docs.map(x => `<a href="#${x.kind === 'contract' ? 'sign' : 'q'}/${x.id}"><span>${x.kind === 'contract' ? '📄' : '📋'}</span>${esc(x.title)}<em>${x.done ? (x.kind === 'contract' ? 'Signed ✓' : 'Answered ✓') : 'Open ›'}</em></a>`).join('')}</div></section>` : ''}
-    ${d.points ? `<section class="mepts"><h2>Your loyalty points</h2><p><b>${d.points}</b> points</p><small>You earn points with every payment. Ask us what you can get with them.</small></section>` : ''}
+    <section class="mepts"><h2>Your loyalty points</h2><p><b>${d.loyalty.total}</b> points${d.loyalty.worth ? ` · worth ${fmt(d.loyalty.worth)} off your next session` : ''}</p><small>You get 1 point for every ${fmt(d.loyalty.per)} you pay, and ${d.loyalty.refPts} points for each friend who books with your link. 100 points = ${fmt(d.loyalty.val)} off. ${d.loyalty.friends ? `Friends who booked: ${d.loyalty.friends}.` : ''}</small>
+      ${d.ref ? `<div class="meref"><input readonly value="${esc(here + '#ref/' + d.ref)}" aria-label="Your referral link"><a class="mebtn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`I had my photos done by ${d.biz.name} and loved them! Book here: ${here}#ref/${d.ref}`)}">Share on WhatsApp</a></div>` : ''}</section>
     <p class="mef"><a href="#book">Book another session</a>${d.biz.whatsapp ? ` · <a href="https://wa.me/${esc(String(d.biz.whatsapp).replace(/\D/g, '').replace(/^0/, '233'))}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p></div>`;
 }
 /* ---------- gift vouchers: #gift (buy one) and #giftcard/<id> (the card to send) ---------- */

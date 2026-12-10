@@ -8,7 +8,7 @@ import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbu
 import { pageHTML, coverSpread, bookGap, pbFonts } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
-import { bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
+import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import { introPage } from './intro.js';
@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -657,6 +657,7 @@ function clientView() {
         ${tags.length ? `<div class="cptags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
         <h3 class="cph3">Detailed information</h3>
         ${R('users', 'Full name', c.name)}${R('phone', 'Phone number', c.phone)}${R('wa', 'WhatsApp', c.wa)}${R('mail', 'Email', c.email)}${R('pin', 'Town', c.loc)}${R('follow', 'Preferred contact', c.pref)}${R('tag', 'Found us through', c.source)}${R('clock', 'Client since', c.added && dayLabel(c.added))}${R('users', 'Knows us as', c.knows)}${R('clock', 'Known us for', c.since)}
+        ${loyaltyBox(c)}
       </section>
       <section class="cphero"${pic ? ` style="background-image:url('${esc(pic)}')"` : ''}>${pic ? '' : `<span class="cpbig">${esc(initials(c.name))}</span>`}
         <div class="cphov"><small>${g0 && !c.photo ? 'Latest gallery' : 'Client'}</small><b>${esc(g0 && !c.photo ? g0.title || '' : c.name)}</b>${g0 && !c.photo ? `<button class="btn sm" data-go="gal" data-arg="${g0.id}">Open gallery</button>` : ''}${!pic && ed ? `<button class="btn sm" data-edit="${c.id}">Add a profile photo</button>` : ''}</div>
@@ -694,7 +695,25 @@ Please keep it private.`);
     $('cpnew').onclick = () => { if (!confirm('Make a new link? The old link will stop working.')) return; M.save('client', cid, { ptok: '' }); close(); setTimeout(() => portalSheet(cid), 150); };
   });
 }
+/* Loyalty points and referrals (like Fotostudio's loyalty programme). */
+function loyaltyBox(c) {
+  const L = loyalty(c, { payments: M.L('payment'), bookings: M.L('booking'), S: M.S }), link = location.origin + location.pathname + '#ref/' + c.code;
+  return `<h3 class="cph3">Loyalty</h3><div class="lybox"><b>${L.total}</b> points${L.worth ? ` · worth ${fmt(L.worth)}` : ''}<small>${L.earned} from payments · ${L.ref} from ${L.friends} friend${L.friends === 1 ? '' : 's'} referred${L.used ? ` · ${L.used} used` : ''}</small>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" id="lyref" data-link="${esc(link)}">${ic('link')}Referral link</button>${L.total >= 100 && can('coupon', true) ? `<button class="btn sm" id="lyuse" data-cid="${c.id}">${ic('gift')}Use ${Math.floor(L.total / 100) * 100} points</button>` : ''}</div></div>`;
+}
+function loyaltyWire() {
+  const r = $('lyref'); if (r) r.onclick = () => navigator.clipboard.writeText(r.dataset.link).then(() => toast('Referral link copied: friends who book with it earn this client points', 'ok'), () => prompt('Copy this link', r.dataset.link));
+  const u = $('lyuse'); if (u) u.onclick = () => {
+    const c = M.get(u.dataset.cid), L = loyalty(c, { payments: M.L('payment'), bookings: M.L('booking'), S: M.S }), pts = Math.floor(L.total / 100) * 100, val = pts / 100 * L.val;
+    if (!pts || !confirm(`Turn ${pts} points into a ${fmt(val)} discount code for ${c.name}?`)) return;
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', code = 'PTS-' + [...crypto.getRandomValues(new Uint8Array(5))].map(x => A[x % A.length]).join('');
+    M.add('coupon', { ccode: code, type: 'amt', value: val, where: 'all', max: 1, uses: 0, active: 'Yes', notes: `${pts} loyalty points of ${c.name}` });
+    M.save('client', c.id, { ptsUsed: num(c.ptsUsed) + pts });
+    navigator.clipboard.writeText(code).catch(() => {}); toast(`Code ${code} made (${fmt(val)} off) and copied`, 'ok'); render();
+  };
+}
 clientView.after = () => {
+  loyaltyWire();
   const cp = $('cportal'); if (cp) cp.onclick = () => portalSheet(cp.dataset.cid);
   document.querySelectorAll('[data-gpick]').forEach(b => b.hidden = true);
   document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
@@ -3242,7 +3261,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

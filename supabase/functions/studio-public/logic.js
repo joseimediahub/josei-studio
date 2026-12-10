@@ -712,3 +712,14 @@ export const SHIRT_DEFAULTS = {
     { id: 'd19-josei-cr', name: 'jOsei Media Crew', cat: 'Photographer', extra: 0, pic: './shirts/josei-crew.jpg', desc: 'Our own crew tee: a small jOsei Media Hub chest logo.' },
   ],
 };
+
+/** Loyalty points: 1 point per GH₵ ptsPer paid (default 10), refPts (default 200) for each friend whose booking is paid, minus points used. 100 points are worth GH₵ ptsValue (default 10). */
+export function loyalty(c, { payments = [], bookings = [], S = {} } = {}) {
+  const per = num(S.ptsPer) || 10, refPts = num(S.refPts ?? 200), val = num(S.ptsValue ?? 10);
+  const mine = new Set(bookings.filter(b => b.client === c.id).map(b => b.id));
+  const paidOf = ids => sum(payments.filter(p => ids.has(p.booking) && !p.refund), p => num(p.amount));
+  const earned = Math.max(0, Math.floor(paidOf(mine) / per));
+  const friends = new Set(bookings.filter(b => b.refBy === c.id && b.client !== c.id && paidOf(new Set([b.id])) > 0).map(b => b.client));
+  const ref = friends.size * refPts, used = num(c.ptsUsed), total = Math.max(0, earned + ref - used);
+  return { earned, ref, friends: friends.size, used, total, worth: Math.floor(total / 100) * val, per, refPts, val };
+}

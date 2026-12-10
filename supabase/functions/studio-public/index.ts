@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { SHIRT_DEFAULTS, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -879,7 +879,8 @@ Deno.serve(async req => {
       ];
       const galleries = gals.filter(g => (g.data.client === cr.id || jobIds.has(g.data.job)) && g.data.pub !== 'No' && g.data.arch !== 'Yes').map(g => ({ slug: clean(g.data.slug, 80), title: clean(g.data.title, 100), cover: clean(g.data.cover, 80), date: clean(g.data.date, 10), expire: clean(g.data.expire, 10) }));
       return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
-        points: Math.floor(Math.max(0, pays.filter(p => bkIds.has(p.data.booking)).reduce((x, p) => x + (+p.data.amount || 0), 0)) / 10) });
+        loyalty: (() => { const L = loyalty({ ...c, id: cr.id }, { payments: pays.map(p => p.data), bookings: bks.map(x => ({ ...x.data, id: x.id })), S: s.system || {} }); return { total: L.total, worth: L.worth, friends: L.friends, refPts: L.refPts, per: L.per, val: L.val }; })(),
+        ref: clean(c.code, 20) });
     }
     /* ----- gift vouchers: #gift (buy) and #giftcard/<id> (the card to send) ----- */
     if (b.a === 'giftinfo' || b.a === 'giftnew' || b.a === 'giftcard') {
@@ -1469,12 +1470,15 @@ Deno.serve(async req => {
         if (!r.ok) return reply(400, { error: r.msg });
         discount = r.off; coupon = String(cpRow!.data.ccode).toUpperCase();
       }
-      const notes = [b.slot ? 'Time: ' + clean(b.slot, 60) : '', coupon ? `Discount code ${coupon} (−GH₵ ${discount})` : '', adds.length ? 'Add-ons: ' + adds.map((a: any) => a[0]).join(', ') : '', ...answers, clean(b.notes, 1000)].filter(Boolean).join('\n');
+      const notes = [b.slot ? 'Time: ' + clean(b.slot, 60) : '', coupon ? `Discount code ${coupon} (−GH₵ ${discount})` : '', b.ref ? `Referral code ${clean(b.ref, 20)}` : '', adds.length ? 'Add-ons: ' + adds.map((a: any) => a[0]).join(', ') : '', ...answers, clean(b.notes, 1000)].filter(Boolean).join('\n');
+      // a friend's referral link (#ref/<their client code>)
+      const refC = clean(b.ref, 20) ? clients.find(x => String(x.data.code || '').toUpperCase() === clean(b.ref, 20).toUpperCase() && x.id !== clientId) : undefined;
+      const refBy = refC ? refC.id : '';
       const code = nextCode(bookings, 'BK-');
       const bid = await insert('booking', {
         code, edate: today(), client: clientId, service: cat.service, etype: cat.etype, package: pk[0], qty: 1, sdate: date, stime: /^\d\d:\d\d$/.test(clean(b.time, 5)) ? clean(b.time, 5) : SLOT_START[b.slot] || '',
         loc: clean(b.loc, 200), express: ['48h', '24h'].includes(b.express) ? b.express : '', source: 'Online booking', pprice: pk[1], extras: extras || '', depp: cat.dep,
-        discount: discount || '', coupon,
+        discount: discount || '', coupon, refBy,
         status: 'New Enquiry', notes, by: 'Online form',
       });
       if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
