@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { SHIRT_DEFAULTS, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -466,7 +466,7 @@ Deno.serve(async req => {
       const covers = (s.store?.covers || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), type: clean(x.type, 10), colour: clean(x.colour, 12), price: +x.price || 0, out: !!x.out }));
       const cases = (s.store?.cases || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: Math.max(0, +x.price || 0), desc: clean(x.desc, 160) }));
       const speeds = (s.store?.speeds || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), days: clean(x.days, 12), add: Math.max(0, +x.add || 0), mult: Math.max(0, Math.min(5, +x.mult || 0)), desc: clean(x.desc, 160) }));
-      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 40), terms: String(s.store?.pbTerms || '').split('\n').map(x => clean(x, 300)).filter(Boolean).slice(0, 20), faq: String(s.store?.pbFaq || '').split('\n').map(l => l.split('|')).filter(x => clean(x[0], 200) && clean(x.slice(1).join('|'), 800)).map(x => ({ q: clean(x[0], 200), a: clean(x.slice(1).join('|'), 800) })).slice(0, 30), shirts: (s.store?.shirtTypes || []).length, hours: clean(biz.hours, 120), email: clean(biz.email, 120), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 40), terms: String(s.store?.pbTerms || '').split('\n').map(x => clean(x, 300)).filter(Boolean).slice(0, 20), faq: String(s.store?.pbFaq || '').split('\n').map(l => l.split('|')).filter(x => clean(x[0], 200) && clean(x.slice(1).join('|'), 800)).map(x => ({ q: clean(x[0], 200), a: clean(x.slice(1).join('|'), 800) })).slice(0, 30), shirts: 1, hours: clean(biz.hours, 120), email: clean(biz.email, 120), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
       if (!albums.length) return reply(400, { error: 'Photobooks are not on sale yet. Please WhatsApp us.' });
       const who = clean(b.name, 80), proj = clean(b.proj, 40);
       if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
@@ -562,12 +562,13 @@ Deno.serve(async req => {
     /* ----- T-shirts: #shirts (the list, an artwork upload, the order) ----- */
     if (b.a === 'shirts' || b.a === 'sup' || b.a === 'sorder') {
       const s = await settings(), biz = s.business || {}, st = s.store || {};
-      const types = (st.shirtTypes || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: +x.price, desc: clean(x.desc, 200) }));
-      const colours = (st.shirtColours || []).filter((x: any) => x && x.name).map((x: any) => ({ name: clean(x.name, 30), hex: /^#[0-9a-f]{3,8}$/i.test(String(x.hex || '')) ? String(x.hex) : '#ffffff' }));
+      const own = (st.shirtTypes || []).some((x: any) => x && x.name && +x.price > 0);
+      const types = (own ? st.shirtTypes : SHIRT_DEFAULTS.types).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: +x.price, desc: clean(x.desc, 200) }));
+      const colours = ((st.shirtColours || []).length ? st.shirtColours : SHIRT_DEFAULTS.colours).filter((x: any) => x && x.name).map((x: any) => ({ name: clean(x.name, 30), hex: /^#[0-9a-f]{3,8}$/i.test(String(x.hex || '')) ? String(x.hex) : '#ffffff' }));
       const sizes = (Array.isArray(st.shirtSizes) && st.shirtSizes.length ? st.shirtSizes : ['S', 'M', 'L', 'XL', '2XL', '3XL']).map((x: any) => clean(x, 6)).slice(0, 10);
       const designs = (st.shirts || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), cat: clean(x.cat, 40), extra: Math.max(0, +x.extra || 0), pic: clean(x.pic, 500), desc: clean(x.desc, 600) }));
-      const back = Math.max(0, +st.shirtBack || 0), locs = parseLocs(biz.frameLocs);
-      if (b.a === 'shirts') return reply(200, { types, colours, sizes, designs, back, locs, days: clean(st.shirtDays || biz.frameDays || '3-5', 30), payOn: !!(await psKey()), pbooks: (st.albums || []).length, frames: (st.frames || []).length, biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, momo: biz.momo, momoName: biz.momoName } });
+      const back = Math.max(0, own ? +st.shirtBack || 0 : (st.shirtBack ?? SHIRT_DEFAULTS.back)), locs = parseLocs(biz.frameLocs);
+      if (b.a === 'shirts') return reply(200, { types, colours, sizes, designs, back, locs, days: clean(st.shirtDays || SHIRT_DEFAULTS.days, 30), payOn: !!(await psKey()), pbooks: (st.albums || []).length, frames: (st.frames || []).length, biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, momo: biz.momo, momoName: biz.momoName } });
       if (!types.length) return reply(400, { error: 'T-shirts are not on sale yet. Please WhatsApp us.' });
       if (b.a === 'sup') {
         // the client's logo or artwork, into one Drive folder shared view-only by link (so the order screen can show it)
@@ -629,7 +630,7 @@ Deno.serve(async req => {
       const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
       if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
       const sub = Math.round(sh.reduce((n, x) => n + x.unit * x.qty, 0) * 100) / 100, fee = loc ? loc.fee : 0, total = Math.round((sub + fee) * 100) / 100;
-      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(st.shirtDays || biz.frameDays || '3-5', today());
+      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(st.shirtDays || SHIRT_DEFAULTS.days, today());
       const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', track = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join('');
       const delivery = loc && loc.kind === 'delivery' ? 'Delivery' : 'Pickup';
       const sizesTxt = (z: Record<string, number>) => Object.entries(z).map(([k, n]) => `${k}×${n}`).join(' ');
@@ -656,7 +657,7 @@ Deno.serve(async req => {
       const locs = parseLocs(biz.frameLocs);
       if (b.a === 'frames') {
         const albums = (await rows('album')).filter(x => x.data.show !== 'No' && x.data.cover).sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0));
-        return reply(200, { frames, locs, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), pbooks: (s.store?.albums || []).length, shirts: (s.store?.shirtTypes || []).length, payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, hours: biz.hours, instagram: biz.instagram, facebook: biz.facebook, tiktok: biz.tiktok, momo: biz.momo, momoName: biz.momoName } });
+        return reply(200, { frames, locs, note: clean(biz.frameNote, 300), sample: clean(albums[0]?.data.cover, 500), pbooks: (s.store?.albums || []).length, shirts: 1, payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, hours: biz.hours, instagram: biz.instagram, facebook: biz.facebook, tiktok: biz.tiktok, momo: biz.momo, momoName: biz.momoName } });
       }
       if (b.a === 'ftrack') {
         // Track your order: the random tracking code from the SMS (never the OR- number, which is easy to guess).
@@ -763,7 +764,7 @@ Deno.serve(async req => {
       return reply(200, {
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
-        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length, shirtPics: (s.store?.shirts || []).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
+        frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: Math.max(1, (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length), shirtPics: (s.store?.shirts || []).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
         albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };

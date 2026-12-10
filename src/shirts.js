@@ -7,7 +7,7 @@
 // Orders are tracked on the same page as frames (#frames/track/<code>).
 import { esc, fmt, imgSrc } from './ui.js';
 import { api, visitor } from './frames.js';
-import { shirtPrice } from './logic.js';
+import { shirtPrice, SHIRT_DEFAULTS } from './logic.js';
 import { payButton, wirePay } from './pay.js';
 
 let data = null;
@@ -42,6 +42,8 @@ const AREA = { front: { l: 31, t: 24, w: 38, h: 50 }, back: { l: 31, t: 18, w: 3
 export async function shirtsPage(el, id, sub) {
   if (!data) {
     try { data = await api({ a: 'shirts' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    // nothing saved in Settings → T-shirts yet: sell the starter range
+    if (!(data.types || []).length) data = { ...data, types: SHIRT_DEFAULTS.types, colours: (data.colours || []).length ? data.colours : SHIRT_DEFAULTS.colours, back: data.back || SHIRT_DEFAULTS.back, days: SHIRT_DEFAULTS.days };
   }
   const b = data.biz || {};
   document.title = `T-shirts · ${b.name || 'jOsei Media Hub'}`;

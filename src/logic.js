@@ -680,3 +680,14 @@ export function shirtPrice(type, opt = {}) {
   const unit = money(num(type.price) + num(opt.extra) + (opt.back ? num(opt.backPrice) : 0));
   return { ok: true, unit, qty, total: money(unit * qty), msg: '' };
 }
+
+/** The starter T-shirt range, used until the studio saves its own in Settings → T-shirts. */
+export const SHIRT_DEFAULTS = {
+  types: [
+    { id: 't1-jersey', name: 'Jersey Texture', price: 45, desc: '300 GSM: soft, lightweight cotton-blend jersey for everyday prints' },
+    { id: 't2-ultra', name: 'Ultra Cotton', price: 50, desc: '650 GSM: denser, heavier cotton that holds its shape wash after wash' },
+  ],
+  colours: [{ name: 'White', hex: '#ffffff' }, { name: 'Black', hex: '#151515' }, { name: 'Green', hex: '#2f6b3e' }, { name: 'Orange', hex: '#e8742c' }, { name: 'Grey', hex: '#9a9a9a' }],
+  back: 6,
+  days: '3-5',
+};
