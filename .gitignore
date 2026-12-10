@@ -6,3 +6,4 @@ dist
 supabase/.temp
 seed/*.json
 seed/
+.env.share

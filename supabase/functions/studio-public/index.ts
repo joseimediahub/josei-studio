@@ -737,6 +737,17 @@ Deno.serve(async req => {
       return reply(200, { ok: true, code, track, id, total, ready, delivery: delivery === 'Delivery', payOn: !!(await psKey()) });
     }
 
+    // Gallery share pages (built by the GitHub deploy so WhatsApp shows the cover): only for the workflow holding SHARE_KEY.
+    if (b.a === 'shares') {
+      const key = Deno.env.get('SHARE_KEY') || '';
+      if (!key || String(b.key || '') !== key) return reply(403, { error: 'Not allowed' });
+      const s = await settings(), biz = s.business || {}, t = today();
+      const list = (await rows('gallery')).map(r => r.data).filter(g => g.slug && !(g.expire && g.expire < t)).map(g => {
+        const first = ((g.sets || [])[0]?.files || [])[0];
+        return { slug: clean(g.slug, 80), title: clean(g.title, 120), cover: g.pin ? '' : clean(g.cover || first?.id || '', 80), date: g.showdate === 'No' ? '' : clean(g.date, 10) };
+      });
+      return reply(200, { biz: { name: biz.name || 'jOsei Media Hub' }, list });
+    }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
       const [albums, reviews, jobs, bookings, clients, gals, pfs] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery'), rows('pf')]);

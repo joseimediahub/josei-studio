@@ -1224,7 +1224,8 @@ async function eqLabels(list) {
 }
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
 const driveOn = () => !!(store.settings.drive && store.settings.drive.connected);
-const galLink = g => publicLink('g', g.slug);
+// On the live site, gallery links go through a small share page (g/<slug>/) so WhatsApp's preview shows the cover photo.
+const galLink = g => /\.github\.io$/.test(location.hostname) && /^[a-z0-9-]{3,80}$/i.test(g.slug || '') ? location.origin + location.pathname.replace(/[^/]*$/, '') + 'g/' + g.slug + '/' : publicLink('g', g.slug);
 const gstat = g => (store.get('gs-' + g.id) || {});
 const favCount = st => Object.values(st.fav || {}).reduce((n, p) => n + (p.ids || []).length, 0);
 /** A client's photo selection counts as sent until the studio reopens it. */
