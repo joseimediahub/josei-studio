@@ -652,3 +652,31 @@ export function boxFromCrop(crop, ia, wa) {
   const vw = ia > wa ? wa / ia : 1, z = Math.max(1, +crop.z || 1), bw = vw / z, bh = bw * ia / wa;
   return { x: (+crop.x / 100) * (1 - bw), y: (+crop.y / 100) * (1 - bh), w: bw, h: bh };
 }
+
+/* ---------- T-shirts (#shirts) ---------- */
+const sid = (name, i, p) => p + (i + 1) + '-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10);
+const lines = text => String(text || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0]);
+/** Shirt types (the blank tee): "name | price | short description", e.g. "Jersey Texture | 45 | 300 GSM, soft cotton-blend". */
+export const parseShirtTypes = text => lines(text).map(([name, price, desc], i) => ({ id: sid(name, i, 't'), name: name.slice(0, 60), price: money(price), desc: String(desc || '').slice(0, 200) })).filter(x => x.price > 0);
+export const shirtTypesText = l => (l || []).map(x => [x.name, x.price, x.desc || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+/** Shirt colours: "name | #hex". */
+export const parseShirtColours = text => lines(text).map(([name, hex]) => ({ name: name.slice(0, 30), hex: /^#[0-9a-f]{3,8}$/i.test(hex || '') ? hex : '#ffffff' }));
+export const shirtColoursText = l => (l || []).map(x => `${x.name} | ${x.hex}`).join('\n');
+/** Ready-made designs: "name | category | extra price | picture link | short description" (price = shirt type + extra). */
+export const parseShirts = text => lines(text).map(([name, cat, extra, pic, desc], i) => ({ id: sid(name, i, 'd'), name: name.slice(0, 80), cat: String(cat || '').slice(0, 40), extra: money(extra), pic: String(pic || '').slice(0, 500), desc: String(desc || '').slice(0, 600) }));
+export const shirtsText = l => (l || []).map(x => [x.name, x.cat || '', x.extra || 0, x.pic || '', x.desc || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+export const SHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
+/** The sizes on sale: "S, M, L, XL, 2XL, 3XL" (any order; only known sizes). */
+export const parseSizes = text => { const want = String(text || 'S, M, L, XL, 2XL, 3XL').toUpperCase().split(/[\s,]+/).filter(Boolean); return SHIRT_SIZES.filter(s => want.includes(s)); };
+/**
+ * One shirt line in the basket: the shirt type's price, plus a ready-made design's extra, plus printing the back;
+ * the sizes are { M: 2, L: 1 }. Returns { ok, unit, qty, total, msg }.
+ */
+export function shirtPrice(type, opt = {}) {
+  if (!type || !(num(type.price) > 0)) return { ok: false, unit: 0, qty: 0, total: 0, msg: 'Please choose a shirt type.' };
+  const sizes = opt.sizes || {}, qty = Object.values(sizes).reduce((n, v) => n + Math.max(0, Math.min(500, Math.round(num(v)))), 0);
+  if (!qty) return { ok: false, unit: 0, qty: 0, total: 0, msg: 'Please choose at least one size.' };
+  if (qty > 500) return { ok: false, unit: 0, qty, total: 0, msg: 'For more than 500 shirts, please WhatsApp us.' };
+  const unit = money(num(type.price) + num(opt.extra) + (opt.back ? num(opt.backPrice) : 0));
+  return { ok: true, unit, qty, total: money(unit * qty), msg: '' };
+}

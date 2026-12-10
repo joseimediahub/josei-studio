@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { albumPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -466,7 +466,7 @@ Deno.serve(async req => {
       const covers = (s.store?.covers || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), type: clean(x.type, 10), colour: clean(x.colour, 12), price: +x.price || 0, out: !!x.out }));
       const cases = (s.store?.cases || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: Math.max(0, +x.price || 0), desc: clean(x.desc, 160) }));
       const speeds = (s.store?.speeds || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), days: clean(x.days, 12), add: Math.max(0, +x.add || 0), mult: Math.max(0, Math.min(5, +x.mult || 0)), desc: clean(x.desc, 160) }));
-      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 40), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
+      if (b.a === 'pbook') return reply(200, { albums, covers, cases, speeds, days: clean(biz.pbDays || '5-7', 40), terms: String(s.store?.pbTerms || '').split('\n').map(x => clean(x, 300)).filter(Boolean).slice(0, 20), faq: String(s.store?.pbFaq || '').split('\n').map(l => l.split('|')).filter(x => clean(x[0], 200) && clean(x.slice(1).join('|'), 800)).map(x => ({ q: clean(x[0], 200), a: clean(x.slice(1).join('|'), 800) })).slice(0, 30), shirts: (s.store?.shirtTypes || []).length, hours: clean(biz.hours, 120), email: clean(biz.email, 120), frames: (s.store?.frames || []).length, note: clean(biz.frameNote, 300), payOn: !!(await psKey()), biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName } });
       if (!albums.length) return reply(400, { error: 'Photobooks are not on sale yet. Please WhatsApp us.' });
       const who = clean(b.name, 80), proj = clean(b.proj, 40);
       if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
@@ -559,6 +559,94 @@ Deno.serve(async req => {
     }
 
     /* ----- frames shop: #frames (frame list, a Drive upload session for the client's photo, the order) ----- */
+    /* ----- T-shirts: #shirts (the list, an artwork upload, the order) ----- */
+    if (b.a === 'shirts' || b.a === 'sup' || b.a === 'sorder') {
+      const s = await settings(), biz = s.business || {}, st = s.store || {};
+      const types = (st.shirtTypes || []).filter((x: any) => x && x.name && +x.price > 0).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 60), price: +x.price, desc: clean(x.desc, 200) }));
+      const colours = (st.shirtColours || []).filter((x: any) => x && x.name).map((x: any) => ({ name: clean(x.name, 30), hex: /^#[0-9a-f]{3,8}$/i.test(String(x.hex || '')) ? String(x.hex) : '#ffffff' }));
+      const sizes = (Array.isArray(st.shirtSizes) && st.shirtSizes.length ? st.shirtSizes : ['S', 'M', 'L', 'XL', '2XL', '3XL']).map((x: any) => clean(x, 6)).slice(0, 10);
+      const designs = (st.shirts || []).filter((x: any) => x && x.name).map((x: any) => ({ id: clean(x.id, 24), name: clean(x.name, 80), cat: clean(x.cat, 40), extra: Math.max(0, +x.extra || 0), pic: clean(x.pic, 500), desc: clean(x.desc, 600) }));
+      const back = Math.max(0, +st.shirtBack || 0), locs = parseLocs(biz.frameLocs);
+      if (b.a === 'shirts') return reply(200, { types, colours, sizes, designs, back, locs, days: clean(st.shirtDays || biz.frameDays || '3-5', 30), payOn: !!(await psKey()), pbooks: (st.albums || []).length, frames: (st.frames || []).length, biz: { name: biz.name, whatsapp: biz.whatsapp, phones: biz.phones, address: biz.address, email: biz.email, momo: biz.momo, momoName: biz.momoName } });
+      if (!types.length) return reply(400, { error: 'T-shirts are not on sale yet. Please WhatsApp us.' });
+      if (b.a === 'sup') {
+        // the client's logo or artwork, into one Drive folder shared view-only by link (so the order screen can show it)
+        const size = Math.round(+b.size || 0), name = clean(b.name2, 160) || 'artwork.png', type = clean(b.type, 60);
+        if (!/^image\/(png|jpeg|webp|svg\+xml)$/.test(type)) return reply(400, { error: 'Please send your artwork as PNG, JPG or SVG.' });
+        if (!(size > 0) || size > 40 * 1024 ** 2) return reply(400, { error: 'That file is too big (40 MB is the most).' });
+        const origin = clean(req.headers.get('origin'), 200);
+        if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        const { data: pr } = await db.from('studio_private').select('value').eq('key', 'shirts').maybeSingle();
+        const sx = (pr?.value || {}) as Record<string, any>, now = Date.now();
+        sx.ups = (Array.isArray(sx.ups) ? sx.ups : []).filter((t: number) => now - t < 3600_000);
+        if (sx.ups.length >= 120) return reply(429, { error: 'We are getting a lot of shirt orders right now. Please try again in an hour or WhatsApp us.' });
+        const tok = await driveToken();
+        if (!sx.folder) {
+          const f = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'T-shirt orders (artwork from clients)', mimeType: 'application/vnd.google-apps.folder', ...((s.drive || {}).root ? { parents: [(s.drive || {}).root] } : {}) }) });
+          sx.folder = (await f.json()).id;
+          if (!sx.folder) throw new Error('Could not make the T-shirt artwork folder.');
+          await fetch(`https://www.googleapis.com/drive/v3/files/${sx.folder}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+        }
+        sx.ups.push(now);
+        await db.from('studio_private').upsert({ key: 'shirts', value: sx, updated_at: new Date().toISOString() });
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name', {
+          method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': type, origin },
+          body: JSON.stringify({ name: `${today()} ${name}`, parents: [sx.folder], description: 'T-shirt artwork from the T-shirts page' }),
+        });
+        if (!r.ok) throw new Error('Google Drive did not accept the artwork. Please try again.');
+        return reply(200, { url: r.headers.get('location') });
+      }
+      // sorder: the whole basket as one order, priced here from the settings (never from the page)
+      const who = clean(b.name, 80), phone = clean(b.phone, 30), email = clean(b.email, 120);
+      if (who.length < 2) return reply(400, { error: 'Please type your full name.' });
+      if (String(phone).replace(/\D/g, '').length < 9) return reply(400, { error: 'Please add a phone number.' });
+      const list = (Array.isArray(b.items) ? b.items : []).slice(0, 30);
+      if (!list.length) return reply(400, { error: 'Your basket is empty.' });
+      const col = (c: any) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? String(c) : '');
+      const box = (p: any) => (p && typeof p === 'object' ? { x: Math.max(0, Math.min(100, +p.x || 50)), y: Math.max(0, Math.min(100, +p.y || 40)), w: Math.max(5, Math.min(100, +p.w || 60)) } : null);
+      const side = (x: any) => {
+        if (!x || typeof x !== 'object') return null;
+        const art = /^[\w-]{20,80}$/.test(String(x.art || '')) ? String(x.art) : '', text = clean(x.text, 120);
+        if (!art && !text) return null;
+        return { art, an: clean(x.an, 160), ap: box(x.ap), text, tc: col(x.tc) || '#151515', tp: box(x.tp), font: clean(x.font, 30) };
+      };
+      const sh: any[] = [];
+      for (const it of list) {
+        const t = types.find((x: any) => x.id === clean(it && it.type, 24)), d = it.design ? designs.find((x: any) => x.id === clean(it.design, 24)) : null;
+        if (!t || (it.design && !d)) return reply(400, { error: 'A shirt in your basket is no longer available. Please remove it and add it again.' });
+        const sz: Record<string, number> = {};
+        for (const k of sizes) { const n = Math.max(0, Math.min(500, Math.round(+(it.sizes || {})[k] || 0))); if (n) sz[k] = n; }
+        const front = d ? null : side(it.front), backS = d ? null : side(it.back);
+        if (!d && !front && !backS) return reply(400, { error: 'A personalised shirt in your basket has no text or artwork. Please add some, or remove it.' });
+        const colour = colours.find((c: any) => c.name === clean(it.colour, 30)) || (d ? null : colours[0]) || null;
+        const pr = shirtPrice(t, { sizes: sz, extra: d ? d.extra : 0, back: !!backS, backPrice: back });
+        if (!pr.ok) return reply(400, { error: pr.msg });
+        sh.push({ type: { id: t.id, name: t.name }, design: d ? { id: d.id, name: d.name, pic: d.pic } : null, colour, sizes: sz, qty: pr.qty, unit: pr.unit, front, back: backS, notes: clean(it.notes, 300) });
+      }
+      const loc = locs.find((l: any) => l.id === clean(b.loc, 8)) || null;
+      if (locs.length && !loc) return reply(400, { error: 'Please choose where to pick up or deliver.' });
+      const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      const { count } = await db.from('studio_rows').select('id', { count: 'exact', head: true }).eq('kind', 'order').gte('updated_at', new Date(Date.now() - 3600_000).toISOString());
+      if ((count ?? 0) >= 60) return reply(429, { error: 'We are getting a lot of orders right now. Please WhatsApp us.' });
+      const sub = Math.round(sh.reduce((n, x) => n + x.unit * x.qty, 0) * 100) / 100, fee = loc ? loc.fee : 0, total = Math.round((sub + fee) * 100) / 100;
+      const code = nextCode(await rows('order'), 'OR-'), ready = readyWindow(st.shirtDays || biz.frameDays || '3-5', today());
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', track = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => A[x % A.length]).join('');
+      const delivery = loc && loc.kind === 'delivery' ? 'Delivery' : 'Pickup';
+      const sizesTxt = (z: Record<string, number>) => Object.entries(z).map(([k, n]) => `${k}×${n}`).join(' ');
+      const id = await insert('order', {
+        code, track, date: today(), ready, gtitle: 'T-shirts page', vid, name: who, phone, email,
+        delivery, loc, address: clean(b.address, 300), notes: clean(b.notes, 600), shirts: sh,
+        items: [...sh.map(x => ({ id: x.front?.art || x.back?.art || '', n: sizesTxt(x.sizes), p: x.type.id, product: `T-shirt: ${x.design ? x.design.name : 'Personalised'} · ${x.type.name}${x.colour ? ' · ' + x.colour.name : ''}${x.back ? ' · front and back' : ''} · ${sizesTxt(x.sizes)}`, price: x.unit, qty: x.qty })), ...(fee ? [{ id: '', n: loc!.name, p: 'delivery', product: `Delivery: ${loc!.name}`, price: fee, qty: 1 }] : [])],
+        subtotal: sub, fee, total, paid: 0, status: 'New',
+      });
+      const n = sh.reduce((k, x) => k + x.qty, 0), to = String(biz.notifyPhone || '').trim();
+      if (to) await sendSMS(intl(to), `jOsei Studio: ${who} ordered ${n} T-shirt${n === 1 ? '' : 's'} (${code}), ${total} cedis, ${delivery === 'Delivery' ? 'delivery to ' + loc!.name : 'pick up'}.`).catch(() => {});
+      const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
+      const fmtD = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, we have your T-shirt order. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
+      return reply(200, { ok: true, code, track, id, total, ready, delivery: delivery === 'Delivery', payOn: !!(await psKey()) });
+    }
+
     if (b.a === 'frames' || b.a === 'fup' || b.a === 'forder' || b.a === 'ftrack') {
       const s = await settings(), biz = s.business || {};
       const frames = (s.store?.frames || []).filter((f: any) => f && f.name && Array.isArray(f.sizes) && f.sizes.length).map((f: any) => ({
@@ -577,7 +665,7 @@ Deno.serve(async req => {
         const { data: o } = await db.from('studio_rows').select('data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
         if (!o) return reply(404, { error: 'We could not find that order code. Please check it, or WhatsApp us.' });
         const d = o.data as Record<string, any>;
-        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: d.pbook ? [{ name: `Photobook: ${clean(d.pbook.album?.name, 60)}`, size: `${(d.pbook.pages || []).length} pages`, qty: +d.pbook.qty || 1 }] : (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
+        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: d.pbook ? [{ name: `Photobook: ${clean(d.pbook.album?.name, 60)}`, size: `${(d.pbook.pages || []).length} pages`, qty: +d.pbook.qty || 1 }] : d.shirts ? (d.shirts as any[]).map((x: any) => ({ name: `T-shirt: ${clean(x.design?.name || 'Personalised', 60)}`, size: Object.entries(x.sizes || {}).map(([k, n]) => `${k}×${n}`).join(' '), qty: +x.qty || 1 })) : (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
       }
       if (!frames.length) return reply(400, { error: 'Frames are not on sale yet. Please WhatsApp us.' });
       if (b.a === 'fup') {

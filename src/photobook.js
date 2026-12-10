@@ -214,7 +214,7 @@ export async function photobookPage(el, id) {
   }
 }
 const wa = b => (b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '');
-const top = b => `<header class="fhd"><a href="#portfolio"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}"></a><nav><a href="#portfolio">Portfolio</a><a href="#photobook">Photobooks</a>${data.frames ? '<a href="#frames">Frames</a>' : ''}<a href="#frames/track">Track order</a>${wa(b) ? `<a href="${wa(b)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a class="fpill" href="#book">Book a session</a></nav></header>`;
+const top = b => `<header class="fhd"><a href="#portfolio"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}"></a><nav><a href="#portfolio">Portfolio</a><a href="#photobook">Photobooks</a>${data.frames ? '<a href="#frames">Frames</a>' : ''}${data.shirts ? '<a href="#shirts">T-shirts</a>' : ''}<a href="#frames/track">Track order</a>${wa(b) ? `<a href="${wa(b)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a class="fpill" href="#book">Book a session</a></nav></header>`;
 
 /* ---------- landing ---------- */
 const closeCr = e => { const m = document.getElementById('pbcrm'); if (m && !e.target.closest('.pbcr')) m.hidden = true; };
@@ -238,8 +238,6 @@ function landing(el, b) {
         ${data.frames ? '<a href="#frames"><i>▢</i><span><b>Order frames</b><small>Print a photo in a frame</small></span></a>' : ''}</div></div></div></div>
     <div class="pbcase-box"><div class="pbcubs" id="pbcubs"></div></div><div class="pbcase-floor"></div></section>
     <section class="pbhero sm"><p class="pbkick">● PHOTOBOOK MAKER</p><h1>Photos in. <em>Book out, in seconds.</em></h1><p>Drop in your photos and every page is laid out for you. Make it yours, flip through it like a real book, then send it straight to our lab. Every book you make waits on your shelf.</p></section>
-    <div class="pbways"><a class="pbway dk" href="#photobook/new" data-help="0"><span class="pbic">✨</span><b>Design it yourself</b><p>Auto build lays out every page in seconds. Shuffle any spread, swap and crop photos. Nothing to install, and your photos stay on your device until you order.</p><u>Start designing →</u></a>
-      <a class="pbway" href="#photobook/new" data-help="1"><span class="pbic">♡</span><b>We design it for you</b><p>Choose your book, add your photos and press send. Our designers lay it out and send you a link to check and approve.</p><u>Send us your photos →</u></a></div>
     <section class="pbfeat">
       <div><i>✨</i><b>Auto build</b><p>Story order, tall photos in tall frames, wide in wide. Near copies left out, the sharpest shot kept.</p></div>
       <div><i>🔀</i><b>Shuffle</b><p>Don't like a spread? One tap tries another layout, until every page feels right.</p></div>
@@ -247,10 +245,7 @@ function landing(el, b) {
       <div><i>📖</i><b>Flip & approve</b><p>Flip through it like a real book. Share a link so family can see it, pin notes and approve.</p></div>
       <div><i>🚚</i><b>Track it</b><p>An order code by SMS. Follow it from printing to ready.</p></div>
     </section>
-    <section class="fprices"><h2>Books and prices</h2><div class="pbsizes">${A.map(x => `<a href="#photobook/new" data-a="${esc(x.id)}"><span class="pbsz" style="aspect-ratio:${x.w}/${x.h}"><i></i></span><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em>${x.extra ? `<small>+${fmt(x.extra)} for 2 more pages</small>` : ''}</a>`).join('')}</div>
-      ${(data.covers || []).length ? `<h2 class="pbcvh">Covers you can choose</h2><p class="fnote">${data.covers.some(c => c.price) ? 'Prices show where a cover costs more.' : 'Every cover is included in the price of the book.'} Your names or a date go on the front.</p>
-      <div class="pbcvt">${Object.keys(COVER_TYPES).filter(t => data.covers.some(c => c.type === t && !c.out)).map(t => `<div><b>${esc(COVER_TYPES[t])}</b><p>${esc(COVER_INFO[t] || '')}</p><span>${data.covers.filter(c => c.type === t && !c.out).map(c => `<i title="${esc(c.name)}"><u style="background:${t === 'photo' ? 'linear-gradient(135deg,#c9a227,#36013d)' : coverFace(c)}"></u>${esc(c.name)}${c.price ? ` <em>+${fmt(c.price)}</em>` : ''}</i>`).join('')}</span></div>`).join('')}</div>` : ''}</section>
-    ${data.note ? `<p class="fnote">🚚 ${esc(data.note)}</p>` : ''}`;
+    ${catalogue(b)}`;
   const startNew = async (help, albumId) => { if (P.pages.length || P.photos.length) await newBook(); P.help = help; if (albumId) P.album = albumId; location.hash = '#photobook/new'; };
   el.querySelectorAll('[data-help]').forEach(x => x.onclick = e => { e.preventDefault(); startNew(x.dataset.help === '1'); });
   el.querySelectorAll('.pbsizes [data-a]').forEach(x => x.onclick = e => { e.preventDefault(); startNew(false, x.dataset.a); });
@@ -258,10 +253,53 @@ function landing(el, b) {
   el.querySelector('#pbcr').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
   document.addEventListener('click', closeCr); // the same function each time, so it is only added once
   el.querySelectorAll('[data-new]').forEach(x => x.onclick = () => { menu.hidden = true; newAlbum(x.dataset.new); });
+  el.querySelectorAll('[data-jump]').forEach(x => x.onclick = e => { e.preventDefault(); const t = el.querySelector('#pbc-' + x.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   el.querySelector('#pbq').oninput = e => { shelfQuery = e.target.value; shelf(el); };
   el.querySelector('#pbfl').onchange = e => { shelfFilter = e.target.value; shelf(el); };
   shelf(el);
   window.scrollTo(0, 0);
+}
+/* ---------- the catalogue under the shelf: everything a client needs to know, in numbered sections ---------- */
+function catalogue(b) {
+  const A = data.albums, C = (data.covers || []).filter(c => !c.out), K = data.cases || [], S = data.speeds || [];
+  const days = leadTime(data.days || '5-7'), first = A[0];
+  const faq = [...(data.faq || []),
+    ...(first ? [{ q: 'How many photos fit into a photobook?', a: `Each page can hold one to twelve photos. Auto build usually puts two to four on a page, so a ${first.pages}-page book takes about ${first.pages * 2} to ${first.pages * 3} photos. You can add pages${first.extra ? ` (${fmt(first.extra)} for every 2 more)` : ''}.` }] : []),
+    { q: 'How do I send my photos?', a: 'Make your book right here. Choose the folder with your photos on your phone or computer, the online gallery we sent you, or a Google Drive folder shared with “Anyone with the link”. JPG or PNG. Your photos stay on your device until you order.' },
+    { q: 'What if my photos are mixed up?', a: 'Auto build puts them in the order they were taken (from the camera’s time) and leaves out near copies, keeping the sharpest. You can move, swap or remove any photo afterwards.' },
+    { q: 'How long until my book is ready?', a: `About ${days ? days.words : '5 to 7 working days'} from when you send it${S.length ? `. Need it sooner? Choose ${S.map(x => x.name).join(' or ')} when you choose your book` : ''}. We send you a code by SMS to follow it.` },
+    { q: 'Do you help with the layout?', a: 'Yes. Choose “We design it for you” and just send the photos, or tick “Please check my design” when you order and we tidy it up before printing.' },
+    { q: 'Can I see it before it is printed?', a: 'Yes. You flip through every page like a real book before you order, and you can send the link to family so they can look too.' },
+  ].filter((x, i, l) => l.findIndex(y => y.q.toLowerCase() === x.q.toLowerCase()) === i);
+  const terms = [...(data.terms || []),
+    'Every page is shown to you before you send the order: what you see is what we print.',
+    'Photos that are too small for their box are flagged, so nothing prints blurry by surprise.',
+    'Send your photos as JPG or PNG. iPhone HEIC photos: share them as JPG first.',
+    ...(data.payOn ? ['Pay with MoMo or card once your order is sent.'] : []),
+  ];
+  const secs = [['types', 'Ways to make it'], ['sizes', 'Sizes & prices'], ...(C.length ? [['covers', 'Covers']] : []), ...(K.length ? [['cases', 'Cases']] : []), ['turn', 'Turnaround'], ['before', 'Before you order'], ['faq', 'FAQs'], ['contact', 'Contact']];
+  const n = k => String(secs.findIndex(x => x[0] === k) + 1).padStart(2, '0');
+  const head = (k, kick, h, p) => `<p class="pbcn">${n(k)}</p><p class="pbkick">${kick}</p><h2>${h}</h2>${p ? `<p class="pbcp">${p}</p>` : ''}`;
+  const groups = ['Landscape', 'Square', 'Portrait'].filter(g => A.some(x => shapeOf(x) === g));
+  const phones = String(b.phones || '').split(/[,/]+/).map(x => x.trim()).filter(Boolean);
+  return `<section class="pbcat"><div class="pbcathd"><p class="pbkick">PHOTOBOOK CATALOGUE</p><h2>Photobooks made to last a lifetime.</h2><p>Every size, cover, case and turnaround, with prices. Then make your book yourself, or let us design it for you.</p></div>
+    <nav class="pbcnav">${secs.map(([k, t]) => `<a href="#pbc-${k}" data-jump="${k}"><i>${n(k)}</i>${t}</a>`).join('')}</nav>
+    <section class="pbcs" id="pbc-types">${head('types', 'BOOK TYPES', 'Two ways to make your book.', '')}
+      <div class="pbways"><a class="pbway dk" href="#photobook/new" data-help="0"><span class="pbic">✨</span><b>Design it yourself</b><p>Auto build lays out every page in seconds. Shuffle any spread, swap and crop photos. Nothing to install.</p><u>Start designing →</u></a>
+      <a class="pbway" href="#photobook/new" data-help="1"><span class="pbic">♡</span><b>We design it for you</b><p>Choose your book, add your photos and press send. Our designers lay it out and send you a link to check and approve.</p><u>Send us your photos →</u></a></div></section>
+    <section class="pbcs" id="pbc-sizes">${head('sizes', 'SIZES & PRICES', 'Choose your size.', `${first ? `Every book comes with ${first.pages} pages included. ` : ''}Extra pages can be added while you design it.`)}
+      ${groups.map(g => `<p class="pbcg">${g}</p><div class="pbsizes">${A.filter(x => shapeOf(x) === g).map(x => `<a href="#photobook/new" data-a="${esc(x.id)}"><span class="pbsz" style="aspect-ratio:${x.w}/${x.h}"><i></i></span><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em>${x.extra ? `<small>+${fmt(x.extra)} for 2 more pages</small>` : ''}</a>`).join('')}</div>`).join('')}</section>
+    ${C.length ? `<section class="pbcs" id="pbc-covers">${head('covers', 'COVER OPTIONS', 'Covers & materials.', `${C.some(c => c.price) ? 'Prices show where a cover costs more.' : 'Any cover you choose comes with your book at no extra cost.'} Your names, a date or a message go on the front.`)}
+      <div class="pbcvt">${Object.keys(COVER_TYPES).filter(t => C.some(c => c.type === t)).map(t => `<div><b>${esc(COVER_TYPES[t])}</b><p>${esc(COVER_INFO[t] || '')}</p><span>${C.filter(c => c.type === t).map(c => `<i title="${esc(c.name)}"><u style="background:${t === 'photo' ? 'linear-gradient(135deg,#c9a227,#36013d)' : coverFace(c)}"></u>${esc(c.name)}${c.price ? ` <em>+${fmt(c.price)}</em>` : ''}</i>`).join('')}</span></div>`).join('')}</div></section>` : ''}
+    ${K.length ? `<section class="pbcs" id="pbc-cases">${head('cases', 'BOOK CASES', 'Protect & present.', 'Optional cases to keep your book safe. Add one when you choose your book.')}
+      <div class="pbcards">${K.map(k => `<div><b>${esc(k.name)}</b><p>${esc(k.desc || '')}</p><em>${fmt(k.price)}</em></div>`).join('')}</div></section>` : ''}
+    <section class="pbcs" id="pbc-turn">${head('turn', 'TURNAROUND', S.length ? 'Standard & express.' : 'How long it takes.', 'Working days are Monday to Saturday, counted from when you send your book.')}
+      <div class="pbcards"><div><i>01</i><b>Standard</b><p>Ready in about ${esc(days ? days.words : '5 to 7 working days')}.</p><em>Included</em></div>${S.map((x, i) => `<div><i>${String(i + 2).padStart(2, '0')}</i><b>⚡ ${esc(x.name)}</b><p>${esc(x.desc || 'Ready in about ' + (leadTime(x.days) || { words: x.days }).words)}.</p><em>${x.mult ? (x.mult === 2 ? 'Double the book price' : `${x.mult} × the book price`) : x.add ? `${fmt(x.add)} extra` : 'No extra cost'}</em></div>`).join('')}</div></section>
+    <section class="pbcs" id="pbc-before">${head('before', 'BEFORE YOU ORDER', 'Good to know.', '')}<ol class="pblist">${terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol></section>
+    <section class="pbcs" id="pbc-faq">${head('faq', 'COMMON QUESTIONS', 'FAQs.', 'Quick answers to what people ask us most.')}<div class="pbfaq">${faq.map(x => `<details><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('')}</div></section>
+    <section class="pbcs" id="pbc-contact">${head('contact', 'TALK TO US', 'Get in touch.', 'Questions big or small, we are one message away.')}
+      <div class="pbcards">${phones.length ? `<div><b>Phone</b><p>${phones.map(p => `<a href="tel:${esc(p.replace(/\s/g, ''))}">${esc(p)}</a>`).join('<br>')}</p></div>` : ''}${wa(b) ? `<div><b>WhatsApp</b><p><a href="${wa(b)}" target="_blank" rel="noopener">Chat with us</a></p></div>` : ''}${data.email ? `<div><b>Email</b><p><a href="mailto:${esc(data.email)}">${esc(data.email)}</a></p></div>` : ''}${b.address ? `<div><b>Location</b><p>${esc(b.address)}</p></div>` : ''}${data.hours ? `<div><b>Hours</b><p>${esc(data.hours)}</p></div>` : ''}</div>
+      ${data.note ? `<p class="fnote">🚚 ${esc(data.note)}</p>` : ''}</section></section>`;
 }
 /** New album: choose the photos (this device, the online gallery, Google Drive or a link), then choose the book. */
 const newAlbum = start => newAlbumDialog(async (list, title) => {

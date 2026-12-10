@@ -4,7 +4,7 @@ import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, photoFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
 import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
-import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText, parseCases, casesText, parseSpeeds, speedsText } from './logic.js';
+import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText, parseCases, casesText, parseSpeeds, speedsText, parseShirtTypes, shirtTypesText, parseShirtColours, shirtColoursText, parseShirts, shirtsText, parseSizes } from './logic.js';
 import { pageHTML, coverSpread, bookGap, pbFonts } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
@@ -105,7 +105,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -1879,7 +1879,7 @@ function orderSheet(id) {
   open(`<div class="sh"><h2>${esc(o.code)} · ${esc(o.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">${esc([o.gtitle, o.date && dayLabel(o.date, true), o.delivery, o.address].filter(Boolean).join(' · '))}</p>
     <div class="tabs mb" role="group" aria-label="Status">${ORDER_FLOW.map(s => `<button data-ost="${s}" aria-pressed="${o.status === s}">${s}</button>`).join('')}</div>
-    ${o.frame ? frameView(o.frame) : ''}${o.frames ? `${o.track ? `<p class="hint mb">Tracking code <b>${esc(o.track)}</b>${o.ready ? ` · promised ${esc(dayLabel(o.ready.from))} – ${esc(dayLabel(o.ready.to))}` : ''}${o.loc ? ` · ${o.loc.kind === 'delivery' ? 'deliver to' : 'pick up at'} ${esc(o.loc.name)}${o.loc.fee ? ` (+${fmt(o.loc.fee)})` : ''}` : ''}. The client sees the status you set here on Track your order.</p>` : ''}${o.frames.map(frameView).join('')}` : ''}${o.pbook ? pbookView(o) : ''}${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
+    ${o.shirts ? (o.shirts || []).map(shirtView).join('') : ''}    ${o.frame ? frameView(o.frame) : ''}${o.frames ? `${o.track ? `<p class="hint mb">Tracking code <b>${esc(o.track)}</b>${o.ready ? ` · promised ${esc(dayLabel(o.ready.from))} – ${esc(dayLabel(o.ready.to))}` : ''}${o.loc ? ` · ${o.loc.kind === 'delivery' ? 'deliver to' : 'pick up at'} ${esc(o.loc.name)}${o.loc.fee ? ` (+${fmt(o.loc.fee)})` : ''}` : ''}. The client sees the status you set here on Track your order.</p>` : ''}${o.frames.map(frameView).join('')}` : ''}${o.pbook ? pbookView(o) : ''}${o.book ? `<div class="note-card card mb"><b>📖 ${esc(o.book.name)}</b> · ${(o.book.photos || []).length} photos${o.book.over ? ` (${o.book.over} extra)` : ''}${o.book.text ? `<br>Cover text: “${esc(o.book.text)}”` : ''}${o.book.cover ? '<br><small class="hint">The first photo below is the cover they chose.</small>' : ''}</div>
     <div class="pgrid mb">${[...(o.book.cover ? [{ id: o.book.cover, n: (o.book.photos.find(p => p.id === o.book.cover) || {}).n || 'Cover' }] : []), ...(o.book.photos || []).filter(p => p.id !== o.book.cover)].map((p, k) => `<figure>${tImg(p.id, 300)}<figcaption>${k === 0 && o.book.cover ? '★ Cover · ' : ''}${esc(p.n)}</figcaption></figure>`).join('')}</div>` : `<div class="olist">${(o.items || []).map(i => `<div><img loading="lazy" alt="" src="${thumb(i.id, 200)}"><span><b>${esc(i.qty)}× ${esc(i.product)}</b><small>${esc(i.n)}</small></span>${money() ? `<em>${fmt(num(i.price) * num(i.qty))}</em>` : ''}</div>`).join('')}</div>`}
     ${money() ? `<p class="cgtot">${num(o.discount) ? `Subtotal ${fmt(o.subtotal)} · code ${esc(o.coupon || '')} −${fmt(o.discount)} · ` : ''}Total <b>${fmt(o.total)}</b> · paid ${fmt(o.paid || 0)}</p>` : ''}${o.notes ? `<p class="note">${esc(o.notes)}</p>` : ''}
     <p>${esc(o.phone)}${o.email ? ' · ' + esc(o.email) : ''}</p>
@@ -1910,6 +1910,13 @@ function pbookView(o) {
     <p class="hint">Words on pages: ${pages.map((p, i) => (p.t ? `p${i + 1} “${esc(p.t)}”` : '')).filter(Boolean).join(' · ') || 'none'}. Boxes show the part of each photo they chose.</p></div>`;
 }
 
+/** A T-shirt in an order: the design or the client's own text and artwork (front and back), sizes and how many. */
+function shirtView(x) {
+  const side = (s, k) => !s ? '' : `<div class="sov"><b>${k}</b>${s.text ? `<p>Text: “${esc(s.text)}” <span class="sw" style="background:${esc(s.tc || '#151515')}"></span> ${esc(s.font || '')}</p>` : ''}${s.art ? `<a href="https://drive.google.com/file/d/${encodeURIComponent(s.art)}/view" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(s.art)}&sz=w300" alt="artwork" loading="lazy"></a><a class="btn sm" href="https://drive.google.com/uc?export=download&id=${encodeURIComponent(s.art)}" target="_blank" rel="noopener">${ic('out')}Download ${esc(s.an || 'the artwork')}</a>` : ''}${s.ap || s.tp ? `<small class="hint">Placed at ${s.art ? `artwork ${Math.round(s.ap.w)}% wide` : ''}${s.art && s.text ? ', ' : ''}${s.text ? `text ${Math.round(s.tp.w)}% wide` : ''} of the print area</small>` : ''}</div>`;
+  const sz = Object.entries(x.sizes || {}).map(([k, n]) => `${k} × ${n}`).join(', ');
+  return `<div class="fov"><div><b>👕 ${esc(x.design ? x.design.name : 'Personalised T-shirt')}</b><p>${esc(x.type?.name || '')}${x.colour ? ` · ${esc(x.colour.name)} <span class="sw" style="background:${esc(x.colour.hex)}"></span>` : ''} · <b>${esc(sz)}</b> (${+x.qty || 0} shirts)</p>${x.notes ? `<p>“${esc(x.notes)}”</p>` : ''}
+    ${x.design && x.design.pic ? `<img src="${esc(imgSrc(x.design.pic))}" alt="" style="max-width:160px;border-radius:8px">` : ''}<div class="sovs">${side(x.front, 'Front')}${side(x.back, 'Back')}</div></div></div>`;
+}
 function frameView(f) {
   const size = printSize(f.size, f.orient);
   return `<div class="fov">${framed(f, size, thumb(f.photo, 1200), f.crop || {}, 220)}<div><b>🖼️ ${esc(f.name)}</b><p>${esc(FRAME_STYLES[f.style] || 'Frame')} · ${esc(f.size)} · ${f.orient === 'land' ? 'landscape' : 'portrait'}${+f.qty > 1 ? ` · <b>×${f.qty}</b>` : ''}<br>Photo ${esc(f.n)}${f.px ? ` · ${f.px}×${f.py}px` : ''}<br>Placed at ${Math.round(f.crop?.x ?? 50)}% across, ${Math.round(f.crop?.y ?? 50)}% down${(f.crop?.z || 1) > 1 ? `, zoom ${(+f.crop.z).toFixed(2)}×` : ''}</p>
@@ -1950,6 +1957,26 @@ async function qrSheet(g) {
 }
 
 /* ---------- price list for prints and frames (Settings) ---------- */
+/** T-shirts: the blank shirts, colours, sizes, the back-print price and the ready-made designs (the #shirts page). */
+function shirtSheet() {
+  const st = store.settings.store || {};
+  open(`<div class="sh"><h2>T-shirts</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">What the T-shirts page sells. Clients pick a ready-made design or put their own name, logo or artwork on a shirt. <a href="${publicLink('shirts')}" target="_blank" rel="noopener">Open the page</a></p>
+    <form class="form"><label class="fld wide"><span>Shirt types</span><textarea id="sht" rows="3" placeholder="Jersey Texture | 45 | 300 GSM: soft, lightweight cotton-blend jersey for everyday prints&#10;Ultra Cotton | 50 | 650 GSM: denser cotton that holds its shape wash after wash">${esc(shirtTypesText(st.shirtTypes))}</textarea><small class="hint">One per line: <b>name | price per shirt | what it is like</b>.</small></label>
+    <label class="fld wide"><span>Colours</span><textarea id="shc" rows="3" placeholder="White | #ffffff&#10;Black | #151515&#10;Green | #2f6b3e&#10;Orange | #e8742c&#10;Grey | #9a9a9a">${esc(shirtColoursText(st.shirtColours))}</textarea><small class="hint">One per line: <b>name | colour code</b>.</small></label>
+    <label class="fld"><span>Sizes</span><input id="shs" value="${esc((st.shirtSizes || ['S', 'M', 'L', 'XL', '2XL', '3XL']).join(', '))}" placeholder="S, M, L, XL, 2XL, 3XL"></label>
+    <label class="fld"><span>Printing the back too adds (per shirt)</span><input id="shb" type="number" min="0" value="${esc(st.shirtBack ?? '')}" placeholder="6"></label>
+    <label class="fld"><span>Ready in (working days)</span><input id="shd" value="${esc(st.shirtDays || '')}" placeholder="3-5"></label>
+    <label class="fld wide"><span>Ready-made designs</span><textarea id="shd2" rows="6" placeholder="Gye Nyame Print | Culture | 0 | https://drive.google.com/file/d/…/view | A bold golden Adinkra symbol on black&#10;Saved by Grace | Christian Inspired | 0 | https://… | ">${esc(shirtsText(st.shirts))}</textarea><small class="hint">One per line: <b>name | category | extra price (on top of the shirt) | picture link (Google Drive or any photo link) | short description</b>.</small></label>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="shsv">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('shsv').onclick = async e => {
+      e.preventDefault();
+      const next = { ...st, shirtTypes: parseShirtTypes($('sht').value), shirtColours: parseShirtColours($('shc').value), shirtSizes: parseSizes($('shs').value), shirtBack: Math.max(0, num($('shb').value)), shirtDays: $('shd').value.trim().slice(0, 30), shirts: parseShirts($('shd2').value) };
+      try { await store.saveSettings({ ...store.settings, store: next }); close(); toast(`Saved: ${next.shirtTypes.length} shirt type${next.shirtTypes.length === 1 ? '' : 's'}, ${next.shirtColours.length} colours, ${next.shirts.length} design${next.shirts.length === 1 ? '' : 's'}`, 'ok'); } catch (err) { toast(err.message || 'Could not save', 'error'); }
+    };
+  });
+}
 function storeSheet() {
   const P = (store.settings.store && store.settings.store.products) || [];
   const txt = P.map(p => [p.name, p.price, p.desc].filter(x => x !== undefined && x !== '').join(' | ')).join('\n');
@@ -1961,13 +1988,15 @@ function storeSheet() {
     <label class="fld wide"><span>Photobook maker: covers</span><textarea id="pcl" rows="4" placeholder="Photo cover | photo | | 0&#10;Brown leather | leather | #6b3f22 | 150&#10;Black suede | suede | #1d1d1f | 120&#10;Wine suede | suede | #6d1023 | 120&#10;Blue lux | lux | #14306b | 200 | out">${esc(coversText((store.settings.store || {}).covers))}</textarea><small class="hint">One cover per line: <b>name | photo, leather, suede, lux or linen | colour (like #6b3f22) | extra price | out</b> (write “out” when it is out of stock).</small></label>
     <label class="fld wide"><span>Photobook maker: book cases (optional)</span><textarea id="pkl" rows="2" placeholder="Regular book case | 45 | A black slide-in case&#10;Customised book case | 95 | Your choice of material and design printed on it">${esc(casesText((store.settings.store || {}).cases))}</textarea><small class="hint">One case per line: <b>name | price | short description</b>. Clients can add one when they order.</small></label>
     <label class="fld wide"><span>Photobook maker: faster turnaround (optional)</span><textarea id="psl" rows="2" placeholder="Express | 2 | 250 | Ready in 48 hours (working days)&#10;Super express | 1 | x2 | Ready in 24 hours">${esc(speedsText((store.settings.store || {}).speeds))}</textarea><small class="hint">One per line: <b>name | working days | extra | short description</b>. The extra is an amount on top of each book (250), or <b>x2</b> for double the book price. Standard stays as your usual days.</small></label>
+    <label class="fld wide"><span>Photobooks page: before you order (optional)</span><textarea id="ptm" rows="3" placeholder="Full payment is needed before we start printing.&#10;Send your photos grouped and in the order you want them.">${esc((store.settings.store || {}).pbTerms || '')}</textarea><small class="hint">One point per line. Shown on the Photobooks page so clients know your terms.</small></label>
+    <label class="fld wide"><span>Photobooks page: questions and answers (optional)</span><textarea id="pfq" rows="3" placeholder="Can I make changes after ordering? | Yes, until we start printing. WhatsApp us as soon as you can.">${esc((store.settings.store || {}).pbFaq || '')}</textarea><small class="hint">One per line: <b>question | answer</b>. Yours are shown first, then the usual ones.</small></label>
     <label class="fld wide"><span>Frames & canvas (the Frames page)</span><textarea id="frl" rows="6" placeholder="Classic black | frame | black | 5x7 A5: 86, 8x12 A4: 151, 12x16 A3: 242, 24x36: 857 | Solid wood, glass front&#10;Gallery white | mat | white | 8x12 A4: 200, 12x16 A3: 320 | White frame with a mount&#10;Gold ornate | frame | gold | 8x12 A4: 220, 16x20 A2: 480&#10;Canvas wrap | canvas | white | 12x16 A3: 190, 16x20 A2: 280, 24x36: 599 | Texture finish, no glare">${esc(framesText((store.settings.store || {}).frames))}</textarea><small class="hint">One frame per line: <b>name | style | colour | sizes | description</b>. Style: frame, mat (with a white mount), float, canvas or mount. Colour: black, white, gold, silver, walnut, oak or a colour code like #7c1d1d. Sizes in inches, each with its price: <b>8x12 A4: 151, 12x16 A3: 242</b>. Clients see them at <a href="${publicLink('frames')}" target="_blank" rel="noopener">your Frames page</a>, upload a photo to see it framed, and order.</small></label></form>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="pls">Save</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('pls').onclick = async () => {
       const products = $('pl').value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && num(x[1]) > 0).map(([name, price, desc], i) => ({ id: 'p' + (i + 1) + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10), name, price: num(price), desc: desc || '' }));
       const books = parseBooks($('bkl').value), frames = parseFrames($('frl').value), albums = parseAlbums($('pbl').value), covers = parseCovers($('pcl').value), cases = parseCases($('pkl').value), speeds = parseSpeeds($('psl').value);
-      try { await store.saveSettings({ ...store.settings, store: { ...(store.settings.store || {}), products, books, frames, albums, covers, cases, speeds } }); close(); toast(`Saved: ${products.length} print products, ${books.length} photobook${books.length === 1 ? '' : 's'}, ${frames.length} frame${frames.length === 1 ? '' : 's'}, ${albums.length} designer book${albums.length === 1 ? '' : 's'}`, 'ok'); } catch (e) { toast(e.message, 'error'); }
+      try { await store.saveSettings({ ...store.settings, store: { ...(store.settings.store || {}), products, books, frames, albums, covers, cases, speeds, pbTerms: $('ptm').value.trim().slice(0, 3000), pbFaq: $('pfq').value.trim().slice(0, 6000) } }); close(); toast(`Saved: ${products.length} print products, ${books.length} photobook${books.length === 1 ? '' : 's'}, ${frames.length} frame${frames.length === 1 ? '' : 's'}, ${albums.length} designer book${albums.length === 1 ? '' : 's'}`, 'ok'); } catch (e) { toast(e.message, 'error'); }
     };
   });
 }
@@ -2143,7 +2172,7 @@ function settings() {
       ${card('Look', `<div class="seg" role="group" aria-label="Theme">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match phone']].map(([v, l]) => `<button data-theme-set="${v}" aria-pressed="${theme === v}">${l}</button>`).join('')}</div>`)}
       ${card('Your account', `<div class="row"><button class="btn" id="cpw">Change password</button><button class="btn" id="rsy">Reload all data</button><button class="btn del" id="so3">Sign out</button></div>`)}
     </div>
-    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button><a href="${publicLink('frames')}" target="_blank" rel="noopener"><span class="ico i-gold">${ic('link')}</span>Frames page</a><a href="${publicLink('photobook')}" target="_blank" rel="noopener"><span class="ico i-purple">${ic('link')}</span>Photobook maker</a>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
+    <div class="quick mb"><button data-go="rates"><span class="ico i-purple">${ic('inv')}</span>Rates & packages</button><button data-go="team"><span class="ico i-blue">${ic('team')}</span>Team</button><button id="bklink"><span class="ico i-gold">${ic('link')}</span>Online booking link</button>${admin ? `<button id="stl"><span class="ico i-red">${ic('print')}</span>Prints, frames & photobooks</button><button id="shl"><span class="ico i-blue">${ic('print')}</span>T-shirts</button><a href="${publicLink('frames')}" target="_blank" rel="noopener"><span class="ico i-gold">${ic('link')}</span>Frames page</a><a href="${publicLink('photobook')}" target="_blank" rel="noopener"><span class="ico i-purple">${ic('link')}</span>Photobook maker</a>` : ''}${admin ? `<button id="ctt"><span class="ico i-purple">${ic('edit')}</span>Contract templates</button><button id="qnt"><span class="ico i-blue">${ic('task')}</span>Questionnaires</button><button data-go="coupons"><span class="ico i-gold">${ic('gift')}</span>Coupons</button><button id="msgs"><span class="ico i-green">${ic('wa')}</span>Message templates</button><button id="lists"><span class="ico i-navy">${ic('set')}</span>Drop-down lists</button>` : ''}</div>
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
@@ -2157,6 +2186,7 @@ settings.after = () => {
   if ($('payc')) payCard();
   if ($('autoc')) autoCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
+  const shl = $('shl'); if (shl) shl.onclick = shirtSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
   const qnt = $('qnt'); if (qnt) qnt.onclick = () => questTplSheet(0);
   if (arg === 'store' && stl) { arg = ''; storeSheet(); }
@@ -2542,7 +2572,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

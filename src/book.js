@@ -14,6 +14,7 @@ import { galleryPage } from './gallery-public.js';
 import { contractHTML, printDoc } from './docs.js';
 import { payButton, wirePay, payReturn, startPay } from './pay.js';
 import { framesPage } from './frames.js';
+import { shirtsPage } from './shirts.js';
 import { photobookPage } from './photobook.js';
 
 export async function api(body) {
@@ -47,10 +48,10 @@ export function reviewCard(r, i = 0, theme = 'light') {
 export function publicPage(root) {
   document.documentElement.dataset.theme = 'light';
   const route = () => {
-    const [p, id] = location.hash.replace('#', '').split('/');
+    const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'portfolio' || p === 'frames' || p === 'photobook' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
@@ -63,6 +64,7 @@ export function publicPage(root) {
     if (p === 'portfolio') return portfolio(el, id);
     if (p === 'frames') return framesPage(el, id);
     if (p === 'photobook') return photobookPage(el, id);
+    if (p === 'shirts') return shirtsPage(el, id, sub);
     if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // back to the intro page
     return booking(el, id);
   };
