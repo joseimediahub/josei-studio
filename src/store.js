@@ -178,8 +178,10 @@ export class Store {
 
   /* ---------- settings & team (admin) ---------- */
   async saveSettings(data) {
-    const { error } = await this.sb.from('studio_settings').upsert({ id: 1, data });
+    const { data: got, error } = await this.sb.from('studio_settings').upsert({ id: 1, data }).select('id');
     if (error) throw error;
+    // the database skips the save without an error when this sign-in may not change settings (not an admin, or signed out)
+    if (!got || !got.length) throw new Error('Not saved: only an admin can change settings. Sign out and sign in again with the admin account.');
     this.settings = data; this.saveCache(); this.bump();
   }
   async saveStaff(s) {
