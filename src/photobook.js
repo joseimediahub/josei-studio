@@ -8,10 +8,10 @@
 // the book flipped through like a real one with numbered photos, then checked and ordered. After the
 // order the client gets a tracking code and a link to share the book, pin notes on spreads and approve it.
 import { esc, fmt } from './ui.js';
-import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
+import { COVER_TYPES, PB_LAYOUTS, PB_GAPS, PB_FX, genLayouts, randomLayout, cleanRects, layoutOf, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
 import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
-import { pageHTML, coverHTML, coverSpread, coverFace, pageBg, bookGap, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
+import { pageHTML, coverHTML, coverSpread, coverFace, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
 import { api, visitor } from './frames.js';
 import { payButton, wirePay } from './pay.js';
 
@@ -31,7 +31,20 @@ const blank = () => ({ id: crypto.randomUUID(), album: '', cover: '', title: '',
 let P = blank(), loaded = false, data = null;
 const views = new Map(), thumbs = new Map(); // photo key → object URL of the screen-size copy / the small thumbnail
 let cur = 0, sel = null, armed = '', saveT = 0, onlyUnused = false, shuf = null;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => kv('proj', JSON.parse(JSON.stringify(P))).catch(() => {}), 400); };
+/* Every book on this device: its pages in 'bk:<id>', and a list of all of them in 'books' for the shelf.
+   Photos are shared ('ph:', 'th:', 'vw:' by photo key), so a duplicated book costs nothing. */
+let BOOKS = [];
+const entryOf = B => ({ id: B.id, title: B.title || '', album: B.album || '', spreads: (B.pages || []).length / 2, photos: (B.photos || []).length, st: B.ordered ? 'ordered' : 'design', code: B.track || B.ordered || '', at: Date.now(), del: 0 });
+const saveIndex = () => kv('books', BOOKS).catch(() => {});
+const flush = async () => {
+  clearTimeout(saveT);
+  if (!P.pages.length && !P.photos.length) return; // an untouched new book is not put on the shelf
+  await kv('bk:' + P.id, JSON.parse(JSON.stringify(P))).catch(() => {});
+  const i = BOOKS.findIndex(b => b.id === P.id), e = { ...entryOf(P), del: i >= 0 ? BOOKS[i].del : 0 };
+  if (i >= 0) BOOKS[i] = e; else BOOKS.unshift(e);
+  await saveIndex(); kv('cur', P.id).catch(() => {});
+};
+const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 400); };
 const src = k => views.get(k) || thumbs.get(k) || ''; // pages and the preview
 const tsrc = k => thumbs.get(k) || views.get(k) || ''; // the tray and the page strip
 const album = () => (data.albums || []).find(a => a.id === P.album);
@@ -99,23 +112,68 @@ async function takenAt(f) {
   return f.lastModified || 0;
 }
 
+/** The screen copies and thumbnails of a book's photos, made once if the book is older than thumbnails. */
+async function loadPhotos(B, into = { th: thumbs, vw: views }) {
+  for (const ph of B.photos) {
+    if (into.vw.has(ph.k)) continue;
+    let th = await kv('th:' + ph.k), vw = await kv('vw:' + ph.k);
+    if (!th || !vw) {
+      const b = await kv('ph:' + ph.k); if (!b) continue;
+      try { const d = await derive(b); th = d.th; vw = d.view; Object.assign(ph, { hash: d.hash, q: d.q }); kv('th:' + ph.k, th).catch(() => {}); kv('vw:' + ph.k, vw).catch(() => {}); } catch { continue; }
+    }
+    into.th.set(ph.k, URL.createObjectURL(th)); into.vw.set(ph.k, URL.createObjectURL(vw));
+  }
+}
 async function restore() {
   if (loaded) return; loaded = true;
   try {
-    const saved = await kv('proj');
+    BOOKS = (await kv('books')) || [];
+    if (!Array.isArray(BOOKS)) BOOKS = [];
+    const old = await kv('proj'); // a book saved before the shelf held several: move it onto the shelf
+    if (old && Array.isArray(old.pages)) {
+      if (!old.id) old.id = crypto.randomUUID();
+      await kv('bk:' + old.id, old);
+      if (!BOOKS.some(b => b.id === old.id)) BOOKS.unshift(entryOf(old));
+      await saveIndex(); await kv('cur', old.id); await kv('proj', null);
+    }
+    const id = await kv('cur'), e = BOOKS.find(b => b.id === id && !b.del);
+    const saved = e && (await kv('bk:' + id));
     if (!saved || !Array.isArray(saved.pages)) return;
     if (data) return; // the page gave up waiting and went on: don't replace what is open now
     P = { ...blank(), ...saved };
-    for (const ph of P.photos) {
-      let th = await kv('th:' + ph.k), vw = await kv('vw:' + ph.k);
-      if (!th || !vw) { // a book started before thumbnails were made: make them now, once
-        const b = await kv('ph:' + ph.k); if (!b) continue;
-        try { const d = await derive(b); th = d.th; vw = d.view; Object.assign(ph, { hash: d.hash, q: d.q }); kv('th:' + ph.k, th).catch(() => {}); kv('vw:' + ph.k, vw).catch(() => {}); } catch { continue; }
-      }
-      thumbs.set(ph.k, URL.createObjectURL(th)); views.set(ph.k, URL.createObjectURL(vw));
-    }
+    await loadPhotos(P);
     P.photos = P.photos.filter(ph => views.has(ph.k));
   } catch { /* private browsing: work without saving */ }
+}
+/** Open a book from the shelf. */
+async function openBook(id) {
+  await flush();
+  const B = await kv('bk:' + id).catch(() => null);
+  if (!B) return alert('This book is no longer on this device.');
+  for (const u of [...views.values(), ...thumbs.values()]) URL.revokeObjectURL(u);
+  views.clear(); thumbs.clear();
+  P = { ...blank(), ...B }; cur = 0; sel = null; shuf = null; hist.list = []; hist.at = -1;
+  await loadPhotos(P); P.photos = P.photos.filter(ph => views.has(ph.k));
+  kv('cur', id).catch(() => {});
+}
+/** Put the open book away and start a new, empty one (the old one stays on the shelf). */
+async function newBook() {
+  await flush();
+  for (const u of [...views.values(), ...thumbs.values()]) URL.revokeObjectURL(u);
+  views.clear(); thumbs.clear();
+  P = blank(); cur = 0; sel = null; shuf = null; hist.list = []; hist.at = -1;
+}
+/** Take a book off the device for good, with its photos unless another book uses them. */
+async function purgeBook(id) {
+  const B = id === P.id ? P : await kv('bk:' + id).catch(() => null);
+  BOOKS = BOOKS.filter(b => b.id !== id); await saveIndex();
+  await kv('bk:' + id, null).catch(() => {});
+  if (B && B.photos) {
+    const used = new Set();
+    for (const o of BOOKS) { const ob = o.id === P.id ? P : await kv('bk:' + o.id).catch(() => null); (ob && ob.photos || []).forEach(p => used.add(p.k)); }
+    for (const p of B.photos) if (!used.has(p.k)) for (const pre of ['ph:', 'th:', 'vw:']) kv(pre + p.k, null).catch(() => {});
+  }
+  if (id === P.id) { P = blank(); views.clear(); thumbs.clear(); kv('cur', null).catch(() => {}); }
 }
 
 export async function photobookPage(el, id) {
@@ -145,7 +203,7 @@ export async function photobookPage(el, id) {
     el.innerHTML = `${top(b)}<div class="pbfail"><p class="empty">Sorry, the photobook maker could not open${id === 'proof' ? ' this book' : ' the book saved on this device'}.<br><small>${esc(e.message || String(e))}</small></p>
       <p class="row"><button class="pbb" onclick="location.reload()">Try again</button>${id === 'proof' ? '' : '<button class="pbb gold" id="pbfresh">Start a new book</button>'}</p></div>`;
     const f = el.querySelector('#pbfresh');
-    if (f) f.onclick = async () => { if (!confirm('Clear the book saved on this device and start a new one?')) return; await kv('proj', null).catch(() => {}); await clearProject().catch(() => {}); location.hash = '#photobook'; location.reload(); };
+    if (f) f.onclick = async () => { if (!confirm('Clear the book saved on this device and start a new one?')) return; await kv('proj', null).catch(() => {}); await clearProject().catch(() => {}); await kv('cur', null).catch(() => {}); location.hash = '#photobook'; location.reload(); };
   }
 }
 const wa = b => (b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '');
@@ -157,15 +215,21 @@ const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good mor
 /** A small book standing up, for choosing a size: the cover photo if there is one, else the cover colour. */
 const bookPic = (x, img) => `<span class="pbbook3" style="aspect-ratio:${x.w}/${x.h};${img ? `background:center/cover url('${img}')` : ''}"><s></s></span>`;
 const shapeOf = x => (Math.abs(x.w - x.h) / Math.max(x.w, x.h) < 0.06 ? 'Square' : x.w > x.h ? 'Landscape' : 'Portrait');
+let shelfFilter = 'all', shelfQuery = '';
+const shelfURLs = new Map(); // photo key → thumbnail URL, for the covers on the shelf
+const ST = { design: ['Designing', '#d4a72c'], ordered: ['Ordered', '#3fb950'] };
 function landing(el, b) {
-  const A = data.albums, a = album(), used = P.pages.length && a;
-  el.innerHTML = `${top(b)}<section class="pbhero"><p class="pbkick">● PHOTOBOOK MAKER</p><h1>Photos in. <em>Book out, in seconds.</em></h1><p>Drop in your photos and every page is laid out for you. Make it yours, flip through it like a real book, then send it straight to our lab.</p></section>
-    <section class="pbshelf"><div class="pbshh"><h2>${greet()}${used ? '' : ' · your bookshelf is empty'}</h2>
+  const A = data.albums;
+  if (P.pages.length || P.photos.length) flush(); // the open book is on the shelf with its latest pages
+  el.innerHTML = `${top(b)}<section class="pbcase"><div class="pbcase-top"><h2>${greet()}</h2>
+      <div class="pbcase-tools"><label class="pbsrch"><span>⌕</span><input id="pbq" placeholder="Search your books" value="${esc(shelfQuery)}"></label><select id="pbfl" aria-label="Show"></select>
       <div class="pbcr"><button class="pbb gold" id="pbcr" aria-haspopup="true">＋ CREATE</button><div class="pbcrm" id="pbcrm" hidden>
         <label><i>＋</i><span><b>New album</b><small>From a folder of photos</small></span><input type="file" id="pbdir" webkitdirectory multiple hidden></label>
         <label><i>▦</i><span><b>New album from photos</b><small>Pick the photos one by one</small></span><input type="file" id="pbfls" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
         <a href="#photobook/new" data-help="1"><i>♡</i><span><b>Order an album design</b><small>Send the shoot. We design it.</small></span></a>
-        ${data.frames ? '<a href="#frames"><i>▢</i><span><b>Order frames</b><small>Print a photo in a frame</small></span></a>' : ''}</div></div></div><div class="pbcub">${used ? `<a href="#photobook/edit" title="Open your book"><span class="pbbk">${coverHTML(P, a, cover(), tsrc)}</span><small>${esc(P.title || a.name)} · ${esc(a.name)} · ${P.pages.length / 2} spreads</small></a>` : `<a href="#photobook/new" data-help="0" title="Make a new book"><span class="pbplus">＋</span><small>Make your first book</small></a>`}${'<span></span>'.repeat(used ? 4 : 4)}</div></section>
+        ${data.frames ? '<a href="#frames"><i>▢</i><span><b>Order frames</b><small>Print a photo in a frame</small></span></a>' : ''}</div></div></div></div>
+    <div class="pbcase-box"><div class="pbcubs" id="pbcubs"></div></div><div class="pbcase-floor"></div></section>
+    <section class="pbhero sm"><p class="pbkick">● PHOTOBOOK MAKER</p><h1>Photos in. <em>Book out, in seconds.</em></h1><p>Drop in your photos and every page is laid out for you. Make it yours, flip through it like a real book, then send it straight to our lab. Every book you make waits on your shelf.</p></section>
     <div class="pbways"><a class="pbway dk" href="#photobook/new" data-help="0"><span class="pbic">✨</span><b>Design it yourself</b><p>Auto build lays out every page in seconds. Shuffle any spread, swap and crop photos. Nothing to install, and your photos stay on your device until you order.</p><u>Start designing →</u></a>
       <a class="pbway" href="#photobook/new" data-help="1"><span class="pbic">♡</span><b>We design it for you</b><p>Choose your book, add your photos and press send. Our designers lay it out and send you a link to check and approve.</p><u>Send us your photos →</u></a></div>
     <section class="pbfeat">
@@ -178,22 +242,103 @@ function landing(el, b) {
     <section class="fprices"><h2>Books and prices</h2><div class="pbsizes">${A.map(x => `<a href="#photobook/new" data-a="${esc(x.id)}"><span class="pbsz" style="aspect-ratio:${x.w}/${x.h}"><i></i></span><b>${esc(x.name)}</b><small>${x.w} × ${x.h} cm · ${x.pages} pages</small><em>${fmt(x.price)}</em>${x.extra ? `<small>+${fmt(x.extra)} for 2 more pages</small>` : ''}</a>`).join('')}</div>
       ${(data.covers || []).length ? `<p class="fnote">${data.covers.filter(c => !c.out).length} covers: ${data.covers.filter(c => !c.out).map(c => `${esc(c.name)}${c.price ? ` +${fmt(c.price)}` : ''}`).join(' · ')}${data.covers.some(c => c.price) ? '' : ', all included in the price'}.</p>` : ''}</section>
     ${data.note ? `<p class="fnote">🚚 ${esc(data.note)}</p>` : ''}`;
-  el.querySelectorAll('[data-help]').forEach(x => x.onclick = () => { if (!P.pages.length) P.help = x.dataset.help === '1'; });
+  const startNew = async (help, albumId) => { if (P.pages.length || P.photos.length) await newBook(); P.help = help; if (albumId) P.album = albumId; location.hash = '#photobook/new'; };
+  el.querySelectorAll('[data-help]').forEach(x => x.onclick = e => { e.preventDefault(); startNew(x.dataset.help === '1'); });
+  el.querySelectorAll('.pbsizes [data-a]').forEach(x => x.onclick = e => { e.preventDefault(); startNew(false, x.dataset.a); });
   const menu = el.querySelector('#pbcrm');
   el.querySelector('#pbcr').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
   document.addEventListener('click', closeCr); // the same function each time, so it is only added once
   const startWith = async files => {
     const list = [...files].filter(f => /^image\/(jpeg|png|webp)$/.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name));
     if (!list.length) return alert('No JPG or PNG photos in there. (iPhone HEIC photos: send them as JPG.)');
-    if (P.pages.some(p => p.s.some(Boolean)) && !confirm('Start a new book? The book on your shelf will be cleared from this device.')) return;
-    if (P.pages.length || P.photos.length) await clearProject();
+    if (P.pages.length || P.photos.length) await newBook(); // the book that was open stays on the shelf
     pending = list; P.title = P.title || (list[0].webkitRelativePath || '').split('/')[0].replace(/[_-]+/g, ' ').slice(0, 60);
     location.hash = '#photobook/new';
   };
   el.querySelector('#pbdir').onchange = e => startWith(e.target.files);
   el.querySelector('#pbfls').onchange = e => startWith(e.target.files);
-  el.querySelectorAll('.pbsizes [data-a]').forEach(x => x.onclick = () => { if (!P.pages.length) { P.album = x.dataset.a; save(); } });
+  el.querySelector('#pbq').oninput = e => { shelfQuery = e.target.value; shelf(el); };
+  el.querySelector('#pbfl').onchange = e => { shelfFilter = e.target.value; shelf(el); };
+  shelf(el);
   window.scrollTo(0, 0);
+}
+/** The bookcase: every book made on this device, standing in its cubby with its cover facing out. */
+async function shelf(el) {
+  const box = el.querySelector('#pbcubs'); if (!box) return;
+  const live = BOOKS.filter(x => !x.del), cnt = { all: live.length, design: live.filter(x => x.st !== 'ordered').length, ordered: live.filter(x => x.st === 'ordered').length, del: BOOKS.filter(x => x.del).length };
+  const fl = el.querySelector('#pbfl');
+  fl.innerHTML = [['all', 'All books'], ['design', 'Designing'], ['ordered', 'Ordered'], ['del', 'Recently deleted']].map(([k, t]) => `<option value="${k}" ${shelfFilter === k ? 'selected' : ''}>${t} (${cnt[k]})</option>`).join('');
+  const q = shelfQuery.trim().toLowerCase();
+  const list = BOOKS.filter(x => (shelfFilter === 'del' ? x.del : !x.del) && (shelfFilter === 'all' || shelfFilter === 'del' || (shelfFilter === 'ordered') === (x.st === 'ordered')))
+    .filter(x => !q || (x.title || '').toLowerCase().includes(q) || (x.code || '').toLowerCase().includes(q))
+    .sort((x, y) => (y.at || 0) - (x.at || 0));
+  const cells = Math.max(10, Math.ceil((list.length + 1) / 5) * 5);
+  const alb = id => data.albums.find(x => x.id === id) || data.albums[0];
+  box.innerHTML = Array.from({ length: cells }, (_, i) => {
+    const x = list[i];
+    if (!x) return `<div class="pbcub2${i === list.length && shelfFilter !== 'del' ? ' add' : ''}"><i class="lamp"></i>${i === list.length && shelfFilter !== 'del' ? `<a href="#photobook/new" class="pbaddbk" data-help="0"><span>＋</span>New book</a>` : ''}</div>`;
+    const A = alb(x.album), st = ST[x.st] || ST.design;
+    return `<div class="pbcub2"><i class="lamp on"></i><button class="pbbk2" data-id="${esc(x.id)}" title="Open ${esc(x.title || A.name)}" style="aspect-ratio:${A.w}/${A.h}"><span class="pbbk2c" id="cv-${esc(x.id)}"><span class="pbbk2t">${esc(x.title || A.name)}</span></span><s></s></button>
+      <button class="pbbk2m" data-m="${esc(x.id)}" title="More" aria-label="More">⋮</button>
+      <p class="pbbk2n"><i style="background:${x.del ? '#888' : st[1]}" title="${x.del ? 'Deleted' : st[0]}"></i>${esc(x.title || 'Untitled book')}<small>${esc(A.w + '×' + A.h)} · ${x.spreads || 0} spread${x.spreads === 1 ? '' : 's'}${x.code ? ' · ' + esc(x.code) : ''}</small></p></div>`;
+  }).join('');
+  if (!list.length && shelfFilter === 'all' && !q) box.insertAdjacentHTML('beforeend', '<p class="pbshelf-empty">Your bookshelf is empty. Press ＋ CREATE and choose your photos: your first book will stand here.</p>');
+  if (!list.length && q) box.insertAdjacentHTML('beforeend', `<p class="pbshelf-empty">No book called “${esc(shelfQuery)}”.</p>`);
+  box.querySelectorAll('[data-help]').forEach(x => x.onclick = async e => { e.preventDefault(); if (P.pages.length || P.photos.length) await newBook(); P.help = false; location.hash = '#photobook/new'; });
+  const open = async id => { const x = BOOKS.find(y => y.id === id); if (x && x.del) return bookMenu(id, null); if (id !== P.id) await openBook(id); location.hash = '#photobook/edit'; };
+  box.querySelectorAll('.pbbk2').forEach(x => {
+    x.onclick = () => open(x.dataset.id);
+    x.oncontextmenu = e => { e.preventDefault(); bookMenu(x.dataset.id, e); };
+  });
+  box.querySelectorAll('[data-m]').forEach(x => x.onclick = e => { e.stopPropagation(); bookMenu(x.dataset.m, e); });
+  // the covers, drawn like the real thing, as their photos load
+  for (const x of list) {
+    try {
+      const B = x.id === P.id ? P : await kv('bk:' + x.id);
+      if (!B) continue;
+      const keys = [B.cs && B.cs.k, ...(B.cx || []).map(c => c && c.k), ...(B.pages || []).flatMap(p => p.s.filter(Boolean).map(s2 => s2.k)).slice(0, 6)].filter(Boolean);
+      for (const k of keys) if (!shelfURLs.has(k) && !thumbs.has(k)) { const t = await kv('th:' + k).catch(() => null); if (t) shelfURLs.set(k, URL.createObjectURL(t)); }
+      const src2 = k => thumbs.get(k) || shelfURLs.get(k) || '';
+      const A = alb(B.album), C = (data.covers || []).find(c => c.id === B.cover), at = document.getElementById('cv-' + x.id);
+      if (at) at.innerHTML = coverHTML({ ...blank(), ...B }, A, C, src2);
+    } catch { /* a cover that will not draw keeps its plain title */ }
+  }
+}
+/** The book's menu: open, rename, duplicate, delete (or, in Recently deleted, put back / delete for good). */
+function bookMenu(id, e) {
+  document.querySelectorAll('.pbbkmenu').forEach(x => x.remove());
+  const x = BOOKS.find(y => y.id === id); if (!x) return;
+  const m = document.createElement('div'); m.className = 'pbbkmenu';
+  m.innerHTML = x.del ? `<button data-a="back">↺ Put back on the shelf</button><hr><button data-a="gone" class="red">🗑 Delete for good</button>`
+    : `<button data-a="open">📖 Open</button>${x.code ? `<a href="#frames/track/${esc(x.code)}">🚚 Track the order</a>` : ''}<hr><button data-a="ren">✎ Rename…</button><button data-a="dup">⧉ Duplicate</button><hr><button data-a="del" class="red">🗑 Delete</button>`;
+  document.body.appendChild(m);
+  const r = e && e.clientX ? { x: e.clientX, y: e.clientY } : (() => { const b = document.querySelector(`[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect(); return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 }; })();
+  m.style.left = Math.min(r.x, innerWidth - 220) + 'px'; m.style.top = Math.min(r.y, innerHeight - m.offsetHeight - 10) + 'px';
+  const shut = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
+  const away = ev => { if (!m.contains(ev.target)) shut(); };
+  setTimeout(() => document.addEventListener('pointerdown', away, true));
+  const redraw = () => { const el = document.getElementById('pub'); if (el) shelf(el); };
+  m.querySelectorAll('[data-a]').forEach(b2 => b2.onclick = async () => {
+    shut();
+    const a2 = b2.dataset.a;
+    if (a2 === 'open') { if (id !== P.id) await openBook(id); location.hash = '#photobook/edit'; return; }
+    if (a2 === 'ren') {
+      const t = prompt('The name of this book:', x.title || ''); if (t === null) return;
+      const B = id === P.id ? P : await kv('bk:' + id); if (!B) return;
+      B.title = t.trim().slice(0, 60); x.title = B.title;
+      if (id === P.id) await flush(); else { await kv('bk:' + id, B); await saveIndex(); }
+    }
+    if (a2 === 'dup') {
+      if (id === P.id) await flush();
+      const B = await kv('bk:' + id); if (!B) return;
+      const C = { ...JSON.parse(JSON.stringify(B)), id: crypto.randomUUID(), title: `${B.title || 'Book'} (copy)`.slice(0, 60), ordered: '', track: '', up: {} };
+      await kv('bk:' + C.id, C); BOOKS.unshift(entryOf(C)); await saveIndex();
+    }
+    if (a2 === 'del') { x.del = Date.now(); await saveIndex(); if (id === P.id) await newBook(); }
+    if (a2 === 'back') { x.del = 0; await saveIndex(); }
+    if (a2 === 'gone') { if (!confirm(`Delete "${x.title || 'this book'}" for good? Its pages and the photos only it uses are taken off this device. This cannot be undone.`)) return; await purgeBook(id); }
+    redraw();
+  });
 }
 
 /* ---------- choose the book and the cover ---------- */
@@ -223,7 +368,7 @@ function specs(el, b) {
     el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => { P.album = x.dataset.a; save(); draw(); });
     el.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { P.cover = x.dataset.c; save(); draw(); });
     el.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { tab = x.dataset.t; draw(); });
-    el.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { P.gap = x.dataset.g; save(); draw(); });
+    el.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { P.gap = x.dataset.g; P.sp = { ...GAP_CM[P.gap] }; P.pages.forEach(p => delete p.sp); save(); draw(); });
     el.querySelector('#pbti').oninput = e => { P.title = e.target.value; save(); };
     el.querySelector('#pbsu').oninput = e => { P.sub = e.target.value; save(); };
     el.querySelector('#pbhp').onchange = e => { P.help = e.target.checked; save(); };
@@ -245,6 +390,9 @@ const clock = t => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', mi
 let pending = null; // photos chosen from Create → New album, read once the editor opens
 let coverTab = 'design', panel = 'layout', bgTab = 'plain', bgWhich = 'both', stripMode = 'spreads', leftTab = 'photos', filt = 'all', sortBy = 'old', query = '', everySp = true;
 const hist = { list: [], at: -1 };
+const moreLays = {}; // photo count → layouts made up this visit
+/** Layouts you drew or saved, kept on this device for every book: [{ id, name, r }]. */
+const myLays = v => { try { if (v) localStorage.setItem('pb-mylay', JSON.stringify(v.slice(-200))); const L = JSON.parse(localStorage.getItem('pb-mylay') || '[]'); return Array.isArray(L) ? L.map(x => ({ ...x, r: cleanRects(x.r) })).filter(x => x.r.length) : []; } catch { return []; } };
 
 function editor(el, b) {
   el.classList.add('pbedw');
@@ -314,7 +462,7 @@ function editor(el, b) {
 
   /* ----- the bar under the spread: change each page's layout, Shuffle, Swap ----- */
   const fitsOf = pg => { const n = P.pages[pg].s.filter(Boolean).length || 1; return Object.keys(PB_LAYOUTS).filter(k => PB_LAYOUTS[k].n === n); };
-  const mini = (l, cls = '') => `<i class="pbmini ${cls}" style="aspect-ratio:${a.w}/${a.h}">${pageRects(l, gap()).map(r => `<u style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></u>`).join('')}</i>`;
+  const mini = (l, cls = '', r) => `<i class="pbmini ${cls}" style="aspect-ratio:${a.w}/${a.h}">${pageRects(l, gap(), r).map(b => `<u style="left:${b[0]}%;top:${b[1]}%;width:${b[2]}%;height:${b[3]}%${b[4] ? `;transform:rotate(${b[4]}deg)` : ''}"></u>`).join('')}</i>`;
   const floatBar = () => {
     if (cur === 0 && photoCover()) {
       const ids = Object.keys(COVER_DESIGNS), d0 = COVER_DESIGNS[P.cd] ? P.cd : 'full';
@@ -327,9 +475,9 @@ function editor(el, b) {
       $('#pbct').oninput = e => { P.title = e.target.value; redraw(); }; $('#pbcs').oninput = e => { P.sub = e.target.value; redraw(); };
       return; }
     const [p1, p2] = pagesOn();
-    ft.innerHTML = `<span class="pbfl">Left page</span><button data-cy="${p1}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p1].l)}<button data-cy="${p1}" data-d="1" title="Next layout">›</button>
+    ft.innerHTML = `<span class="pbfl">Left page</span><button data-cy="${p1}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p1].l, '', P.pages[p1].r)}<button data-cy="${p1}" data-d="1" title="Next layout">›</button>
       <button class="pbfb gold" id="pbshuf" title="Try another layout for both pages (↑ ↓ keys)">🔀 Shuffle</button><button class="pbfb" id="pbswp" title="Swap the left and right pages">⇄ Swap</button>
-      <button data-cy="${p2}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p2].l)}<button data-cy="${p2}" data-d="1" title="Next layout">›</button><span class="pbfl">Right page</span>
+      <button data-cy="${p2}" data-d="-1" title="Previous layout">‹</button>${mini(P.pages[p2].l, '', P.pages[p2].r)}<button data-cy="${p2}" data-d="1" title="Next layout">›</button><span class="pbfl">Right page</span>
       <span class="pbshl" id="pbshl">${shuf ? `${shuf.i + 1} / ${shuf.opts.length}` : ''}</span>`;
     ft.querySelectorAll('[data-cy]').forEach(x => x.onclick = () => {
       const pg = +x.dataset.cy, f = fitsOf(pg), i = f.indexOf(P.pages[pg].l), nx = f[(i + +x.dataset.d + f.length) % f.length];
@@ -339,10 +487,68 @@ function editor(el, b) {
     $('#pbswp').onclick = () => { const t = P.pages[p1]; P.pages[p1] = P.pages[p2]; P.pages[p2] = t; sel = null; shuf = null; done('Swapped the pages'); };
   };
   const setDesign = id => { P.cd = id; sel = null; done(`Cover: ${COVER_DESIGNS[id]}`); };
-  const setLayout = (pg, l) => {
-    const old = P.pages[pg].s.filter(Boolean), L = PB_LAYOUTS[l], phs = old.map(o => photoOf(o.k)).filter(Boolean);
-    P.pages[pg] = phs.length === L.n && phs.length === old.length ? { ...P.pages[pg], ...fillPage(l, phs, a, P.pages[pg].t), bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp } : { ...P.pages[pg], l, s: L.s.map((_, j) => old[j] || null) };
+  const setLayout = (pg, l, r) => {
+    const old = P.pages[pg].s.filter(Boolean), L = layoutOf(l, r), phs = old.map(o => photoOf(o.k)).filter(Boolean);
+    const base = { ...P.pages[pg] }; delete base.r;
+    P.pages[pg] = phs.length === L.n && phs.length === old.length ? { ...base, ...fillPage(l, phs, a, P.pages[pg].t, r), bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp, fx: P.pages[pg].fx } : { ...base, l, ...(l === 'u' ? { r: L.s } : {}), s: L.s.map((_, j) => old[j] || null) };
     sel = null; shuf = null; done(`Page ${pg + 1}: ${L.name}`);
+  };
+
+  /* ----- design your own layout: drag boxes, size them by the corner, tilt them; snaps to the page and the other boxes ----- */
+  const layoutMaker = pg => {
+    let R = pageRects(P.pages[pg].l, gap(), P.pages[pg].r).map(b => [b[0], b[1], b[2], b[3], b[4] || 0]), on = 0;
+    const m = document.createElement('div'); m.className = 'cgm pblm';
+    m.innerHTML = `<div class="cgmb pblmb" role="dialog" aria-modal="true"><h2>✎ Design your own layout</h2><p class="cgnote">Drag a box to move it, drag its corner to size it. Boxes snap to the page edges and to each other.</p>
+      <div class="pblmp" style="aspect-ratio:${a.w}/${a.h};width:min(100%,calc(52vh * ${(a.w / a.h).toFixed(3)}))"></div>
+      <div class="pblmt"><button class="pbb sm" id="lmadd">＋ Add a box</button><button class="pbb sm" id="lmdel">Delete box</button><label class="pbzm">Tilt <input type="range" id="lmrot" min="-20" max="20" step="1"></label><button class="pbb sm" id="lmfill" title="Stretch the boxes to the page edges">Fill the page</button><button class="pbb sm" id="lmrand">✨ Surprise me</button></div>
+      <label class="pbfld"><span>Name (to save it)</span><input id="lmname" maxlength="40" placeholder="My layout ${myLays().length + 1}"></label>
+      <button class="cgb gold" id="lmsave">Save to My layouts and use it</button> <button class="cgskip" id="lmuse">Just use it here</button> <button class="cgskip" id="lmx">Cancel</button></div>`;
+    document.body.appendChild(m);
+    const pv = m.querySelector('.pblmp'), rot = m.querySelector('#lmrot'), r2 = v => Math.round(v * 2) / 2;
+    const paint = () => {
+      pv.innerHTML = R.map((b, i) => `<div class="lmb${i === on ? ' on' : ''}" data-i="${i}" style="left:${b[0]}%;top:${b[1]}%;width:${b[2]}%;height:${b[3]}%;transform:rotate(${b[4]}deg)"><b>${i + 1}</b><i class="lmh" data-i="${i}"></i></div>`).join('');
+      rot.value = R[on] ? R[on][4] : 0; rot.disabled = !R[on];
+      m.querySelector('#lmsave').disabled = m.querySelector('#lmuse').disabled = !R.length;
+    };
+    const snap = (v, i, k) => { // an edge near the page edge or another box's edge sticks to it
+      const T = [0, 100, 50]; R.forEach((b, j) => { if (j !== i) T.push(b[k], b[k] + b[k + 2]); });
+      for (const t of T) if (Math.abs(v - t) < 1.5) return t;
+      return r2(v);
+    };
+    pv.onpointerdown = e => {
+      const box = e.target.closest('.lmb'); if (!box) return;
+      const i = +box.dataset.i, size = e.target.classList.contains('lmh'), P0 = pv.getBoundingClientRect(), b0 = R[i].slice(), x0 = e.clientX, y0 = e.clientY;
+      on = i; paint(); e.preventDefault(); pv.setPointerCapture(e.pointerId);
+      pv.onpointermove = ev => {
+        const dx = (ev.clientX - x0) / P0.width * 100, dy = (ev.clientY - y0) / P0.height * 100, b = R[i];
+        if (size) { b[2] = Math.max(5, snap(b0[0] + b0[2] + dx, i, 0) - b0[0]); b[3] = Math.max(5, snap(b0[1] + b0[3] + dy, i, 1) - b0[1]); }
+        else {
+          let x = snap(b0[0] + dx, i, 0), y = snap(b0[1] + dy, i, 1);
+          const xr = snap(b0[0] + dx + b0[2], i, 0) - b0[2], yb = snap(b0[1] + dy + b0[3], i, 1) - b0[3]; // or its far edge sticks
+          if (x === r2(b0[0] + dx) && xr !== r2(b0[0] + dx + b0[2]) - b0[2]) x = xr;
+          if (y === r2(b0[1] + dy) && yb !== r2(b0[1] + dy + b0[3]) - b0[3]) y = yb;
+          b[0] = Math.max(-5, Math.min(105 - b[2], x)); b[1] = Math.max(-5, Math.min(105 - b[3], y));
+        }
+        const el2 = pv.querySelector(`.lmb[data-i="${i}"]`); Object.assign(el2.style, { left: b[0] + '%', top: b[1] + '%', width: b[2] + '%', height: b[3] + '%' });
+      };
+      pv.onpointerup = () => { pv.onpointermove = pv.onpointerup = null; };
+    };
+    rot.oninput = () => { if (R[on]) { R[on][4] = +rot.value; paint(); } };
+    m.querySelector('#lmadd').onclick = () => { if (R.length >= 12) return; R.push([35, 35, 30, 30, 0]); on = R.length - 1; paint(); };
+    m.querySelector('#lmdel').onclick = () => { R.splice(on, 1); on = Math.max(0, on - 1); paint(); };
+    m.querySelector('#lmfill').onclick = () => { // the boxes stretched so the photos reach the page edges (no white edge)
+      if (!R.length) return;
+      const x0 = Math.min(...R.map(b => b[0])), y0 = Math.min(...R.map(b => b[1])), x1 = Math.max(...R.map(b => b[0] + b[2])), y1 = Math.max(...R.map(b => b[1] + b[3]));
+      R = R.map(b => [r2((b[0] - x0) / (x1 - x0) * 100), r2((b[1] - y0) / (y1 - y0) * 100), r2(b[2] / (x1 - x0) * 100), r2(b[3] / (y1 - y0) * 100), b[4]]); paint();
+    };
+    m.querySelector('#lmrand').onclick = () => { R = randomLayout(Math.max(1, R.length)).map(b => [b[0], b[1], b[2], b[3], b[4] || 0]); on = 0; paint(); };
+    const close = () => m.remove();
+    m.querySelector('#lmx').onclick = close;
+    m.onclick = e => { if (e.target === m) close(); };
+    const use = () => { const r = cleanRects(R); close(); setLayout(pg, 'u', r); return r; };
+    m.querySelector('#lmuse').onclick = use;
+    m.querySelector('#lmsave').onclick = () => { const name = m.querySelector('#lmname').value.trim() || `My layout ${myLays().length + 1}`; const r = use(); myLays([...myLays(), { id: Date.now(), name: name.slice(0, 40), r }]); right(); hint(`Saved "${name}" under My layouts.`); };
+    paint();
   };
 
   /* ----- the chosen photo: zoom, swap, crop, star ----- */
@@ -362,7 +568,7 @@ function editor(el, b) {
     $('#pbsw').onclick = () => { swapFrom = { ...sel }; hint('Now tap the photo to swap with (on any page).'); $('#pbsw').classList.add('on'); };
     dpiNote();
   };
-  const rectOf = (pg, j) => (pg === 'c' ? [0, 0, 100, 100] : pageRects(P.pages[pg].l, P.pages[pg].sp ? { ...P.pages[pg].sp, w: a.w, h: a.h } : gap())[j]);
+  const rectOf = (pg, j) => (pg === 'c' ? [0, 0, 100, 100] : pageRects(P.pages[pg].l, P.pages[pg].sp ? { ...P.pages[pg].sp, w: a.w, h: a.h } : gap(), P.pages[pg].r)[j]);
   const dpiNote = () => {
     const n = $('#pbdpi'); if (!n || !sel) return;
     const s = slotAt(sel.pg, sel.j), d = slotDpi(s && photoOf(s.k), a, rectOf(sel.pg, sel.j), s && s.z);
@@ -380,7 +586,7 @@ function editor(el, b) {
       shuf = { cur, opts, i: -1 };
     }
     shuf.i = (shuf.i + dir + shuf.opts.length) % shuf.opts.length;
-    const o = shuf.opts[shuf.i], keep = pg => ({ t: P.pages[pg].t, bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp });
+    const o = shuf.opts[shuf.i], keep = pg => ({ t: P.pages[pg].t, bg: P.pages[pg].bg, band: P.pages[pg].band, w: P.pages[pg].w, sp: P.pages[pg].sp, fx: P.pages[pg].fx });
     P.pages[p1] = { ...o.pages[0], ...keep(p1) }; P.pages[p2] = { ...o.pages[1], ...keep(p2) };
     sel = null; save(); commit(`Shuffled spread ${cur}`); draw();
     hint(`Layout ${shuf.i + 1} of ${shuf.opts.length}: ${o.name}`);
@@ -417,16 +623,43 @@ function editor(el, b) {
     if (cur === 0) { rb.innerHTML = `<p class="pbrh">The cover</p><p class="pbmute">${photoCover() ? 'Tap the cover, then a photo on the left. Drag the photo to choose what shows.' : `${esc(cover().name)} cover: your title is pressed on it in gold.`}</p><a class="pbb sm dk" href="#photobook/new">Change the cover</a>`; return; }
     const pg = pgOf(), page = P.pages[pg];
     if (panel === 'layout') {
-      const n = page.s.filter(Boolean).length, S = P.sp ? pbSpace(P.sp) : { e: 1.4, g: 0.4 }, own = page.sp ? pbSpace(page.sp) : null, V = own || S;
+      const n = page.s.filter(Boolean).length, S = pbSpace(P.sp || GAP_CM[P.gap] || GAP_CM.classic), own = page.sp ? pbSpace(page.sp) : null, V = own || S;
       const full = V.e === 0 && V.g === 0;
-      const order = Object.keys(PB_LAYOUTS).sort((x, y) => (PB_LAYOUTS[x].n === n ? 0 : 1) - (PB_LAYOUTS[y].n === n ? 0 : 1) || PB_LAYOUTS[x].n - PB_LAYOUTS[y].n);
+      const N = n || 1, sig = r => cleanRects(r).map(b => b.map(v => Math.round(v)).join(',')).join('|'), here = page.l === 'u' ? sig(page.r) : '';
+      // every choice in one list, the buttons hold its place: the named layouts, the grids the generator works out, the ones made up for you, and yours
+      const lopts = [
+        ...Object.keys(PB_LAYOUTS).filter(k => PB_LAYOUTS[k].n === N && !PB_LAYOUTS[k].text).map(k => ({ sec: 'a', l: k, name: PB_LAYOUTS[k].name })),
+        ...genLayouts(N, 24).map((r, i) => ({ sec: 'g', l: 'u', r, name: `Grid ${i + 1}` })),
+        ...(moreLays[N] || []).map((r, i) => ({ sec: 'm', l: 'u', r, name: `Made for you ${i + 1}` })),
+        ...myLays().filter(x => x.r.length === N).map(x => ({ sec: 'y', l: 'u', r: x.r, name: x.name, id: x.id })),
+        ...Object.keys(PB_LAYOUTS).filter(k => PB_LAYOUTS[k].n !== N && !PB_LAYOUTS[k].text).sort((x, y) => PB_LAYOUTS[x].n - PB_LAYOUTS[y].n).map(k => ({ sec: 'o', l: k, name: `${PB_LAYOUTS[k].name} (${PB_LAYOUTS[k].n})` })),
+      ];
+      const btns = sec => lopts.map((o, i) => (o.sec === sec ? `<button data-lo="${i}" title="${esc(o.name)}" aria-pressed="${o.l === 'u' ? sig(o.r) === here : page.l === o.l}" class="${sec === 'o' ? '' : 'fit'}">${mini(o.l, '', o.r)}${o.id ? `<s data-del="${o.id}" title="Delete this layout">×</s>` : ''}</button>` : '')).join('');
+      const fx = PB_FX[page.fx] ? page.fx : '';
       rb.innerHTML = `<p class="pbrh">Page ${pg + 1} <small>(tap the other page to change it)</small></p>
         <label class="pbtog"><span>Full bleed</span><input type="checkbox" id="pbfb" ${full ? 'checked' : ''}><i></i></label>
         <div class="pbsl"><span>Space round the edge</span><input type="range" id="pbse" min="0" max="4" step="0.1" value="${V.e}"><b>${V.e} cm</b></div>
         <div class="pbsl"><span>Space between photos</span><input type="range" id="pbsg" min="0" max="3" step="0.1" value="${V.g}"><b>${V.g} cm</b></div>
         <label class="pbtog"><span>Same spacing on every spread</span><input type="checkbox" id="pbev" ${everySp && !page.sp ? 'checked' : ''}><i></i></label>
-        <div class="pblay2">${order.map(k => `<button data-l="${k}" title="${esc(PB_LAYOUTS[k].name)}" aria-pressed="${page.l === k}" class="${PB_LAYOUTS[k].n === n ? 'fit' : ''}">${mini(k)}</button>`).join('')}</div>`;
-      rb.querySelectorAll('[data-l]').forEach(x => x.onclick = () => setLayout(pg, x.dataset.l));
+        <p class="pbrh">Layouts for ${N} photo${N === 1 ? '' : 's'}</p><div class="pblay2">${btns('a')}</div>
+        <p class="pbrh">More grids <small>(worked out for ${N})</small></p><div class="pblay2">${btns('g')}</div>
+        <p class="pbrh">Made for you</p>${btns('m') ? `<div class="pblay2">${btns('m')}</div>` : '<p class="pbmute">Tap ✨ Make more layouts for new ones, made up for these photos.</p>'}
+        <div class="pbrow2"><button class="pbb sm dk" id="pbmore">✨ Make more layouts</button><button class="pbb sm dk" id="pbmine">✎ Design my own</button></div>
+        <p class="pbrh">My layouts</p>${lopts.some(o => o.sec === 'y') ? `<div class="pblay2">${btns('y')}</div>` : `<p class="pbmute">None for ${N} photo${N === 1 ? '' : 's'} yet. Design one, or save this page's layout.</p>`}
+        <button class="pbb sm dk" id="pbkeep">★ Save this page's layout</button>
+        <p class="pbrh">Photo style <small>(this spread)</small></p><div class="pbfxs">${[['', 'None'], ...Object.entries(PB_FX)].map(([k, t]) => `<button data-fx="${k}" aria-pressed="${fx === k}"><span class="pbp fx-${k || 'none'}" style="aspect-ratio:1"><i class="fxb" style="left:22%;top:18%;width:56%;height:56%"></i><span class="pbs" style="left:22%;top:18%;width:56%;height:56%;background:#9aa3ad"></span><i class="fxd" style="left:22%;top:18%;width:56%;height:56%"></i></span><small>${t}</small></button>`).join('')}</div>
+        <button class="pbb sm dk" id="pbfxall">Use this photo style on every page</button>
+        <details class="pbother"><summary>Layouts for other photo counts</summary><div class="pblay2">${btns('o')}</div></details>`;
+      rb.querySelectorAll('[data-lo]').forEach(x => x.onclick = e => {
+        const o = lopts[+x.dataset.lo], del = e.target.closest('[data-del]');
+        if (del) { e.stopPropagation(); if (confirm(`Delete the layout "${o.name}"?`)) { myLays(myLays().filter(y => String(y.id) !== del.dataset.del)); right(); } return; }
+        setLayout(pg, o.l, o.r);
+      });
+      $('#pbmore').onclick = () => { moreLays[N] = [...Array.from({ length: 6 }, () => randomLayout(N)), ...(moreLays[N] || [])].slice(0, 30); right(); hint('6 new layouts under "Made for you". Tap one to use it, or Make more again.'); };
+      $('#pbmine').onclick = () => layoutMaker(pg);
+      $('#pbkeep').onclick = () => { const r = cleanRects(pageRects(page.l, gap(), page.r)); const name = prompt('A name for this layout:', `My layout ${myLays().length + 1}`); if (name === null) return; myLays([...myLays(), { id: Date.now(), name: name.trim().slice(0, 40) || 'My layout', r }]); right(); hint('Saved under My layouts.'); };
+      rb.querySelectorAll('[data-fx]').forEach(x => x.onclick = () => { pagesOn().forEach(i => { if (x.dataset.fx) P.pages[i].fx = x.dataset.fx; else delete P.pages[i].fx; }); done(`Photo style: ${PB_FX[x.dataset.fx] || 'none'}`); });
+      $('#pbfxall').onclick = () => { P.pages.forEach(p => { if (fx) p.fx = fx; else delete p.fx; }); done('Photo style on every page', true); };
       const setSp = (v, label) => {
         if ($('#pbev').checked) { P.sp = v; P.pages.forEach(p => delete p.sp); } else pagesOn().forEach(i => { P.pages[i].sp = v; });
         save(); draw(); clearTimeout(setSp.t); setSp.t = setTimeout(() => commit(label), 500);
@@ -659,6 +892,7 @@ function editor(el, b) {
     m.innerHTML = `<div class="cgmb pbnew" role="dialog" aria-modal="true"><h2>✨ Auto build</h2><p class="cgnote">Every spread laid out for you in a second: tall photos in tall boxes, wide in wide, the sharpest shot of each spread as its big photo.</p>
       <div class="pbstp2"><div><span>Photos</span><b id="abp"></b></div><div><span>Spreads</span><div class="pbstep"><button data-sd="-1">−</button><b id="abs"></b><button data-sd="1">＋</button></div><small id="abpg"></small></div></div>
       <p class="pbrh">Photos per spread</p><div class="pbseg"><button data-pe="0">Automatic</button><button data-pe="c">Custom</button></div><span id="abpe"></span><small class="pbmute" id="abhint"></small>
+      <p class="pbrh">Margins</p><div class="pbseg" id="abmg">${[['classic', 'With margins'], ['thin', 'Thin'], ['none', 'No margins']].map(([k, t]) => `<button data-mg="${k}" aria-pressed="${(P.sp ? (pbSpace(P.sp).e === 0 ? 'none' : pbSpace(P.sp).e < 0.9 ? 'thin' : 'classic') : P.gap || 'classic') === k}">${t}</button>`).join('')}</div><small class="pbmute">No margins: the photos fill every page right to the edge.</small>
       <div class="pbopt"><label><input type="radio" name="ord" value="t" ${hasTime ? 'checked' : ''}> <b>Story order</b><small>By the time each photo was taken</small></label><label><input type="radio" name="ord" value="a" ${hasTime ? '' : 'checked'}> <b>The order I added them</b><small>Keep my own order</small></label>
       ${dups ? `<label class="pbchk"><input type="checkbox" name="dup" checked> Leave out ${dups} near cop${dups === 1 ? 'y' : 'ies'} (a burst of the same moment)</label>` : ''}</div>
       ${P.pages.some(p => p.s.some(Boolean)) ? '<p class="cgerr">Your own changes to the pages will be replaced (Undo brings them back).</p>' : ''}
@@ -677,6 +911,7 @@ function editor(el, b) {
     };
     m.querySelectorAll('[data-sd]').forEach(x => x.onclick = () => { spr += +x.dataset.sd; per = 0; paint(); });
     m.querySelectorAll('[data-pe]').forEach(x => x.onclick = () => { per = x.dataset.pe === 'c' ? Math.max(1, Math.round(use() / spr)) || 4 : 0; if (per) spr = Math.ceil(use() / per); paint(); });
+    m.querySelectorAll('[data-mg]').forEach(x => x.onclick = () => m.querySelectorAll('[data-mg]').forEach(y => y.setAttribute('aria-pressed', y === x)));
     const dupBox = m.querySelector('[name=dup]'); if (dupBox) dupBox.onchange = paint;
     paint();
     const close = () => m.remove();
@@ -688,7 +923,9 @@ function editor(el, b) {
       if (dupBox && !dupBox.checked) list = list.map(p => ({ ...p, dup: false }));
       if (photoCover() && !P.cs) { const best = list.filter(p => !p.dup && p.w >= p.h * 0.6).reduce((x, y) => ((y.q || 0) > (x.q || 0) ? y : x), list[0]); P.cs = { k: best.k, x: 50, y: 40, z: 1 }; }
       const rest = photoCover() && P.cs ? list.filter(p => p.k !== P.cs.k) : list;
-      const keep = P.pages.map(p => ({ bg: p.bg, band: p.band, w: p.w, sp: p.sp }));
+      const mg = (m.querySelector('[data-mg][aria-pressed="true"]') || {}).dataset?.mg || 'classic';
+      P.gap = mg; P.sp = { ...GAP_CM[mg] }; everySp = true; // one spacing for the whole book: photos stretch to fill each page
+      const keep = P.pages.map(p => ({ bg: p.bg, band: p.band, w: p.w }));
       P.pages = autoBuild(rest, spr * 2, a).map((p, i) => ({ ...p, ...(keep[i] || {}) }));
       cur = 1; sel = null; shuf = null; close(); save(); commit('Auto build'); draw(true);
       const n = P.pages.flatMap(p => p.s).filter(Boolean).length, blank = P.pages.filter(p => !p.s.some(Boolean)).length;
@@ -1005,7 +1242,7 @@ function check(a, b, goTo) {
   const empty = [], soft = [], blank = new Set();
   if ((!cover() || cover().type === 'photo') && !P.cs) empty.push({ at: 0, t: 'The cover has no photo' });
   P.pages.forEach((p, i) => {
-    const R = pageRects(p.l, p.sp ? { ...p.sp, w: a.w, h: a.h } : bookGap(P, a));
+    const R = pageRects(p.l, p.sp ? { ...p.sp, w: a.w, h: a.h } : bookGap(P, a), p.r);
     const e = p.s.filter(s => !s).length;
     if (e === p.s.length && !(p.w && p.w.t) && !(p.t || '').trim()) { blank.add(Math.floor(i / 2) + 1); return; } // a page left empty on purpose prints plain
     if (e) empty.push({ at: Math.floor(i / 2) + 1, t: `Page ${i + 1}: ${e} empty box${e === 1 ? '' : 'es'}` });
@@ -1078,11 +1315,11 @@ function check(a, b, goTo) {
       const v = visitor();
       const r = await api({
         a: 'porder', v, proj: P.id, album: a.id, cover: P.cover, title: P.title, sub: P.sub, qty: P.qty, help: P.help, gap: P.gap,
-        photos: send.map(p => ({ id: P.up[p.k], n: p.name, w: p.w, h: p.h })), cs: slot(P.cs), cd: P.cd || '', cc: P.cc || '', cx: (P.cx || []).map(slot), pages: P.pages.map(p => ({ l: p.l, s: p.s.map(slot), t: p.t || '', ...(p.sp ? { sp: pbSpace(p.sp) } : {}), ...(p.bg ? { bg: { ...p.bg, k: undefined, i: p.bg.k && idx.has(p.bg.k) ? idx.get(p.bg.k) : undefined } } : {}), ...(p.band ? { band: p.band } : {}), ...(p.w && p.w.t ? { w: p.w } : {}) })), sp: P.sp ? pbSpace(P.sp) : null,
+        photos: send.map(p => ({ id: P.up[p.k], n: p.name, w: p.w, h: p.h })), cs: slot(P.cs), cd: P.cd || '', cc: P.cc || '', cx: (P.cx || []).map(slot), pages: P.pages.map(p => ({ l: p.l, ...(p.l === 'u' ? { r: cleanRects(p.r) } : {}), ...(PB_FX[p.fx] ? { fx: p.fx } : {}), s: p.s.map(slot), t: p.t || '', ...(p.sp ? { sp: pbSpace(p.sp) } : {}), ...(p.bg ? { bg: { ...p.bg, k: undefined, i: p.bg.k && idx.has(p.bg.k) ? idx.get(p.bg.k) : undefined } } : {}), ...(p.band ? { band: p.band } : {}), ...(p.w && p.w.t ? { w: p.w } : {}) })), sp: P.sp ? pbSpace(P.sp) : null,
         name: who, phone: fm.phone.value.trim(), email: fm.email.value.trim(), delivery: fm.del.value, address: fm.address.value.trim(), notes: fm.notes.value.trim(),
         link: location.origin + location.pathname,
       });
-      P.ordered = r.code; save();
+      P.ordered = r.code; P.track = r.track || ''; save();
       const proof = r.track ? `${location.origin}${location.pathname}#photobook/proof/${r.track}` : '';
       const day = x => new Date(x + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
       m.querySelector('.cgmb').innerHTML = `<h2>Thank you! 📖</h2><p>Your book is with us: ${esc(a.name)}, ${P.pages.length} pages. Total <b>${fmt(r.total)}</b>. ${P.help ? 'Our designers will tidy it up and send you the link below to approve.' : 'We will check it and WhatsApp you before we print.'}</p>
@@ -1095,17 +1332,16 @@ function check(a, b, goTo) {
         <button class="cgskip" id="pbnew">Start a new book</button> <button class="cgskip" id="okx">Close</button>`;
       m.querySelector('#okx').onclick = close;
       m.querySelectorAll('.pbshare a[href^="#"]').forEach(x => x.addEventListener('click', close));
-      m.querySelector('#pbnew').onclick = async () => { await clearProject(); close(); location.hash = '#photobook'; };
+      m.querySelector('#pbnew').onclick = async () => { await newBook(); close(); location.hash = '#photobook/new'; };
       if (r.payOn && r.id) wirePay(m, api, { for: 'order', id: r.id, v });
     } catch (x) { btn.disabled = false; msg.textContent = ''; err.textContent = x.message; }
   };
 }
 
 async function clearProject() {
-  for (const p of P.photos) { for (const pre of ['ph:', 'th:', 'vw:']) kv(pre + p.k, null).catch(() => {}); }
-  for (const u of [...views.values(), ...thumbs.values()]) URL.revokeObjectURL(u);
-  views.clear(); thumbs.clear(); P = blank(); cur = 0; sel = null; shuf = null;
-  await kv('proj', null).catch(() => {});
+  clearTimeout(saveT);
+  await purgeBook(P.id);
+  P = blank(); cur = 0; sel = null; shuf = null;
 }
 
 /** Big photos are made smaller before sending (4200 px on the long side is plenty for print), to save data. */

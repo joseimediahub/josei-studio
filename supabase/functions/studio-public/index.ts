@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, SLOT_START } from './catalog.js';
-import { albumPrice, bookingMoney, bookPrice, couponCheck, findCoupon, framePrice, parseLocs, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { albumPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -479,7 +479,7 @@ Deno.serve(async req => {
       if (!photos.length || photos.some((p: any) => !/^[\w-]{20,80}$/.test(p.id))) return reply(400, { error: 'Some photos did not arrive. Please press Send again.' });
       const slot = (x: any) => (x && Number.isInteger(x.i) && x.i >= 0 && x.i < photos.length ? { i: x.i, x: Math.max(0, Math.min(100, +x.x || 50)), y: Math.max(0, Math.min(100, +x.y || 50)), z: Math.max(1, Math.min(3, +x.z || 1)) } : null);
       const pagesIn = Array.isArray(b.pages) ? b.pages : [];
-      if (pagesIn.some((p: any) => !p || !PB_LAYOUTS[p.l])) return reply(400, { error: 'A page of your book is not right. Please open it again.' });
+      if (pagesIn.some((p: any) => !p || (p.l === 'u' ? !cleanRects(p.r).length : !PB_LAYOUTS[p.l]))) return reply(400, { error: 'A page of your book is not right. Please open it again.' });
       // backgrounds, a colour band, the page's own spacing and free words, each checked
       const col = (c: any) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? String(c) : '');
       const lim = (v: any, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? +v : d));
@@ -491,7 +491,10 @@ Deno.serve(async req => {
         if (p.w && typeof p.w === 'object' && clean(p.w.t, 200)) o.w = { t: clean(p.w.t, 200), f: clean(p.w.f, 30), z: lim(p.w.z, 10, 96, 28), a: ['left', 'center', 'right'].includes(p.w.a) ? p.w.a : 'center', c: col(p.w.c) || '#1b1b1d', y: lim(p.w.y, 0, 95, 82) };
         return o;
       };
-      const pages = pagesIn.slice(0, 200).map((p: any) => ({ l: p.l, s: PB_LAYOUTS[p.l].s.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200), ...extras(p) }));
+      const pages = pagesIn.slice(0, 200).map((p: any) => {
+        const r = p.l === 'u' ? cleanRects(p.r) : null, boxes = r || PB_LAYOUTS[p.l].s;
+        return { l: p.l, ...(r ? { r } : {}), ...((PB_FX as any)[p.fx] ? { fx: p.fx } : {}), s: boxes.map((_: unknown, j: number) => slot(Array.isArray(p.s) ? p.s[j] : null)), t: clean(p.t, 200), ...extras(p) };
+      });
       const qty = Math.max(1, Math.min(20, Math.round(+b.qty || 1))), pr = albumPrice(al, cv, pages.length, qty);
       if (!pr.ok) return reply(400, { error: pr.msg });
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';

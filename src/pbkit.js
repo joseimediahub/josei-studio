@@ -1,10 +1,12 @@
 // Drawing photobook pages and covers, shared by the client's designer (#photobook) and the team's order view.
 import { esc } from './ui.js';
-import { PB_LAYOUTS, pageRects, pbSpace } from './logic.js';
+import { PB_FX, layoutOf, pageRects, pbSpace } from './logic.js';
 import { coverPages } from './pbcover.js';
 
 /** The book's spacing for pageRects: centimetres when set ({ sp }), else the older named spacing. */
-export const bookGap = (B, album) => (B && B.sp ? { ...pbSpace(B.sp), w: album.w, h: album.h } : B && B.gap);
+/** The named spacings in centimetres, so photos always stretch to fill the page up to the edge space. */
+export const GAP_CM = { classic: { e: 1.2, g: 0.4 }, thin: { e: 0.5, g: 0.25 }, none: { e: 0, g: 0 } };
+export const bookGap = (B, album) => ({ ...pbSpace(B && B.sp ? B.sp : GAP_CM[B && B.gap] || GAP_CM.classic), w: album.w, h: album.h });
 
 /** Background for a cover material: the colour with a leather / suede / linen grain. */
 export function coverFace(c) {
@@ -72,17 +74,19 @@ const img = (src, s) => `<img src="${esc(src)}" alt="" draggable="false" style="
  */
 export function pageHTML(page, album, src, opts = {}) {
   const gap = page.sp ? { ...page.sp, w: album.w, h: album.h } : opts.gap;
-  const L = PB_LAYOUTS[page.l] || PB_LAYOUTS.one, R = pageRects(page.l, gap), bg = page.bg || {};
+  const L = layoutOf(page.l, page.r), R = pageRects(page.l, gap, page.r), bg = page.bg || {};
+  const fx = PB_FX[page.fx] ? page.fx : '';
   const slots = R.map((r, j) => {
     const s = page.s[j], u = s && src(s.k), no = s && opts.nums && opts.nums.get(s.k);
-    return `<div class="pbs${s ? '' : ' em'}${opts.sel === j ? ' on' : ''}" data-pg="${opts.pg}" data-j="${j}"${opts.edit && s ? ' draggable="true"' : ''} style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%">${u ? img(u, s) : opts.edit ? '<span>+</span>' : ''}${no ? `<em class="pbno">${no}</em>` : ''}</div>`;
+    const box = `left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%${r[4] ? `;transform:rotate(${r[4]}deg)` : ''}`;
+    return (fx && s ? `<i class="fxb" style="${box}"></i>` : '') + `<div class="pbs${s ? '' : ' em'}${opts.sel === j ? ' on' : ''}" data-pg="${opts.pg}" data-j="${j}"${opts.edit && s ? ' draggable="true"' : ''} style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%${r[4] ? `;transform:rotate(${r[4]}deg)` : ''}">${u ? img(u, s) : opts.edit ? '<span>+</span>' : ''}${no ? `<em class="pbno">${no}</em>` : ''}</div>` + (fx && s ? `<i class="fxd" style="${box}"></i>` : '');
   }).join('');
   const words = L.text ? `<div class="pbt"${opts.edit ? ` contenteditable="true" data-pg="${opts.pg}" data-ph="Type a line for this page"` : ''}>${esc(page.t || '')}</div>` : '';
   const bgPhoto = bg.k && src(bg.k) ? `<div class="pbbgp" style="background-image:url('${esc(src(bg.k))}');filter:blur(${Math.max(0, Math.min(40, +bg.bl || 0)) / 10}cqw)"></div><div class="pbbgf" style="opacity:${Math.max(0, Math.min(100, bg.fd ?? 40)) / 100}"></div>` : '';
   const band = page.band ? `<div class="pbband" style="background:${safeCol(page.band)}"></div>` : '';
   const w = page.w && page.w.t ? page.w : null;
   const free = w ? `<div class="pbwd${opts.edit ? ' ed' : ''}" data-pg="${opts.pg}" style="top:${Math.max(0, Math.min(95, +w.y || 80))}%;text-align:${['left', 'right'].includes(w.a) ? w.a : 'center'};font-family:${PB_FONTS[w.f] || PB_FONTS.Poppins};font-size:${((+w.z || 28) * 0.03528 / album.w * 100).toFixed(2)}cqw;color:${safeCol(w.c)}">${esc(w.t)}</div>` : '';
-  return `<div class="pbp${page.band ? ' hasband' : ''}" style="aspect-ratio:${album.w}/${album.h};${pageBg(page.bg)}">${bgPhoto}${band}${slots}${words}${free}${opts.num ? `<i class="pbn">${opts.num}</i>` : ''}</div>`;
+  return `<div class="pbp${page.band ? ' hasband' : ''}${PB_FX[page.fx] ? ' fx-' + page.fx : ''}" style="aspect-ratio:${album.w}/${album.h};${pageBg(page.bg)}">${bgPhoto}${band}${slots}${words}${free}${opts.num ? `<i class="pbn">${opts.num}</i>` : ''}</div>`;
 }
 
 /** The front cover: a photo cover (photo with the title on a band) or a material cover with the title pressed in gold. */

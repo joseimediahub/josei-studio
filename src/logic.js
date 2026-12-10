@@ -350,9 +350,105 @@ export const PB_LAYOUTS = {
   fourl: { n: 4, name: 'Big left, three right', s: [[5, 5, 58, 90], [66, 5, 29, 28], [66, 36, 29, 28], [66, 67, 29, 28]] },
   five: { n: 5, name: 'Big left, four small', s: [[5, 5, 50, 90], [58, 5, 17.5, 43.5], [77.5, 5, 17.5, 43.5], [58, 51.5, 17.5, 43.5], [77.5, 51.5, 17.5, 43.5]] },
   six: { n: 6, name: 'Six', s: [[4, 5, 29, 43.5], [35.5, 5, 29, 43.5], [67, 5, 29, 43.5], [4, 51.5, 29, 43.5], [35.5, 51.5, 29, 43.5], [67, 51.5, 29, 43.5]] },
+  // free layouts: placed as drawn (tilted, overlapping, lots of white), the spacing sliders leave them alone
+  small: { n: 1, name: 'Small, in the middle', free: true, s: [[30, 32, 40, 36]] },
+  tilt1: { n: 1, name: 'One, tilted', free: true, s: [[14, 14, 72, 72, -4]] },
+  inset: { n: 2, name: 'Picture in picture', free: true, s: [[6, 6, 88, 88], [12, 58, 26, 30, 0]] },
+  tilt2: { n: 2, name: 'Two, tilted', free: true, s: [[6, 14, 46, 58, -5], [46, 30, 46, 58, 4]] },
+  stag2: { n: 2, name: 'Two, stepped', free: true, s: [[8, 8, 52, 46], [40, 46, 52, 46]] },
+  stack3: { n: 3, name: 'Three, small stack', free: true, s: [[34, 6, 32, 26], [40, 37, 20, 26], [34, 68, 32, 26]] },
+  tilt3: { n: 3, name: 'Three, scattered', free: true, s: [[6, 10, 40, 34, -6], [50, 20, 42, 36, 5], [22, 56, 44, 36, -2]] },
+  scat4: { n: 4, name: 'Four, scattered', free: true, s: [[6, 8, 40, 38, -5], [52, 6, 40, 38, 4], [8, 54, 40, 38, 3], [52, 52, 40, 38, -4]] },
+  pol4: { n: 4, name: 'Four snapshots', free: true, s: [[10, 8, 36, 38, 3], [54, 10, 36, 38, -3], [10, 54, 36, 38, -2], [54, 52, 36, 38, 4]] },
 };
+/** Photo styles for a page (like real prints stuck in an album). */
+export const PB_FX = { tape: 'Taped', washi: 'Washi tape', clip: 'Clipped', pin: 'Pinned', corner: 'Photo corners', polaroid: 'Polaroids' };
+const r2 = v => Math.round(v * 100) / 100;
+/** A layout someone drew or the generator made: 1 to 12 boxes of [left, top, width, height, tilt], kept on the page. */
+export function cleanRects(r) {
+  if (!Array.isArray(r)) return [];
+  return r.slice(0, 12).map(b => {
+    const v = (Array.isArray(b) ? b : []).map(x => (Number.isFinite(+x) ? +x : 0));
+    const w = Math.max(3, Math.min(100, v[2] || 0)), h = Math.max(3, Math.min(100, v[3] || 0));
+    const out = [r2(Math.max(-10, Math.min(100 - w + 10, v[0]))), r2(Math.max(-10, Math.min(100 - h + 10, v[1]))), r2(w), r2(h)];
+    const t = Math.max(-25, Math.min(25, v[4] || 0)); if (t) out.push(r2(t));
+    return out;
+  }).filter(b => b[2] > 0 && b[3] > 0);
+}
+/** The boxes of a page's layout: its own drawn boxes (l = 'u'), else the named layout's. */
+export const layoutOf = (l, r) => (l === 'u' ? { n: cleanRects(r).length, name: 'Your layout', free: cleanRects(r).some(b => b[4]), s: cleanRects(r) } : PB_LAYOUTS[l] || PB_LAYOUTS.one);
+/** A box layout with nothing overlapping and nothing tilted can take the spacing sliders. */
+const gridLike = s => s.every(b => !b[4]) && s.every((a, i) => s.every((b, j) => j <= i || a[0] + a[2] <= b[0] + 0.5 || b[0] + b[2] <= a[0] + 0.5 || a[1] + a[3] <= b[1] + 0.5 || b[1] + b[3] <= a[1] + 0.5));
+/**
+ * Every grid for n photos on a page: the page cut again and again into rows and columns (a "guillotine" grid),
+ * with even cuts and a few golden ones, all different. margin and gap in % of the page.
+ */
+export function genLayouts(n, max = 40, margin = 5, gap = 3) {
+  n = Math.max(1, Math.min(9, Math.round(+n) || 1));
+  const memo = new Map();
+  const cuts = k => { // the ways to share k boxes between two halves, with the size of the first half
+    const o = [];
+    for (let a = 1; a < k; a++) { o.push([a, a / k]); if (k <= 5) { const g = a < k - a ? 0.382 : 0.618; if (Math.abs(g - a / k) > 0.05) o.push([a, g]); } }
+    return o.sort((p, q) => Math.abs(p[0] / k - 0.5) - Math.abs(q[0] / k - 0.5)); // balanced cuts first
+  };
+  const trees = (k, depth) => { // shapes in a unit square: lists of [x, y, w, h]
+    const key = k + ':' + depth;
+    if (memo.has(key)) return memo.get(key);
+    let out = [];
+    if (k === 1) out = [[[0, 0, 1, 1]]];
+    else for (const dir of depth % 2 ? ['h', 'v'] : ['v', 'h']) for (const [a, f] of cuts(k)) {
+      for (const A of trees(a, depth + 1).slice(0, 8)) for (const B of trees(k - a, depth + 1).slice(0, 8)) {
+        out.push(dir === 'v' ? [...A.map(([x, y, w, h]) => [x * f, y, w * f, h]), ...B.map(([x, y, w, h]) => [f + x * (1 - f), y, w * (1 - f), h])]
+          : [...A.map(([x, y, w, h]) => [x, y * f, w, h * f]), ...B.map(([x, y, w, h]) => [x, f + y * (1 - f), w, h * (1 - f)])]);
+        if (out.length > 600) break;
+      }
+    }
+    memo.set(key, out); return out;
+  };
+  const seen = new Set(), res = [], S = 100 - 2 * margin;
+  for (const t of trees(n, 0)) {
+    const lo = n >= 7 ? 0.13 : 0.18;
+    if (t.some(([, , w, h]) => w < lo || h < lo || w / h > 4 || h / w > 4)) continue; // no slivers
+    const s = t.map(([x, y, w, h]) => {
+      const a = margin + x * S + (x > 0.001 ? gap / 2 : 0), b = margin + y * S + (y > 0.001 ? gap / 2 : 0);
+      const c = margin + (x + w) * S - (x + w < 0.999 ? gap / 2 : 0), d = margin + (y + h) * S - (y + h < 0.999 ? gap / 2 : 0);
+      return [r2(a), r2(b), r2(c - a), r2(d - b)];
+    }).sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+    const sig = s.map(b => b.map(v => Math.round(v)).join(',')).join('|');
+    if (seen.has(sig)) continue;
+    seen.add(sig); res.push(s);
+    if (res.length >= max) break;
+  }
+  return res;
+}
+/** A new layout for n photos, made up at random (a seed gives the same one again): a grid, a scatter or a feature with small ones. */
+export function randomLayout(n, seed = Math.random() * 1e9) {
+  n = Math.max(1, Math.min(9, Math.round(+n) || 1));
+  let z = Math.floor(seed) % 2147483647 || 7; const rnd = () => (z = (z * 48271) % 2147483647) / 2147483647;
+  const kind = n === 1 ? ['grid', 'scatter'][Math.floor(rnd() * 2)] : ['grid', 'grid', 'scatter', 'feature'][Math.floor(rnd() * 4)];
+  if (kind === 'scatter') { // tilted prints spread over the page
+    const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols), cw = 90 / cols, ch = 90 / rows;
+    return Array.from({ length: n }, (_, i) => {
+      const c = i % cols, rw = Math.floor(i / cols), w = cw * (0.72 + rnd() * 0.16), h = ch * (0.68 + rnd() * 0.18);
+      return [r2(5 + c * cw + (cw - w) * rnd()), r2(5 + rw * ch + (ch - h) * rnd()), r2(w), r2(h), r2((rnd() - 0.5) * 12)];
+    });
+  }
+  if (kind === 'feature' && n >= 2) { // one big photo and the rest in a strip beside or under it
+    const side = rnd() < 0.5, k = n - 1, big = 0.55 + rnd() * 0.15, m = 5, g = 2.5, S = 100 - 2 * m;
+    const out = [side ? [m, m, S * big - g / 2, S] : [m, m, S, S * big - g / 2]];
+    for (let i = 0; i < k; i++) {
+      if (side) { const x = m + S * big + g / 2, w = S * (1 - big) - g / 2, h = (S - g * (k - 1)) / k; out.push([x, m + i * (h + g), w, h]); }
+      else { const y = m + S * big + g / 2, h = S * (1 - big) - g / 2, w = (S - g * (k - 1)) / k; out.push([m + i * (w + g), y, w, h]); }
+    }
+    return out.map(b => b.map(r2));
+  }
+  const all = genLayouts(n, 60);
+  const pick = all[Math.floor(rnd() * all.length)] || genLayouts(n, 1)[0];
+  const m = 3 + rnd() * 6; // a different white edge each time
+  return pick.map(([x, y, w, h]) => [r2(m + (x - 5) * (100 - 2 * m) / 90), r2(m + (y - 5) * (100 - 2 * m) / 90), r2(w * (100 - 2 * m) / 90), r2(h * (100 - 2 * m) / 90)]);
+}
 /** Spacing for the whole book: the classic borders, thin lines between photos, or photos edge to edge. */
-export const PB_GAPS = { classic: 'Classic borders', thin: 'Thin lines', none: 'Edge to edge' };
+export const PB_GAPS = { classic: 'Classic borders', thin: 'Thin lines', none: 'Edge to edge, no margins' };
 /** Spacing in centimetres, the way a designer sets it: the space round the page edge and between photos. */
 export const pbSpace = sp => {
   const e = Math.max(0, Math.min(4, +(sp && sp.e) || 0)), g = Math.max(0, Math.min(3, +(sp && sp.g) || 0));
@@ -362,10 +458,10 @@ export const pbSpace = sp => {
  * The slots of a layout with the book's spacing applied. gap: classic / thin / none, or
  * { e, g, w, h }: edge and gap in cm on a page w × h cm (each page can be set apart).
  */
-export function pageRects(l, gap) {
-  const L = PB_LAYOUTS[l] || PB_LAYOUTS.one;
+export function pageRects(l, gap, r) {
+  const L = layoutOf(l, r);
   const cm = gap && typeof gap === 'object' && gap.w > 0 && gap.h > 0;
-  if (L.text || l === 'center' || (!cm && (!PB_GAPS[gap] || gap === 'classic' || l === 'full'))) return L.s;
+  if (L.text || L.free || l === 'center' || (l === 'u' && !gridLike(L.s)) || (!cm && (!PB_GAPS[gap] || gap === 'classic' || l === 'full'))) return L.s;
   // close the gaps between neighbouring photos (edges less than 6% apart meet in the middle), then add the new gap
   const O = L.s.map(([x, y, w, h]) => [x, y, x + w, y + h]), E = O.map(r => r.slice());
   O.forEach((a, i) => O.forEach((b, j) => {
@@ -376,7 +472,7 @@ export function pageRects(l, gap) {
   const S = cm ? pbSpace(gap) : null;
   const Mx = cm ? S.e / gap.w * 100 : gap === 'none' ? 0 : 3, My = cm ? S.e / gap.h * 100 : Mx;
   const Gx = cm ? S.g / gap.w * 100 : gap === 'none' ? 0.5 : 1.4, Gy = cm ? S.g / gap.h * 100 : Gx;
-  const ax = v => Mx + v * (100 - 2 * Mx), ay = v => My + v * (100 - 2 * My), r2 = v => Math.round(v * 100) / 100;
+  const ax = v => Mx + v * (100 - 2 * Mx), ay = v => My + v * (100 - 2 * My);
   return E.map(([x, y, xe, ye]) => {
     const nx = (x - x0) / (x1 - x0), ny = (y - y0) / (y1 - y0), nx2 = (xe - x0) / (x1 - x0), ny2 = (ye - y0) / (y1 - y0);
     let a = ax(nx), b = ay(ny), c = ax(nx2), d = ay(ny2);
@@ -386,8 +482,8 @@ export function pageRects(l, gap) {
 }
 const aspect = p => (p && p.w > 0 && p.h > 0 ? p.w / p.h : 1);
 /** How badly photos fit a layout's boxes (0 = perfect), and which photo goes in which box (tall in tall, wide in wide). */
-export function layoutFit(l, photos, page = { w: 30, h: 30 }) {
-  const L = PB_LAYOUTS[l]; if (!L || L.n !== photos.length) return { cost: Infinity, order: [] };
+export function layoutFit(l, photos, page = { w: 30, h: 30 }, r) {
+  const L = l === 'u' ? layoutOf(l, r) : PB_LAYOUTS[l]; if (!L || L.n !== photos.length) return { cost: Infinity, order: [] };
   const sa = L.s.map((r, j) => [j, Math.log((r[2] * (page.w || 30)) / (r[3] * (page.h || 30)))]).sort((a, b) => a[1] - b[1]);
   const pa = photos.map((p, i) => [i, Math.log(aspect(p))]).sort((a, b) => a[1] - b[1]);
   const order = Array(L.n); let cost = 0;
@@ -397,9 +493,9 @@ export function layoutFit(l, photos, page = { w: 30, h: 30 }) {
   return { cost, order };
 }
 /** Fill a layout with photos: the best box for each, the crop kept high on tall photos so heads stay in. */
-export function fillPage(l, photos, page, t = '') {
-  const { order } = layoutFit(l, photos, page), L = PB_LAYOUTS[l];
-  return { l, s: L.s.map((r, j) => { const p = photos[order[j]]; if (!p) return null; const tall = aspect(p) < (r[2] * page.w) / (r[3] * page.h) * 0.92; return { k: p.k, x: 50, y: tall ? 35 : 50, z: 1 }; }), t };
+export function fillPage(l, photos, page, t = '', r) {
+  const { order } = layoutFit(l, photos, page, r), L = layoutOf(l, r);
+  return { l, ...(l === 'u' ? { r: L.s } : {}), s: L.s.map((r, j) => { const p = photos[order[j]]; if (!p) return null; const tall = aspect(p) < (r[2] * page.w) / (r[3] * page.h) * 0.92; return { k: p.k, x: 50, y: tall ? 35 : 50, z: 1 }; }), t };
 }
 const SINGLE = ['full', 'one', 'center'];
 /** The layouts that suit these photos best, best first. */
@@ -407,7 +503,7 @@ export function bestLayouts(photos, page, avoid = []) {
   const n = photos.length;
   if (!n) return ['one'];
   return Object.keys(PB_LAYOUTS).filter(l => PB_LAYOUTS[l].n === n && !PB_LAYOUTS[l].text)
-    .map(l => [l, layoutFit(l, photos, page).cost + (avoid.includes(l) ? 0.35 : 0)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+    .map(l => [l, layoutFit(l, photos, page).cost + (avoid.includes(l) ? 0.35 : 0) + (PB_LAYOUTS[l].free || l === 'center' ? 0.6 : 0)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
 /** Photos in story order: by the time they were taken, then by name. */
 export const storyOrder = photos => photos.slice().sort((a, b) => (a.t || 0) - (b.t || 0) || String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
