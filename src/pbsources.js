@@ -25,6 +25,23 @@ export function linkKind(s) {
   return null;
 }
 
+/** Signed in to the studio app on this browser? Then its galleries can be picked from a list. */
+export const studioSignedIn = () => { try { return !!localStorage.getItem('josei-studio-auth'); } catch { return false; } };
+/** The studio's own galleries (what #gallery lists), newest first. The database decides what this person may see. */
+async function studioGalleries() {
+  const [{ createClient }, { getConfig }] = await Promise.all([import('@supabase/supabase-js'), import('./store.js')]);
+  const c = getConfig(); if (!c) return null;
+  const sb = createClient(c.url, c.anonKey, { auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'josei-studio-auth' } });
+  const { data: ss } = await sb.auth.getSession();
+  if (!ss || !ss.session) return null;
+  const { data, error } = await sb.from('studio_rows').select('id,data,updated_at').eq('kind', 'gallery').eq('deleted', false).order('updated_at', { ascending: false }).limit(500);
+  if (error) throw new Error('Your galleries could not be opened. Please open the studio app once and try again.');
+  return (data || []).map(r => {
+    const g = r.data || {}, files = (g.sets || []).flatMap(st => st.files || []).filter(f => f && f.id && !f.v);
+    return { id: r.id, title: String(g.title || g.code || 'Gallery'), code: String(g.code || ''), date: String(g.date || ''), cover: g.cover || (files[0] && files[0].id) || '', files };
+  }).filter(g => g.files.length);
+}
+
 /** Fetch photos (a list of { n, url }) a few at a time, as Files. Missing ones are counted, not fatal. */
 async function fetchAll(items, onStep, signal) {
   const out = new Array(items.length); let i = 0, done = 0, bad = 0;
@@ -79,7 +96,7 @@ export function newAlbumDialog(onFiles, start = '') {
       <p class="pbnor"><span>or get your photos from</span></p>
       <div class="pbnsrc">
         <label><i>▦</i><b>This device</b><small>Pick photos one by one</small><input type="file" id="pbnfls" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
-        <button data-s="gal"><i>◎</i><b>My online gallery</b><small>The gallery we sent you</small></button>
+        ${studioSignedIn() ? '<button data-s="studio"><i>★</i><b>My studio galleries</b><small>Pick an album from Gallery</small></button>' : '<button data-s="gal"><i>◎</i><b>My online gallery</b><small>The gallery we sent you</small></button>'}
         <button data-s="drive"><i>△</i><b>Google Drive</b><small>A shared folder</small></button>
         <button data-s="link"><i>⛓</i><b>Paste a link</b><small>Gallery, Drive or photo links</small></button>
       </div>
@@ -107,6 +124,7 @@ export function newAlbumDialog(onFiles, start = '') {
   const HELP = {
     gal: ['From your online gallery', 'Paste the link to the gallery we sent you. Its photos come straight into your new book.', 'https://…/#g/…'],
     drive: ['From Google Drive', 'In Google Drive, open the folder’s menu → <b>Share</b>, set <b>General access</b> to <b>Anyone with the link</b>, press <b>Copy link</b> and paste it here.', 'https://drive.google.com/drive/folders/…'],
+    studio: ['From my studio galleries', 'Pick an album. Its photos come straight into your new book.', 'Search by name or code'],
     link: ['Paste a link', 'Your gallery link, a shared Google Drive folder, or links to photos (one on each line).', 'Paste the link here'],
   };
   const panel = s => {
@@ -182,6 +200,29 @@ export function newAlbumDialog(onFiles, start = '') {
       catch (e) { say(e.message || 'Something went wrong. Please try again.', true); }
       finally { if (!ctl || !pan.querySelector('.pbnbar') || pan.querySelector('.pbnbar').hidden) go.disabled = false; }
     };
+    if (s === 'studio') {
+      go.hidden = true; say('Opening your galleries…');
+      const x = pan.querySelector('#pbnextra');
+      studioGalleries().then(list => {
+        if (!list) { say('Please sign in to the studio app on this browser first.', true); return; }
+        if (!list.length) { say('There are no galleries with photos yet.', true); return; }
+        say('');
+        const lh = id => `https://lh3.googleusercontent.com/d/${id}=w320`;
+        const draw = () => {
+          const q = inp.value.trim().toLowerCase();
+          const l = list.filter(g => !q || (g.title + ' ' + g.code).toLowerCase().includes(q));
+          x.innerHTML = `<div class="pbnglist">${l.map(g => `<button data-g="${esc(g.id)}"><i style="background-image:url('${esc(lh(g.cover))}')"></i><b>${esc(g.title)}</b><small>${esc([g.code, g.files.length + ' photos', g.date].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="pbnmsg">No gallery by that name.</p>'}</div>`;
+          x.querySelectorAll('[data-g]').forEach(b2 => b2.onclick = () => {
+            const g = list.find(y => y.id === b2.dataset.g);
+            found = { title: g.title, items: g.files.map(f => ({ id: f.id, n: f.n, url: LH(f.id) })) };
+            x.querySelectorAll('[data-g]').forEach(y => y.classList.toggle('on', y === b2));
+            go.hidden = false; go.textContent = `Use these ${g.files.length} photos`;
+          });
+        };
+        inp.oninput = () => { draw(); if (found) { found = null; go.hidden = true; } };
+        draw();
+      }).catch(e => say(e.message, true));
+    }
     inp.onkeydown = e => { if (e.key === 'Enter' && s !== 'link') { e.preventDefault(); go.click(); } };
     pan.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'pbnpin') { e.preventDefault(); go.click(); } };
   };

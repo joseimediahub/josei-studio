@@ -13,7 +13,7 @@ import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
 import { pageHTML, coverHTML, coverSpread, coverFace, COVER_INFO, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
 import { api, visitor } from './frames.js';
-import { newAlbumDialog } from './pbsources.js';
+import { newAlbumDialog, studioSignedIn } from './pbsources.js';
 import { payButton, wirePay } from './pay.js';
 
 /* ---------- photos and the project, kept on this device ---------- */
@@ -226,7 +226,7 @@ function landing(el, b) {
       <div class="pbcase-tools"><label class="pbsrch"><span>⌕</span><input id="pbq" placeholder="Search your books" value="${esc(shelfQuery)}"></label><select id="pbfl" aria-label="Show"></select>
       <div class="pbcr"><button class="pbb gold" id="pbcr" aria-haspopup="true">＋ CREATE</button><div class="pbcrm" id="pbcrm" hidden>
         <button data-new=""><i>＋</i><span><b>New album</b><small>From a folder on this device</small></span></button>
-        <button data-new="gal"><i>◎</i><span><b>From my online gallery</b><small>The gallery we sent you</small></span></button>
+        ${studioSignedIn() ? '<button data-new="studio"><i>★</i><span><b>From my studio galleries</b><small>Pick an album from Gallery</small></span></button>' : '<button data-new="gal"><i>◎</i><span><b>From my online gallery</b><small>The gallery we sent you</small></span></button>'}
         <button data-new="drive"><i>△</i><span><b>From Google Drive</b><small>Or paste any link</small></span></button>
         <a href="#photobook/new" data-help="1"><i>♡</i><span><b>Order an album design</b><small>Send the shoot. We design it.</small></span></a>
         ${data.frames ? '<a href="#frames"><i>▢</i><span><b>Order frames</b><small>Print a photo in a frame</small></span></a>' : ''}</div></div></div></div>
