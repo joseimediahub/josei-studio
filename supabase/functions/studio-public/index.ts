@@ -127,6 +127,15 @@ async function payable(b: Record<string, any>) {
     const all = +(gr.data.dall || 0), amount = all > 0 && ids.length * price >= all ? all : ids.length * price;
     return { amount, label: `${ids.length} digital photo${ids.length === 1 ? '' : 's'} from ${gr.data.title || 'your gallery'}`, meta: { for: 'photos', id: gr.id, vid, ids }, email: '' };
   }
+  if (what === 'kitty') {
+    const x = UUID.test(clean(b.id, 40)) ? await bookingMoneyOf(clean(b.id, 40)) : null;
+    if (!x || ['Cancelled', 'Lost'].includes(x.bk.data.status) || x.bk.data.kitty !== 'Yes') throw new Error('This group kitty is closed. Please WhatsApp us.');
+    const amount = Math.round(+b.amount || 0), name = clean(b.name, 60);
+    if (!name) throw new Error('Please add your name.');
+    if (!(amount >= 5)) throw new Error('Please choose an amount (from GH₵ 5).');
+    if (amount > x.m.balance) throw new Error(x.m.balance > 0 ? `Only ${x.m.balance} is left to collect.` : 'The kitty is complete. Thank you!');
+    return { amount, label: `Group kitty for ${x.bk.data.code} (${x.bk.data.kittyFor || x.bk.data.service || 'a session'})`, meta: { for: 'booking', id: x.bk.id, kname: name, kmsg: clean(b.msg, 200) }, email: '' };
+  }
   if (what === 'gift') {
     const { data: g } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'gift').eq('deleted', false).maybeSingle();
     if (!g || g.data.status !== 'Unpaid') throw new Error('This gift voucher is already paid, or was not found.');
@@ -150,7 +159,7 @@ async function recordPay(tx: any) {
   const how = tx.channel === 'mobile_money' ? 'MoMo (Paystack)' : tx.channel === 'card' ? 'Card (Paystack)' : 'Paystack';
   if (meta.for === 'booking') {
     const pays = await rows('payment');
-    await insert('payment', { code: nextCode(pays, 'RC-'), booking: meta.id, date: today(), amount, method: how, ref, recv: 'Online', notes: 'Paid online through Paystack' });
+    await insert('payment', { code: nextCode(pays, 'RC-'), booking: meta.id, date: today(), amount, method: how, ref, recv: 'Online', notes: meta.kname ? `Group kitty: ${clean(meta.kname, 60)}${meta.kmsg ? ' (' + clean(meta.kmsg, 200) + ')' : ''}` : 'Paid online through Paystack', ...(meta.kname ? { kname: clean(meta.kname, 60), kmsg: clean(meta.kmsg, 200) } : {}) });
     // Pixsilos-style automation: once the deposit is in, the booking is Confirmed and gets its job.
     const x = await bookingMoneyOf(meta.id);
     if (x && ['New Enquiry', 'Quote Sent', 'Awaiting Deposit'].includes(x.bk.data.status) && x.m.paid >= x.m.depReq) {
@@ -906,6 +915,16 @@ Deno.serve(async req => {
       const to2 = String(biz.notifyPhone || '').trim();
       if (to2 && !(await psKey())) await sendSMS(intl(to2), `jOsei Studio: ${from} (${phone}) wants a GH₵ ${amount} gift voucher for ${to}. Collect payment, then mark it paid in Coupons.`).catch(() => {});
       return reply(200, { id });
+    }
+    /* ----- group kitty: #kitty/<booking id>: friends and family chip in towards a session ----- */
+    if (b.a === 'kitty') {
+      const id = clean(b.id, 40), x = UUID.test(id) ? await bookingMoneyOf(id) : null;
+      if (!x || x.bk.data.kitty !== 'Yes' || ['Cancelled', 'Lost'].includes(x.bk.data.status)) return reply(404, { error: 'This group kitty was not found or is closed.' });
+      const s = await settings(), biz = s.business || {}, k = x.bk.data;
+      const { data: pr } = await db.from('studio_rows').select('data').eq('kind', 'payment').eq('deleted', false).eq('data->>booking', id);
+      const gifts = (pr || []).map(p => p.data).filter((p: any) => p.kname).sort((a: any, b: any) => String(b.date).localeCompare(String(a.date))).slice(0, 100).map((p: any) => ({ name: clean(p.kname, 60), msg: clean(p.kmsg, 200), date: clean(p.date, 10) }));
+      return reply(200, { title: clean(k.kittyTitle, 100) || `A photo session for ${clean(k.kittyFor, 60) || 'someone special'}`, forName: clean(k.kittyFor, 60), note: clean(k.kittyNote, 500), what: clean(k.etype || k.service, 60), date: clean(k.sdate, 10),
+        total: x.m.total, paid: x.m.paid, left: x.m.balance, gifts, payOn: !!(await psKey()), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
     }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};

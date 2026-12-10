@@ -52,11 +52,12 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' ? ' gfbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
     if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
-    if (p === 'me') return portalPage(el, id);
+    if (p === 'me') return portalPage(el, id);
+    if (p === 'kitty') return kittyPage(el, id);
     if (p === 'gift') return giftPage(el);
     if (p === 'mini') return id ? miniPage(el, id) : minisPage(el);
     if (p === 'giftcard') return giftCard(el, id);
@@ -458,6 +459,24 @@ async function miniPage(el, id) {
     };
   };
   draw();
+}
+/* ---------- group kitty: #kitty/<booking id> (friends and family chip in) ---------- */
+async function kittyPage(el, id) {
+  let d; try { d = await api({ a: 'kitty', id }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  document.title = d.title + ' · ' + d.biz.name;
+  const pc = d.total ? Math.min(100, Math.round(d.paid / d.total * 100)) : 0, done = d.left <= 0;
+  const sugg = [50, 100, 200, 500].filter(a => a < d.left);
+  el.innerHTML = `<div class="gf"><div class="gfcard"><p class="mek">${esc(d.biz.name)} · Group kitty</p><h1>🎁 ${esc(d.title)}</h1>${d.note ? `<p class="gfmsg">${esc(d.note)}</p>` : ''}
+    <div class="ktbar"><i style="width:${pc}%"></i></div><p><b>${fmt(d.paid)}</b> collected of ${fmt(d.total)}${done ? ' · <b>Complete! Thank you 💜</b>' : ` · ${fmt(d.left)} to go`}</p>
+    ${d.gifts.length ? `<div class="ktlist">${d.gifts.map(g => `<div><b>${esc(g.name)}</b>${g.msg ? `<span>“${esc(g.msg)}”</span>` : ''}</div>`).join('')}</div>` : '<p class="hint">Be the first to chip in!</p>'}</div>
+    ${done ? '' : d.payOn ? `<form class="gfform" id="ktf"><h3>Chip in</h3><div class="gfam">${sugg.map((a, i) => `<label><input type="radio" name="amt" value="${a}"${i === 1 || sugg.length === 1 ? ' checked' : ''}><span>${fmt(a)}</span></label>`).join('')}<label><input type="radio" name="amt" value="${d.left}"${sugg.length ? '' : ' checked'}><span>All ${fmt(d.left)}</span></label><label><input type="radio" name="amt" value="other"><span>Other</span></label></div>
+      <input name="other" type="number" min="5" max="${d.left}" placeholder="Amount (GH₵)" hidden inputmode="numeric"><input name="name" required maxlength="60" placeholder="Your name (shown on this page)"><input name="msg" maxlength="200" placeholder="A message (optional)"><input name="email" type="email" placeholder="Email for your receipt"><button class="btn pri" id="ktb">Chip in with MoMo or card</button><p class="hint" id="kte" style="color:var(--red)"></p><p class="hint">Amounts are not shown to others.</p></form>`
+      : `<p class="hint" style="margin-top:14px">To chip in, ${d.biz.whatsapp ? `<a href="${waLink(String(d.biz.whatsapp).replace(/^0/, '233'), 'Hello, I want to chip in to the group kitty: ' + location.href)}" target="_blank" rel="noopener">WhatsApp us</a>` : 'contact us'}.</p>`}</div>`;
+  const f = el.querySelector('#ktf'); if (!f) return;
+  const amt = () => f.amt.value === 'other' ? +f.other.value || 0 : +f.amt.value;
+  f.onchange = () => { f.other.hidden = f.amt.value !== 'other'; };
+  f.onsubmit = async e => { e.preventDefault(); const b = el.querySelector('#ktb'), er = el.querySelector('#kte'); b.disabled = true; er.textContent = '';
+    try { await startPay(api, { for: 'kitty', id, amount: amt(), name: f.name.value.trim(), msg: f.msg.value.trim() }, f.email.value.trim()); } catch (x) { b.disabled = false; er.textContent = x.message; } };
 }
 /* ---------- link in bio: #links/<source> ---------- */
 async function linksPage(el, src) {

@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -584,7 +584,7 @@ function bookingView() {
           <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
           <div class="bar"><i style="width:${m.total ? Math.min(100, m.paid / m.total * 100) : 0}%"></i></div>${chip(statusCls(m.pstat), m.pstat)}
           ${schedRows(b)}
-          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}${c && can('payment', true) && M.creditOf(c.id) > 0 && m.balance > 0 ? `<button class="btn sm" id="usecr">Use client credit (${fmt(Math.min(M.creditOf(c.id), m.balance))})</button>` : ''}${can('refund', true) && m.paid > 0 ? `<button class="btn sm" data-new="refund" data-preset='${esc(JSON.stringify({ booking: b.id }))}'>Refund / credit</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
+          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}${can('booking', true) && m.balance > 0 ? `<button class="btn sm" id="kitb">${ic('gift')}Group kitty${b.kitty === 'Yes' ? ' ✓' : ''}</button>` : ''}${c && can('payment', true) && M.creditOf(c.id) > 0 && m.balance > 0 ? `<button class="btn sm" id="usecr">Use client credit (${fmt(Math.min(M.creditOf(c.id), m.balance))})</button>` : ''}${can('refund', true) && m.paid > 0 ? `<button class="btn sm" data-new="refund" data-preset='${esc(JSON.stringify({ booking: b.id }))}'>Refund / credit</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
           ${m.balance > 0 && c ? `<a class="btn sm wa" href="${M.wa(c, M.reminderText(b))}" target="_blank" rel="noopener">Remind to pay</a>` : ''}</div>`) : ''}
     </div>
     <div class="grid g2 mb">
@@ -595,7 +595,26 @@ function bookingView() {
     </div>
     <p class="sub">Last changed ${ago(b._at)}${b._by ? ' by ' + esc(store.who(b._by)) : ''}.</p>`;
 }
+/* Group kitty (Fotostudio's "kitty"): a link where friends and family pay part of this booking. */
+function kittySheet(bid) {
+  const b = M.get(bid), c = M.get(b.client), link = location.origin + location.pathname + '#kitty/' + bid;
+  const kp = M.L('payment').filter(p => p.booking === bid && p.kname);
+  open(`<div class="sh"><h2>Group kitty</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Share one link: friends and family each pay part of this booking online (MoMo or card), leave a message, and see the total grow. Good for surprise birthdays, weddings and baby showers.</p>
+    <form class="form" id="ktf"><label class="fld"><span>Open the kitty</span><select name="kitty"><option${b.kitty === 'Yes' ? ' selected' : ''}>Yes</option><option${b.kitty !== 'Yes' ? ' selected' : ''}>No</option></select></label>
+      <label class="fld"><span>Who is it for?</span><input name="kittyFor" value="${esc(b.kittyFor || (c ? c.nick || String(c.name || '').split(' ')[0] : ''))}" maxlength="60"></label>
+      <label class="fld wide"><span>Title</span><input name="kittyTitle" value="${esc(b.kittyTitle || '')}" maxlength="100" placeholder="e.g. Ama's 30th birthday shoot"></label>
+      <label class="fld wide"><span>Note for the givers (optional)</span><textarea name="kittyNote" rows="2" maxlength="500">${esc(b.kittyNote || '')}</textarea></label>
+      ${kp.length ? `<p class="wide hint">${kp.length} gift${kp.length === 1 ? '' : 's'} so far: ${kp.map(p => esc(p.kname) + ' ' + fmt(p.amount)).join(', ')}</p>` : ''}
+      <div class="wide shrlk"><input readonly value="${esc(link)}" aria-label="Kitty link"><button type="button" class="btn" id="ktcp">Copy</button></div>
+      <div class="fa"><button type="button" class="btn" data-close>Close</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    $('ktcp').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Kitty link copied', 'ok'), () => prompt('Copy this link', link));
+    $('ktf').onsubmit = e => { e.preventDefault(); const f = e.target; M.save('booking', bid, Object.fromEntries(['kitty', 'kittyFor', 'kittyTitle', 'kittyNote'].map(k => [k, f[k].value.trim()]))); toast(f.kitty.value === 'Yes' ? 'Kitty open: share the link' : 'Kitty closed', 'ok'); close(); render(); };
+  });
+}
 bookingView.after = () => {
+  const kb = $('kitb'); if (kb) kb.onclick = () => kittySheet(arg);
   const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
   const sb = $('schb'); if (sb) sb.onclick = () => schedSheet(arg);
   const uc = $('usecr'); if (uc) uc.onclick = () => {
@@ -3261,7 +3280,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),
