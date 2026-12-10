@@ -48,6 +48,45 @@ const visitor = () => { let v = localStorage.getItem('jsg-v'); if (!v) { v = cry
 const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 const FONTS = FONT_CSS;
 
+
+/* ---------- the client makes a reel of their own photos to post (like CloudSpot's instant reels): friends see the studio's work ---------- */
+function clientReel(d, pool, favs) {
+  const fav = pool.filter(x => favs.has(x.id)), pick = n => { const s = fav.length >= 3 ? fav : pool, step = Math.max(1, s.length / n); return [...Array(Math.min(n, s.length))].map((_, i) => s[Math.floor(i * step)]); };
+  const moods = [['romantic', '💕 Romantic'], ['cinematic', '🎬 Cinematic'], ['upbeat', '⚡ Upbeat'], ['culture', '🇬🇭 Colourful']];
+  let mood = 'cinematic', music = null;
+  modal(`<h2>Make a reel of your photos</h2><p class="cgnote">A short video for Instagram, TikTok, Facebook or WhatsApp Status, made on your phone. Nothing is uploaded.</p>
+    <p><b>Photos:</b> ${fav.length >= 3 ? `your ${Math.min(fav.length, 15)} favourite${fav.length === 1 ? '' : 's'}` : `${Math.min(pool.length, 12)} photos from the gallery (tap ♥ on photos first to choose your own)`}</p>
+    <div class="cgmoods">${moods.map(([k, l]) => `<button data-md="${k}" aria-pressed="${k === mood}">${l}</button>`).join('')}</div>
+    <label class="cgnote" style="display:block;margin:10px 0">Your own music (optional): <input type="file" id="rlmu" accept="audio/*"></label>
+    <div id="rlout"></div><div class="cgrow"><button class="cgskip" id="rlx">Close</button><button class="cgb" id="rlgo">Make my reel</button></div>`, (m, done) => {
+    m.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { mood = b.dataset.md; m.querySelectorAll('[data-md]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    m.querySelector('#rlmu').onchange = e => { music = e.target.files[0] || null; };
+    m.querySelector('#rlx').onclick = done;
+    m.querySelector('#rlgo').onclick = async () => {
+      const go = m.querySelector('#rlgo'), out = m.querySelector('#rlout'); go.disabled = true;
+      try {
+        const L = await import('./content.js');
+        if (!L.canRecord()) throw new Error('This browser cannot make videos. Try Chrome.');
+        const list = pick(fav.length >= 3 ? 15 : 12), M2 = L.MOODS[mood], clips = [];
+        for (let i = 0; i < list.length; i++) { out.innerHTML = `<p class="cgnote">Getting your photos… ${i + 1} of ${list.length}</p>`; const bm = await L.loadPhoto(list[i].id); if (bm) clips.push({ kind: 'photo', bm, dur: M2.secs, motion: i % 2 ? 'out' : M2.motion }); }
+        if (clips.length < 2) throw new Error('The photos could not be loaded. Check your connection and try again.');
+        out.innerHTML = '<p class="cgnote">Making your reel… keep this screen open.</p><div class="cgprog"><i id="rlpg"></i></div>';
+        const biz = d.biz || {}, cv = document.createElement('canvas');
+        const r = await L.playProject(cv, { fmt: '9:16', look: M2.look, grade: M2.grade, trans: M2.trans, logo: false, music, musicVol: 0.9, clips,
+          intro: { on: true, title: d.title || 'Our photos', sub: d.date ? new Date(d.date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '' },
+          outro: { on: true, title: `📸 ${biz.name || 'jOsei Media Hub'}`, sub: biz.whatsapp ? `Book: WhatsApp ${biz.whatsapp}` : 'Your Precious Memories: Our Priority' } },
+          { record: true, onTime: (a, b) => { const p = document.getElementById('rlpg'); if (p) p.style.width = Math.min(100, a / b * 100) + '%'; } });
+        const ext = r.type.includes('mp4') ? 'mp4' : 'webm', name = `${(d.title || 'my-photos').replace(/[^\w ]+/g, '').trim() || 'reel'} reel.${ext}`, file = new File([r.blob], name, { type: r.type }), url = URL.createObjectURL(r.blob);
+        const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+        out.innerHTML = `<video src="${url}" controls playsinline style="width:100%;max-height:50vh;border-radius:10px;background:#000"></video>
+          <p class="cgnote">When you post it, tag <b>${esc(biz.name || 'us')}</b> so your friends know who took your photos 💜</p>
+          <div class="cgrow">${canShare ? '<button class="cgb" id="rlsh">Post / share</button>' : ''}<a class="cgb" href="${url}" download="${esc(name)}">Save video</a></div>`;
+        const sh = out.querySelector('#rlsh'); if (sh) sh.onclick = () => navigator.share({ files: [file], text: `Our photos by ${biz.name || ''} 📸` }).catch(() => {});
+        go.hidden = true;
+      } catch (er) { out.innerHTML = `<p class="cgnote" style="color:#c0392b">${esc(er.message)}</p>`; go.disabled = false; }
+    };
+  });
+}
 function modal(html, wire, cls = '') {
   const m = document.createElement('div');
   m.className = 'cgm'; m.innerHTML = `<div class="cgmb ${cls}" role="dialog" aria-modal="true">${html}</div>`;
@@ -145,6 +184,7 @@ export async function galleryPage(el, slug) {
         ${d.favs ? `<button id="fo" aria-pressed="false" title="My favourites" aria-label="Show my favourites">${svg('heart')}<i id="fc">${favs.size || ''}</i></button>` : ''}
         ${d.shop ? `<button id="ct" title="Prints and frames" aria-label="Basket">${svg('cart')}<i id="cc">${cart.length || ''}</i></button>` : ''}
         ${d.slideshow !== false && all.length ? `<button id="ss" title="Slideshow" aria-label="Slideshow">${svg('play')}</button>` : ''}
+        ${d.dl && all.length >= 3 && d.creel !== false ? `<button id="rl" title="Make a reel" aria-label="Make a reel of my photos">🎬</button>` : ''}
         ${d.music ? `<button id="mu" title="Music" aria-label="Music on or off" aria-pressed="false">♪</button>` : ''}
         <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
         <button id="ask" title="Ask us something" aria-label="Send a message to ${esc(d.biz.name)}">${svg('msg')}</button>
@@ -682,6 +722,7 @@ export async function galleryPage(el, slug) {
   if ($('buyall')) $('buyall').onclick = () => buySheet(null);
   document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => videoSheet(+b.dataset.v));
   if ($('bk')) $('bk').onclick = () => askName(bookSheet);
+  if ($('rl')) $('rl').onclick = () => clientReel(d, all.filter(x => canDl(x.id) && !x.v), favs);
   if ($('dfv')) $('dfv').onclick = () => { const list = all.filter(x => favs.has(x.id) && canDl(x.id)); if (list.length) downloadMany(list, 'Favourites'); };
   if ($('fo')) $('fo').onclick = () => { st.only = !st.only; st.not = false; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;

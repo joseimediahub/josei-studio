@@ -1952,3 +1952,7 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 /* custom fields, accountant export */
 .cfrow{display:grid;grid-template-columns:1fr 150px 1fr auto;gap:6px;margin-bottom:6px}.cfrow input[hidden]{display:none}@media (max-width:600px){.cfrow{grid-template-columns:1fr 1fr}}
 .acsum{background:var(--bg,#f6f4f8);border-radius:10px;padding:12px;margin-top:10px}
+.ctcardth{width:84px;height:84px;border-radius:8px;background:var(--brand);color:#fff;display:grid;place-items:center;font:700 26px Georgia,serif}
+/* client reel in the public gallery */
+.cgmoods{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.cgmoods button{border:1px solid #ccc;background:#fff;border-radius:99px;padding:7px 12px;font:inherit;cursor:pointer}.cgmoods button[aria-pressed=true]{background:#222;color:#fff;border-color:#222}
+.cgrow{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:10px}.cgrow .cgskip{margin:0 auto 0 0}

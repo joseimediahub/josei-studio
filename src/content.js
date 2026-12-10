@@ -146,6 +146,24 @@ export async function playProject(view, proj, { record = false, onTime = () => {
     if (s.card) {
       const C = s.card === 'intro' ? proj.intro : proj.outro;
       while (!stop.now) { const t = (performance.now() - t0) / 1000; if (t >= s.dur) break; card(g, W, H, look, C.title || '', C.sub || '', logo, Math.min(1, t * 2.5)); g.fillStyle = `rgba(0,0,0,${1 - dip(t)})`; g.fillRect(0, 0, W, H); onTime(done + t, total); await tick(); }
+    } else if (s.c.kind === 'card') {
+      const c = s.c;
+      while (!stop.now) { const t = (performance.now() - t0) / 1000; if (t >= s.dur) break; card(g, W, H, look, c.text || '', c.sub || '', c.nologo ? null : logo, Math.min(1, t * 2.5)); g.fillStyle = `rgba(0,0,0,${1 - dip(t)})`; g.fillRect(0, 0, W, H); onTime(done + t, total); await tick(); }
+    } else if (s.c.kind === 'ba') {
+      // before / after: the "after" photo wipes across the "before" one
+      const c = s.c, L = LOOKS[look] || LOOKS.plum;
+      while (!stop.now) {
+        const t = (performance.now() - t0) / 1000; if (t >= s.dur) break;
+        const p = Math.min(1, Math.max(0, (t / s.dur - 0.2) / 0.55)), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2, x = W * e;
+        g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        cover(g, c.bm, c.bm.width, c.bm.height, W, H);
+        if (c.bm2) { g.save(); g.beginPath(); g.rect(0, 0, x, H); g.clip(); cover(g, c.bm2, c.bm2.width, c.bm2.height, W, H); tone(g, W, H, proj.grade); g.restore(); }
+        g.fillStyle = L.a; g.fillRect(x - W * 0.004, 0, W * 0.008, H);
+        const tag = (txt, tx, al) => { g.save(); g.font = `800 ${Math.round(W * 0.04)}px ${SANS}`; g.textAlign = al; g.textBaseline = 'top'; g.fillStyle = '#000a'; const w = g.measureText(txt).width + W * 0.04; g.fillRect(al === 'left' ? tx - W * 0.02 : tx - w + W * 0.02, H * 0.06, w, W * 0.065); g.fillStyle = '#fff'; g.fillText(txt, tx, H * 0.06 + W * 0.012); g.restore(); };
+        if (x < W * 0.9) tag((c.l1 || 'BEFORE').toUpperCase(), W * 0.95, 'right'); if (x > W * 0.1) tag((c.l2 || 'AFTER').toUpperCase(), W * 0.05, 'left');
+        caption(g, W, H, c.text, look, c.pos, Math.min(1, t * 3)); if (proj.logo) logoMark(g, W, H, logo);
+        g.fillStyle = `rgba(0,0,0,${1 - dip(t)})`; g.fillRect(0, 0, W, H); onTime(done + t, total); await tick();
+      }
     } else if (s.c.kind === 'photo') {
       const c = s.c, mo = c.motion || 'in';
       while (!stop.now) {

@@ -1116,12 +1116,12 @@ const fmtSec = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 function reelUI(box, L) {
   const dur = () => CT.clips.reduce((s, c) => s + (c.kind === 'video' ? Math.max(0, (c.out ?? c.len) - (c.in || 0)) : +c.dur || CT.secs), 0) + (CT.intro.on ? 2.2 : 0) + (CT.outro.on ? 2.6 : 0);
   const clipRow = (c, i) => `<div class="ctclip" data-i="${i}">
-      <div class="ctthumb">${c.kind === 'video' ? `<video src="${c.src}" muted preload="metadata"></video><b>🎥</b>` : `<img src="${c.thumb}" alt="">`}</div>
-      <div class="ctcm"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${i + 1}. ${c.kind === 'video' ? `Video · ${fmtSec(c.len || 0)}` : 'Photo'}</b>
+      <div class="ctthumb">${c.kind === 'video' ? `<video src="${c.src}" muted preload="metadata"></video><b>🎥</b>` : c.kind === 'card' ? '<span class="ctcardth">Aa</span>' : `<img src="${c.thumb}" alt="">${c.kind === 'ba' ? '<b>↔</b>' : ''}`}</div>
+      <div class="ctcm"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${i + 1}. ${c.kind === 'video' ? `Video · ${fmtSec(c.len || 0)}` : c.kind === 'card' ? 'Text card' : c.kind === 'ba' ? 'Before / after' : 'Photo'}</b>
         ${c.kind === 'video' ? `<label>From <input type="number" step="0.1" min="0" data-k="in" value="${(+c.in || 0).toFixed(1)}"></label><label>to <input type="number" step="0.1" min="0" data-k="out" value="${(+(c.out ?? c.len) || 0).toFixed(1)}"></label><label class="chk"><input type="checkbox" data-k="mute"${c.mute ? ' checked' : ''}> mute</label>`
-          : `<label>Seconds <input type="number" step="0.1" min="0.5" data-k="dur" value="${+c.dur || CT.secs}"></label><label>Motion <select data-k="motion">${[['in', 'Zoom in'], ['out', 'Zoom out'], ['left', 'Pan left'], ['right', 'Pan right'], ['still', 'Still']].map(([k, l]) => `<option value="${k}"${(c.motion || 'in') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
+          : `<label>Seconds <input type="number" step="0.1" min="0.5" data-k="dur" value="${+c.dur || CT.secs}"></label>${c.kind !== 'photo' ? '' : `<label>Motion <select data-k="motion">${[['in', 'Zoom in'], ['out', 'Zoom out'], ['left', 'Pan left'], ['right', 'Pan right'], ['still', 'Still']].map(([k, l]) => `<option value="${k}"${(c.motion || 'in') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}`}</div>
         ${c.kind === 'video' ? `<input type="range" class="ctrange" data-k="scrub" min="0" max="${c.len || 0}" step="0.1" value="${+c.in || 0}" aria-label="Find a moment">` : ''}
-        <div class="row" style="gap:6px"><input data-k="text" placeholder="Words on this clip (optional)" value="${esc(c.text || '')}" style="flex:1"><select data-k="pos">${['bottom', 'center', 'top'].map(p => `<option${(c.pos || 'bottom') === p ? ' selected' : ''}>${p}</option>`).join('')}</select></div></div>
+        ${c.kind === 'card' ? `<input data-k="text" placeholder="Big words, e.g. 12 days to go" value="${esc(c.text || '')}"><input data-k="sub" placeholder="Small words under them" value="${esc(c.sub || '')}">` : `<div class="row" style="gap:6px"><input data-k="text" placeholder="Words on this clip (optional)" value="${esc(c.text || '')}" style="flex:1"><select data-k="pos">${['bottom', 'center', 'top'].map(p => `<option${(c.pos || 'bottom') === p ? ' selected' : ''}>${p}</option>`).join('')}</select></div>`}${c.kind === 'ba' ? `<div class="row" style="gap:6px"><input data-k="l1" value="${esc(c.l1 || 'Before')}" aria-label="First label"><input data-k="l2" value="${esc(c.l2 || 'After')}" aria-label="Second label"></div>` : ''}</div>
       <div class="ctbtns"><button class="btn sm" data-act="up" aria-label="Move up">↑</button><button class="btn sm" data-act="down" aria-label="Move down">↓</button>${c.kind === 'video' ? '<button class="btn sm" data-act="split" title="Cut here: split the clip at the current moment">✂</button>' : ''}<button class="btn sm" data-act="del" aria-label="Remove">×</button></div></div>`;
   const pool = CT.gal ? galPhotos(CT.gal) : [];
   box.innerHTML = `<div class="ctgrid"><div>
@@ -1129,6 +1129,8 @@ function reelUI(box, L) {
       <div class="row" style="gap:8px;flex-wrap:wrap"><select id="ctgal" style="flex:1;min-width:200px"><option value="">From a gallery…</option>${galOpts(CT.gal)}</select>
         <label class="btn">${ic('up')}Add from this device<input type="file" id="ctfiles" accept="video/*,image/*" multiple hidden></label></div>
       ${pool.length ? `<p class="hint">Tap photos to add them (in the order you tap).</p><div class="ctpool">${pool.slice(0, 200).map(id => `<img data-pid="${id}" loading="lazy" alt="" src="${thumb(id, 240)}" class="${CT.clips.some(c => c.pid === id) ? 'on' : ''}">`).join('')}</div>` : ''}
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" id="ctaddcard">＋ Text card</button><button class="btn sm" id="ctaddcount">＋ Countdown</button><label class="btn sm">＋ Before / after<input type="file" id="ctba" accept="image/*" multiple hidden></label></div>
+      <p class="hint">Before / after: choose 2 photos (e.g. the raw shot, then the edit; or the empty venue, then decorated). Countdown: "12 days to go" for a wedding or event.</p>
       <p class="hint">Your own videos (phone clips, drone, camera exports) work from this device. Drive videos must be downloaded first.</p></section>
     <section class="card mb"><h2>2. Set the mood</h2><div class="ctmoods">${Object.entries(L.MOODS).map(([k, m]) => `<button data-mood="${k}" aria-pressed="${CT.mood === k}">${m.n}</button>`).join('')}</div>
       <div class="form" style="margin-top:10px"><label class="fld"><span>Format</span><select id="ctfmt">${Object.entries(L.FORMATS).map(([k, f]) => `<option value="${k}"${CT.fmt === k ? ' selected' : ''}>${k} · ${f[2]}</option>`).join('')}</select></label>
@@ -1158,6 +1160,16 @@ function wireReel(box, L) {
     if (!bm) { im.classList.remove('on'); return toast('That photo could not be loaded.', 'error'); }
     CT.clips.push({ kind: 'photo', pid: id, bm, thumb: thumb(id, 240), dur: CT.secs, motion: L.MOODS[CT.mood].motion }); again();
   });
+  $('ctaddcard').onclick = () => { CT.clips.push({ kind: 'card', text: 'Your Precious Memories', sub: 'Our Priority', dur: 2.5 }); again(); };
+  $('ctaddcount').onclick = () => {
+    const d = prompt('Date of the wedding or event (YYYY-MM-DD)', ''); if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const n = Math.round((new Date(d + 'T12:00') - new Date(today() + 'T12:00')) / 864e5), who = prompt('Whose day? (e.g. Ama & Kofi)', '') || '';
+    CT.clips.push({ kind: 'card', text: n > 1 ? `${n} days to go` : n === 1 ? 'Tomorrow!' : n === 0 ? 'Today is the day!' : 'Save the date', sub: [who, new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · '), dur: 3 }); again();
+  };
+  $('ctba').onchange = async e => {
+    const fs = [...e.target.files].slice(0, 2); if (fs.length < 2) return toast('Choose 2 photos: before, then after.', 'error');
+    try { const [a, b] = await Promise.all(fs.map(f => createImageBitmap(f))); CT.clips.push({ kind: 'ba', bm: a, bm2: b, thumb: URL.createObjectURL(fs[1]), dur: 4 }); again(); } catch { toast('Those photos could not be read.', 'error'); }
+  };
   $('ctfiles').onchange = async e => {
     for (const f of [...e.target.files].slice(0, 40)) {
       const src = URL.createObjectURL(f);
