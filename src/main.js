@@ -67,7 +67,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -185,7 +185,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -1270,6 +1270,106 @@ function capUI(box, L) {
   box.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { v.kind = b.dataset.ck; capUI(box, L); });
   box.querySelectorAll('[data-cv]').forEach(i => i.onchange = () => { v[i.dataset.cv] = i.value.trim(); capUI(box, L); });
   box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(caps[+b.dataset.copy]).then(() => toast('Caption copied', 'ok')));
+}
+/* ---------- Social media: plan, log, analyse, and set up the profiles to bring in clients ---------- */
+let soMod = null; const soLib = async () => soMod || (soMod = await import('./social.js'));
+const SO = () => ({ goal: 4, accounts: {}, profile: {}, ...(M.S.social || {}) });
+const saveSO = async (patch) => { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), social: { ...SO(), ...patch } } }); };
+const SO_URL = { Instagram: h => `https://instagram.com/${h}`, TikTok: h => `https://www.tiktok.com/@${h}`, Facebook: h => `https://facebook.com/${h}`, YouTube: h => `https://youtube.com/@${h}`, WhatsApp: h => `https://wa.me/${String(h).replace(/\D/g, '')}` };
+const SO_PLAN = [[1, 'Behind the scenes', 'Story', 'Behind the scenes'], [2, 'Tip: how to prepare for your shoot', 'Carousel', 'Tip / education'], [3, 'Reel from a recent shoot', 'Reel', 'Wedding'], [4, 'Client review image', 'Photo', 'Client review'], [5, 'Just delivered: favourites carousel', 'Carousel', 'Wedding'], [6, 'Stories from the day’s shoot', 'Story', 'Behind the scenes'], [0, 'Offer, mini sessions or open dates', 'Photo', 'Offer / promo']];
+function social() {
+  return `<div class="ph"><div><h1>Social media</h1><p class="sub">Plan your posts, log how they do, see what brings clients, and set up your profiles to win more bookings</p></div><button class="btn pri" id="sonew">${ic('plus')}New post</button></div>
+    ${tabBar('so', [['dash', '📊 Dashboard'], ['plan', '🗓️ Planner'], ['posts', '📝 Posts'], ['profile', '✅ Profile check']], 'dash')}<div id="sobody"><p class="hint">Loading…</p></div>`;
+}
+social.after = async () => {
+  const L = await soLib(), box = $('sobody'); if (!box) return;
+  $('sonew').onclick = () => spostSheet(null, L);
+  const tab = tabs.so || 'dash', S = SO(), posts = M.L('spost');
+  const st = L.socialStats({ posts, bookings: M.L('booking'), money: b => M.money(b), accounts: S.accounts, today: today(), goal: +S.goal || 4 });
+  if (tab === 'dash') box.innerHTML = soDash(L, st, S);
+  else if (tab === 'plan') box.innerHTML = soPlan(L, posts);
+  else if (tab === 'posts') box.innerHTML = soPosts(posts);
+  else box.innerHTML = soProfile(L, S, st);
+  box.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => spostSheet(b.dataset.sp, L));
+  box.querySelectorAll('[data-spnew]').forEach(b => b.onclick = () => spostSheet(null, L, { date: b.dataset.spnew }));
+  box.querySelectorAll('[data-ctgo]').forEach(b => b.onclick = () => { tabs.ct = b.dataset.ctgo; go('content'); });
+  box.querySelectorAll('[data-tabgo]').forEach(b => b.onclick = () => { const [g, v] = b.dataset.tabgo.split(':'); tabs[g] = v; render(); });
+  const fill = $('sofill'); if (fill) fill.onclick = () => {
+    const start = new Date(today() + 'T12:00'); let made = 0;
+    for (let i = 1; i <= 7; i++) { const d = new Date(start); d.setDate(d.getDate() + i); const iso = d.toISOString().slice(0, 10), p = SO_PLAN.find(x => x[0] === d.getDay());
+      if (!p || posts.some(x => x.date === iso)) continue; M.add('spost', { date: iso, time: '19:00', platform: 'Instagram', type: p[2], topic: p[3], title: p[1], status: 'Planned' }); made++; }
+    toast(made ? `${made} posts planned for next week` : 'Next week is already planned', 'ok'); render();
+  };
+  if (tab === 'profile') soProfileWire(L, S);
+};
+const pct = x => `${(x * 100).toFixed(1)}%`;
+const delta = (a, b) => !b ? '' : `<em class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a - b) / b * 100))}%</em>`;
+function soDash(L, st, S) {
+  const n = st.now, b = st.before, adv = L.advice(st, S.profile), tbl = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><table class="sotbl"><tr><th></th><th>Posts</th><th>Avg score</th><th>Eng. rate</th><th>Enquiries</th></tr>${rows.slice(0, 6).map((r, i) => `<tr${i === 0 ? ' class="best"' : ''}><td>${esc(r.k)}</td><td>${r.posts}</td><td>${r.avg.toFixed(0)}</td><td>${r.rate ? pct(r.rate) : '–'}</td><td>${r.leads}</td></tr>`).join('')}</table></section>` : '';
+  const tile = (l, v, f) => `<div class="stat"><div class="t"><div><div class="l">${l}</div><div class="v">${v}</div></div></div><div class="f">${f}</div></div>`;
+  const fol = st.followers;
+  return `<div class="stats mb">${tile('Posts (30 days)', n.posts, `${delta(n.posts, b.posts)} goal ${st.goal}/week`)}${tile('Views (30 days)', n.views.toLocaleString(), delta(n.views, b.views))}${tile('Engagement rate', n.views ? pct(n.rate) : '–', 'likes, comments, shares, saves per view')}${tile('Enquiries from social', st.recentEnq, `bookings with a social source, 30 days · ${n.leads} logged on posts`)}${tile('Followers', fol.length ? fol.reduce((s, f) => s + (f.n || 0), 0).toLocaleString() : '–', fol.map(f => `${f.platform} ${f.n ?? '?'}${f.change ? ` (${f.change > 0 ? '+' : ''}${f.change})` : ''}`).join(' · ') || '<a href="#social" data-tabgo="so:profile">Add your accounts</a>')}</div>
+    <div class="sogrid"><section class="card"><h2>What to do next</h2><ol class="soadv">${adv.map(([p, t]) => `<li class="p${p}">${esc(t)}</li>`).join('')}</ol></section>
+    <section class="card"><h2>Posting rhythm</h2><div class="soweeks">${[...st.weeks].reverse().map((w, i) => `<div><i style="height:${Math.min(100, w / Math.max(st.goal, 1) * 100)}%" class="${w >= st.goal ? 'ok' : ''}"></i><small>${i === 3 ? 'This week' : `${3 - i} wk ago`}</small><b>${w}</b></div>`).join('')}</div><p class="hint">Goal: ${st.goal} posts a week. ${st.planned.length} planned ahead.</p><button class="btn sm" data-tabgo="so:plan">Open the planner</button></section></div>
+    ${st.bySource.length ? `<section class="card mb"><h2>Which platform brings paying clients</h2><table class="sotbl"><tr><th></th><th>Enquiries</th><th>Booked</th><th>Paid so far</th></tr>${st.bySource.map(r => `<tr><td>${r.platform}</td><td>${r.enquiries}</td><td>${r.won}</td><td>${fmt(r.paid)}</td></tr>`).join('')}</table><p class="hint">From the “Enquiry source” on bookings.</p></section>` : ''}
+    ${st.top.length ? `<section class="card mb"><h2>Best posts</h2><div class="list">${st.top.map(p => `<button class="li" data-sp="${p.id}"><div class="m"><b>${esc(p.title || p.type || 'Post')}</b><small>${esc([p.date, p.platform, p.type, p.topic].filter(Boolean).join(' · '))}</small></div><small>${(+p.views || 0).toLocaleString()} views · ${L.engage(p).e} eng.${+p.leads ? ` · ${p.leads} enq.` : ''}</small></button>`).join('')}</div></section>` : ''}
+    <div class="sogrid">${tbl('By type', st.byType)}${tbl('By topic', st.byTopic)}${tbl('By day', st.byDay)}${tbl('By time of day', st.byHour)}${tbl('By platform', st.byPlatform)}</div>
+    ${st.count ? '' : '<p class="hint">Log your posts (Posts tab) with their numbers from Instagram / TikTok insights a few days after posting. The dashboard and the advice fill in from those.</p>'}`;
+}
+function soPlan(L, posts) {
+  const d0 = new Date(today() + 'T12:00'), days = [...Array(14)].map((_, i) => { const d = new Date(d0); d.setDate(d.getDate() + i); return d; });
+  const ideas = posts.filter(p => p.status === 'Idea');
+  return `<div class="row mb" style="gap:8px;flex-wrap:wrap"><button class="btn pri" id="sofill">✨ Plan next week for me</button><button class="btn" data-ctgo="reel">🎬 Make a reel</button><button class="btn" data-ctgo="post">🖼️ Make a post</button></div>
+    <div class="socal">${days.map(d => { const iso = d.toISOString().slice(0, 10), ps = posts.filter(p => p.date === iso).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+      return `<div class="soday${iso === today() ? ' tod' : ''}"><div class="sodh"><b>${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</b><button class="btn sm" data-spnew="${iso}" aria-label="Add a post">+</button></div>${ps.map(p => `<button class="sochip st-${(p.status || 'Planned').toLowerCase()}" data-sp="${p.id}"><small>${esc([p.time, p.platform, p.type].filter(Boolean).join(' · '))}</small>${esc(p.title || p.topic || 'Post')}</button>`).join('')}</div>`; }).join('')}</div>
+    <section class="card" style="margin-top:12px"><h2>Ideas (${ideas.length})</h2>${ideas.length ? `<div class="list">${ideas.map(p => `<button class="li" data-sp="${p.id}"><div class="m"><b>${esc(p.title || 'Idea')}</b><small>${esc([p.type, p.topic].filter(Boolean).join(' · '))}</small></div></button>`).join('')}</div>` : '<p class="empty">Save ideas as you get them (New post → status Idea).</p>'}</section>`;
+}
+function soPosts(posts) {
+  const all = [...posts].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return `<section class="card">${all.length ? `<table class="sotbl wide"><tr><th>Date</th><th>Post</th><th>Status</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Saves</th><th>Follows</th><th>Enquiries</th></tr>${all.map(p => `<tr data-sp="${p.id}" style="cursor:pointer"><td>${esc(p.date || '')}</td><td><b>${esc(p.title || p.topic || 'Post')}</b><br><small>${esc([p.platform, p.type].filter(Boolean).join(' · '))}</small></td><td>${esc(p.status || '')}</td>${['views', 'likes', 'comments', 'shares', 'saves', 'follows', 'leads'].map(k => `<td>${p[k] !== undefined && p[k] !== '' ? (+p[k]).toLocaleString() : '–'}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="empty">No posts logged yet. Add the posts you put up, then fill in their numbers from the app’s insights a few days later.</p>'}</section>`;
+}
+function soProfile(L, S, st) {
+  const done = L.PROFILE_CHECKS.filter(([k]) => S.profile[k]).length, biz = M.biz || {};
+  const bio = `${biz.name || 'jOsei Media Hub'} | Photographer & Videographer\n📸 Weddings · Portraits · Events · Corporate\n📍 Bolgatanga, Upper East · travels across Ghana\n✨ Your Precious Memories: Our Priority\n👇 Book / prices: ${biz.whatsapp ? 'WhatsApp ' + biz.whatsapp : 'link below'}`;
+  return `<div class="sogrid"><section class="card"><h2>Your accounts</h2><p class="hint">Add your @handles and update the follower count now and then (e.g. every Monday) to see growth.</p>
+      <div class="form">${L.PLATFORMS.map(pl => { const a = S.accounts[pl] || {}, last = (a.log || []).slice(-1)[0]; return `<div class="soacc"><b>${pl}</b><input data-soh="${pl}" value="${esc(a.handle || '')}" placeholder="${pl === 'WhatsApp' ? 'Business number' : '@handle'}"><input data-sof="${pl}" inputmode="numeric" placeholder="Followers${last ? ' (' + last.n + ')' : ''}">${a.handle && SO_URL[pl] ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(SO_URL[pl](a.handle.replace(/^@/, '')))}">Open</a>` : ''}</div>`; }).join('')}
+      <label class="fld"><span>Posting goal (posts per week)</span><input id="sogoal" type="number" min="1" max="21" value="${+S.goal || 4}"></label></div><button class="btn pri" id="soacsave" style="margin-top:8px">Save accounts</button></section>
+    <section class="card"><h2>Bio that brings bookings</h2><pre class="sobio">${esc(bio)}</pre><button class="btn sm" id="sobiocp">Copy bio</button><p class="hint">Instagram bios allow 150 characters: shorten if needed. Put your Links page (Links & QR) as the link.</p></section></div>
+    <section class="card"><h2>Profile check · ${done} of ${L.PROFILE_CHECKS.length} done</h2><div class="sobar"><i style="width:${done / L.PROFILE_CHECKS.length * 100}%"></i></div>
+      <div class="list">${L.PROFILE_CHECKS.map(([k, t, why]) => `<label class="li sochk"><input type="checkbox" data-soc="${k}"${S.profile[k] ? ' checked' : ''}><div class="m"><b>${esc(t)}</b><small>${esc(why)}</small></div></label>`).join('')}</div></section>`;
+}
+function soProfileWire(L, S) {
+  document.querySelectorAll('[data-soc]').forEach(c => c.onchange = async () => { await saveSO({ profile: { ...S.profile, [c.dataset.soc]: c.checked } }); render(); });
+  $('sobiocp').onclick = () => navigator.clipboard.writeText(document.querySelector('.sobio').textContent).then(() => toast('Bio copied', 'ok'));
+  $('soacsave').onclick = async () => {
+    const accounts = { ...S.accounts };
+    document.querySelectorAll('[data-soh]').forEach(i => { const pl = i.dataset.soh, a = { ...(accounts[pl] || {}), handle: i.value.trim().replace(/^@/, '') }; const f = document.querySelector(`[data-sof="${pl}"]`).value.trim();
+      if (f !== '' && +f >= 0) { a.log = [...(a.log || []).filter(x => x.date !== today()), { date: today(), n: +f }].slice(-104); } accounts[pl] = a; });
+    try { await saveSO({ accounts, goal: Math.max(1, +$('sogoal').value || 4) }); toast('Saved', 'ok'); render(); } catch (er) { toast(er.message, 'error'); }
+  };
+}
+function spostSheet(id, L, pre = {}) {
+  const p = id ? M.get(id) : { date: today(), time: '19:00', platform: 'Instagram', type: 'Reel', status: 'Planned', ...pre };
+  const sel = (n, opts, v) => `<select name="${n}">${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  const numf = (k, l) => `<label class="fld"><span>${l}</span><input name="${k}" inputmode="numeric" value="${esc(p[k] ?? '')}"></label>`;
+  open(`<div class="sh"><h2>${id ? 'Post' : 'New post'}</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="spf">
+    <label class="fld wide"><span>What is it? <b class="req">*</b></span><input name="title" required value="${esc(p.title || '')}" placeholder="e.g. Reel: Ama & Kofi's wedding highlights"></label>
+    <label class="fld"><span>Date</span><input name="date" type="date" value="${esc(p.date || '')}"></label><label class="fld"><span>Time</span><input name="time" type="time" value="${esc(p.time || '')}"></label>
+    <label class="fld"><span>Platform</span>${sel('platform', L.PLATFORMS, p.platform)}</label><label class="fld"><span>Type</span>${sel('type', L.POST_TYPES, p.type)}</label>
+    <label class="fld"><span>Topic</span>${sel('topic', L.TOPICS, p.topic || 'Wedding')}</label><label class="fld"><span>Status</span>${sel('status', ['Idea', 'Planned', 'Posted'], p.status)}</label>
+    <label class="fld wide"><span>Caption</span><textarea name="caption" rows="4">${esc(p.caption || '')}</textarea></label>
+    <label class="fld wide"><span>Link to the post (after posting)</span><input name="link" type="url" value="${esc(p.link || '')}"></label>
+    <p class="hint wide" style="margin:6px 0 0">Numbers from the post's insights (fill in 3–7 days after posting):</p>
+    ${numf('views', 'Views / reach')}${numf('likes', 'Likes')}${numf('comments', 'Comments')}${numf('shares', 'Shares')}${numf('saves', 'Saves')}${numf('follows', 'New followers')}${numf('leads', 'Enquiries / DMs about booking')}
+    <div class="fa">${id ? '<button type="button" class="btn l del" id="spdel">Delete</button>' : ''}${p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">Open post</a>` : ''}<button type="button" class="btn" id="spcap">✍️ Caption ideas</button><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('spcap').onclick = () => { close(); tabs.ct = 'cap'; go('content'); };
+    $('spf').onsubmit = e => { e.preventDefault(); const f = e.target, d = {};
+      ['title', 'date', 'time', 'platform', 'type', 'topic', 'status', 'caption', 'link'].forEach(k => d[k] = f[k].value.trim());
+      ['views', 'likes', 'comments', 'shares', 'saves', 'follows', 'leads'].forEach(k => { const v = f[k].value.replace(/[, ]/g, ''); d[k] = v === '' ? '' : Math.max(0, +v || 0); });
+      if (id) M.save('spost', id, d); else M.add('spost', d); close(); toast('Saved', 'ok'); render(); };
+    const del = $('spdel'); if (del) del.onclick = () => { if (confirm('Delete this post from the log?')) { M.remove(id); close(); render(); } };
+  });
 }
 function minis() {
   const t = today(), all = M.L('mini').sort((a, b) => String(b.date).localeCompare(String(a.date))), here = location.origin + location.pathname;
