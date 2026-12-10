@@ -998,7 +998,7 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface'].includes(b.a)) {
+    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface', 'gask'].includes(b.a)) {
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
