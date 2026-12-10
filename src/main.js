@@ -67,7 +67,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -185,7 +185,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -1090,6 +1090,187 @@ share.after = () => {
     });
   });
 };
+/* ---------- Content studio: reels and video edits, posts and stories, captions (made on this device) ---------- */
+const CT = { fmt: '9:16', mood: 'cinematic', look: 'lens', grade: 'film', trans: 'fade', secs: 3, clips: [], logo: true, music: null, musicVol: 0.8, origVol: 1,
+  intro: { on: true, title: '', sub: 'Your Precious Memories: Our Priority' }, outro: { on: true, title: '', sub: '' }, gal: '', tag: '', post: { fmt: '4:5', look: 'lens', style: 'band', kind: 'open', bm: null, grade: 'none' } };
+let ctMod = null; const ctLib = async () => ctMod || (ctMod = await import('./content.js'));
+function content() {
+  const tab = tabs.ct || 'reel', biz = M.biz || {};
+  if (!CT.intro.title) CT.intro.title = biz.name || 'jOsei Media Hub';
+  if (!CT.outro.title) CT.outro.title = 'Book your session';
+  if (!CT.outro.sub) CT.outro.sub = biz.whatsapp ? `WhatsApp ${biz.whatsapp}` : 'Your Precious Memories: Our Priority';
+  return `<div class="ph"><div><h1>Content studio</h1><p class="sub">Reels, video edits, posts and captions for Instagram, TikTok, Facebook and WhatsApp, made on this device from your own photos and videos</p></div></div>
+    ${tabBar('ct', [['reel', '🎬 Reels & video'], ['post', '🖼️ Posts & stories'], ['cap', '✍️ Captions & plan']], 'reel')}
+    <div id="ctbody" class="ctbody"><p class="hint">Loading…</p></div>`;
+}
+content.after = async () => {
+  const L = await ctLib(), tab = tabs.ct || 'reel', box = $('ctbody'); if (!box) return;
+  if (tab === 'reel') return reelUI(box, L);
+  if (tab === 'post') return postUI(box, L);
+  return capUI(box, L);
+};
+const galOpts = sel => M.L('gallery').filter(g => (g.sets || []).some(s => (s.files || []).length)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map(g => `<option value="${g.id}"${g.id === sel ? ' selected' : ''}>${esc(g.title)}</option>`).join('');
+const galPhotos = gid => { const g = M.get(gid); return g ? (g.sets || []).flatMap(s => (s.files || []).filter(f => !f.v || f.po).map(f => f.v ? f.po : f.id)).slice(0, 400) : []; };
+const fmtSec = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function reelUI(box, L) {
+  const dur = () => CT.clips.reduce((s, c) => s + (c.kind === 'video' ? Math.max(0, (c.out ?? c.len) - (c.in || 0)) : +c.dur || CT.secs), 0) + (CT.intro.on ? 2.2 : 0) + (CT.outro.on ? 2.6 : 0);
+  const clipRow = (c, i) => `<div class="ctclip" data-i="${i}">
+      <div class="ctthumb">${c.kind === 'video' ? `<video src="${c.src}" muted preload="metadata"></video><b>🎥</b>` : `<img src="${c.thumb}" alt="">`}</div>
+      <div class="ctcm"><div class="row" style="gap:6px;flex-wrap:wrap"><b>${i + 1}. ${c.kind === 'video' ? `Video · ${fmtSec(c.len || 0)}` : 'Photo'}</b>
+        ${c.kind === 'video' ? `<label>From <input type="number" step="0.1" min="0" data-k="in" value="${(+c.in || 0).toFixed(1)}"></label><label>to <input type="number" step="0.1" min="0" data-k="out" value="${(+(c.out ?? c.len) || 0).toFixed(1)}"></label><label class="chk"><input type="checkbox" data-k="mute"${c.mute ? ' checked' : ''}> mute</label>`
+          : `<label>Seconds <input type="number" step="0.1" min="0.5" data-k="dur" value="${+c.dur || CT.secs}"></label><label>Motion <select data-k="motion">${[['in', 'Zoom in'], ['out', 'Zoom out'], ['left', 'Pan left'], ['right', 'Pan right'], ['still', 'Still']].map(([k, l]) => `<option value="${k}"${(c.motion || 'in') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
+        ${c.kind === 'video' ? `<input type="range" class="ctrange" data-k="scrub" min="0" max="${c.len || 0}" step="0.1" value="${+c.in || 0}" aria-label="Find a moment">` : ''}
+        <div class="row" style="gap:6px"><input data-k="text" placeholder="Words on this clip (optional)" value="${esc(c.text || '')}" style="flex:1"><select data-k="pos">${['bottom', 'center', 'top'].map(p => `<option${(c.pos || 'bottom') === p ? ' selected' : ''}>${p}</option>`).join('')}</select></div></div>
+      <div class="ctbtns"><button class="btn sm" data-act="up" aria-label="Move up">↑</button><button class="btn sm" data-act="down" aria-label="Move down">↓</button>${c.kind === 'video' ? '<button class="btn sm" data-act="split" title="Cut here: split the clip at the current moment">✂</button>' : ''}<button class="btn sm" data-act="del" aria-label="Remove">×</button></div></div>`;
+  const pool = CT.gal ? galPhotos(CT.gal) : [];
+  box.innerHTML = `<div class="ctgrid"><div>
+    <section class="card mb"><h2>1. Pick your photos and videos</h2>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><select id="ctgal" style="flex:1;min-width:200px"><option value="">From a gallery…</option>${galOpts(CT.gal)}</select>
+        <label class="btn">${ic('up')}Add from this device<input type="file" id="ctfiles" accept="video/*,image/*" multiple hidden></label></div>
+      ${pool.length ? `<p class="hint">Tap photos to add them (in the order you tap).</p><div class="ctpool">${pool.slice(0, 200).map(id => `<img data-pid="${id}" loading="lazy" alt="" src="${thumb(id, 240)}" class="${CT.clips.some(c => c.pid === id) ? 'on' : ''}">`).join('')}</div>` : ''}
+      <p class="hint">Your own videos (phone clips, drone, camera exports) work from this device. Drive videos must be downloaded first.</p></section>
+    <section class="card mb"><h2>2. Set the mood</h2><div class="ctmoods">${Object.entries(L.MOODS).map(([k, m]) => `<button data-mood="${k}" aria-pressed="${CT.mood === k}">${m.n}</button>`).join('')}</div>
+      <div class="form" style="margin-top:10px"><label class="fld"><span>Format</span><select id="ctfmt">${Object.entries(L.FORMATS).map(([k, f]) => `<option value="${k}"${CT.fmt === k ? ' selected' : ''}>${k} · ${f[2]}</option>`).join('')}</select></label>
+        <label class="fld"><span>Look</span><select id="ctlook">${Object.entries(L.LOOKS).map(([k, l]) => `<option value="${k}"${CT.look === k ? ' selected' : ''}>${l.n}</option>`).join('')}</select></label>
+        <label class="fld"><span>Colour</span><select id="ctgrade">${Object.entries(L.GRADES).map(([k, l]) => `<option value="${k}"${CT.grade === k ? ' selected' : ''}>${l[0]}</option>`).join('')}</select></label>
+        <label class="fld"><span>Between clips</span><select id="cttrans"><option value="fade"${CT.trans === 'fade' ? ' selected' : ''}>Soft fade</option><option value="cut"${CT.trans === 'cut' ? ' selected' : ''}>Hard cut</option></select></label>
+        <label class="fld wide"><span>Music (an MP3 or M4A on this device) ${CT.music ? `· <b>${esc(CT.music.name)}</b>` : ''}</span><input type="file" id="ctmusic" accept="audio/*"></label>
+        <label class="fld"><span>Music volume</span><input type="range" id="ctmv" min="0" max="1" step="0.05" value="${CT.musicVol}"></label><label class="fld"><span>Video sound</span><input type="range" id="ctov" min="0" max="1" step="0.05" value="${CT.origVol}"></label></div>
+      <p class="hint">Use music you have the rights to (your own, licensed, or free-to-use). Instagram and TikTok can also add trending sounds after you upload.</p></section>
+    <section class="card mb"><h2>3. Edit <small class="sub">${CT.clips.length} clip${CT.clips.length === 1 ? '' : 's'} · about ${fmtSec(dur())}</small></h2>
+      <div class="ctcards"><label class="chk"><input type="checkbox" id="ctin"${CT.intro.on ? ' checked' : ''}> Title card</label><input id="ctit" value="${esc(CT.intro.title)}" placeholder="Title"><input id="ctis" value="${esc(CT.intro.sub)}" placeholder="Under the title"></div>
+      <div id="ctclips">${CT.clips.length ? CT.clips.map(clipRow).join('') : '<p class="empty">Add photos or videos above.</p>'}</div>
+      <div class="ctcards"><label class="chk"><input type="checkbox" id="ctout"${CT.outro.on ? ' checked' : ''}> End card</label><input id="ctot" value="${esc(CT.outro.title)}" placeholder="End title"><input id="ctos" value="${esc(CT.outro.sub)}" placeholder="Phone, @handle or website"></div>
+      <label class="chk"><input type="checkbox" id="ctlogo"${CT.logo ? ' checked' : ''}> jOsei logo in the corner</label></section>
+  </div><div class="ctside"><section class="card"><h2>Preview</h2><div class="ctstage ct${CT.fmt.replace(':', 'x')}"><canvas id="ctcv"></canvas></div><div class="rlbar" style="margin-top:8px"><i id="ctprog"></i></div>
+    <div class="row" style="gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap"><button class="btn" id="ctplay">▶ Play</button><button class="btn" id="ctstop">■ Stop</button><button class="btn pri" id="ctexp">${ic('cam')}Export video</button></div>
+    <div id="ctout2"></div></section></div></div>`;
+  wireReel(box, L);
+}
+function wireReel(box, L) {
+  const again = () => reelUI(box, L);
+  $('ctgal').onchange = e => { CT.gal = e.target.value; again(); };
+  box.querySelectorAll('[data-pid]').forEach(im => im.onclick = async () => {
+    const id = im.dataset.pid, at = CT.clips.findIndex(c => c.pid === id);
+    if (at >= 0) { CT.clips.splice(at, 1); return again(); }
+    im.classList.add('on'); const bm = await L.loadPhoto(id);
+    if (!bm) { im.classList.remove('on'); return toast('That photo could not be loaded.', 'error'); }
+    CT.clips.push({ kind: 'photo', pid: id, bm, thumb: thumb(id, 240), dur: CT.secs, motion: L.MOODS[CT.mood].motion }); again();
+  });
+  $('ctfiles').onchange = async e => {
+    for (const f of [...e.target.files].slice(0, 40)) {
+      const src = URL.createObjectURL(f);
+      if (f.type.startsWith('video')) {
+        const el = document.createElement('video'); el.src = src; el.playsInline = true; el.preload = 'auto';
+        await new Promise(r => { el.onloadedmetadata = r; el.onerror = r; setTimeout(r, 8000); });
+        if (!el.duration || !isFinite(el.duration)) { toast(`${f.name} could not be opened in this browser.`, 'error'); continue; }
+        CT.clips.push({ kind: 'video', src, el, len: el.duration, in: 0, out: Math.min(el.duration, 15), name: f.name });
+      } else { try { const bm = await createImageBitmap(f); CT.clips.push({ kind: 'photo', bm, thumb: src, dur: CT.secs, motion: L.MOODS[CT.mood].motion }); } catch { toast(`${f.name} is not a photo this browser can read.`, 'error'); } }
+    }
+    again();
+  };
+  box.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => { const m = L.MOODS[b.dataset.mood]; Object.assign(CT, { mood: b.dataset.mood, look: m.look, grade: m.grade, trans: m.trans, secs: m.secs }); CT.clips.forEach(c => { if (c.kind === 'photo') { c.dur = m.secs; c.motion = m.motion; } }); again(); });
+  const set = (id, k, num) => { const el = $(id); if (el) el.onchange = () => { CT[k] = num ? +el.value : el.value; if (id === 'ctfmt') again(); }; };
+  set('ctfmt', 'fmt'); set('ctlook', 'look'); set('ctgrade', 'grade'); set('cttrans', 'trans'); set('ctmv', 'musicVol', 1); set('ctov', 'origVol', 1);
+  $('ctmusic').onchange = e => { CT.music = e.target.files[0] || null; again(); };
+  $('ctin').onchange = e => CT.intro.on = e.target.checked; $('ctout').onchange = e => CT.outro.on = e.target.checked; $('ctlogo').onchange = e => CT.logo = e.target.checked;
+  ['ctit', 'ctis', 'ctot', 'ctos'].forEach(id => $(id).oninput = e => { const [o, k] = { ctit: [CT.intro, 'title'], ctis: [CT.intro, 'sub'], ctot: [CT.outro, 'title'], ctos: [CT.outro, 'sub'] }[id]; o[k] = e.target.value; });
+  box.querySelectorAll('.ctclip').forEach(row => {
+    const i = +row.dataset.i, c = CT.clips[i], vid = row.querySelector('video');
+    if (vid) vid.addEventListener('loadedmetadata', () => { vid.currentTime = +c.in || 0; });
+    row.querySelectorAll('[data-k]').forEach(inp => inp[inp.type === 'range' || inp.type === 'text' || inp.tagName === 'INPUT' && inp.type !== 'checkbox' ? 'oninput' : 'onchange'] = () => {
+      const k = inp.dataset.k;
+      if (k === 'scrub') { if (vid) vid.currentTime = +inp.value; c._at = +inp.value; return; }
+      if (k === 'mute') c.mute = inp.checked; else if (['in', 'out', 'dur'].includes(k)) { c[k] = Math.max(0, +inp.value || 0); if (c.kind === 'video') { c.in = Math.min(c.in || 0, c.len); c.out = Math.min(Math.max(c.out ?? c.len, (c.in || 0) + 0.3), c.len); if (vid && k !== 'dur') vid.currentTime = c[k]; } } else c[k] = inp.value;
+    });
+    row.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+      const a = b.dataset.act;
+      if (a === 'del') CT.clips.splice(i, 1);
+      if (a === 'up' && i > 0) [CT.clips[i - 1], CT.clips[i]] = [CT.clips[i], CT.clips[i - 1]];
+      if (a === 'down' && i < CT.clips.length - 1) [CT.clips[i + 1], CT.clips[i]] = [CT.clips[i], CT.clips[i + 1]];
+      if (a === 'split') { const at = c._at ?? ((+c.in || 0) + ((c.out ?? c.len) - (c.in || 0)) / 2); if (at <= (c.in || 0) + 0.2 || at >= (c.out ?? c.len) - 0.2) return toast('Move the slider inside the clip first, then cut.', 'error'); const el2 = document.createElement('video'); el2.src = c.src; el2.playsInline = true; el2.preload = 'auto'; CT.clips.splice(i + 1, 0, { ...c, el: el2, in: at, text: '' }); c.out = at; }
+      again();
+    });
+  });
+  const stop = { now: false };
+  const run = async rec => {
+    if (!CT.clips.length) return toast('Add photos or videos first.', 'error');
+    stop.now = false; const cv = $('ctcv'), pr = $('ctprog'), btn = $('ctexp'), out = $('ctout2'); btn.disabled = true; $('ctplay').disabled = true;
+    if (rec) out.innerHTML = '<p class="hint">Recording in real time… keep this page open and in front.</p>';
+    try {
+      const r = await L.playProject(cv, { ...CT }, { record: rec, stop, onTime: (t, T) => { if (pr) pr.style.width = Math.min(100, t / T * 100) + '%'; } });
+      if (r && !stop.now) {
+        const ext = r.type.includes('mp4') ? 'mp4' : 'webm', name = `jOsei-${CT.fmt.replace(':', 'x')}-${today()}.${ext}`, url = URL.createObjectURL(r.blob), file = new File([r.blob], name, { type: r.type });
+        out.innerHTML = `<video class="rlvid" src="${url}" controls playsinline></video><p class="hint">${(r.blob.size / 1048576).toFixed(1)} MB · ${ext.toUpperCase()}</p><div class="row" style="gap:6px;justify-content:center"><a class="btn pri" href="${url}" download="${name}">Download</a>${navigator.canShare && navigator.canShare({ files: [file] }) ? '<button class="btn wa" id="ctshare">Post / share</button>' : ''}<button class="btn" data-tab="ct:cap">✍️ Write the caption</button></div>${ext === 'webm' ? '<p class="hint">This browser saves WebM. For Instagram, export in Chrome on a phone (MP4) or convert it.</p>' : ''}`;
+        const s = $('ctshare'); if (s) s.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+        out.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tabs.ct = 'cap'; render(); });
+      }
+    } catch (er) { out.innerHTML = `<p class="hint" style="color:var(--red)">${esc(er.message)}</p>`; }
+    btn.disabled = false; $('ctplay').disabled = false;
+  };
+  $('ctplay').onclick = () => run(false); $('ctstop').onclick = () => { stop.now = true; }; $('ctexp').onclick = () => { if (!L.canRecord()) return toast('This browser cannot export video. Use Chrome.', 'error'); run(true); };
+  // first frame
+  L.stillFrame($('ctcv'), CT).catch(() => {});
+}
+
+function postUI(box, L) {
+  const P = CT.post, kind = L.POSTS.find(x => x[0] === P.kind) || L.POSTS[0], biz = M.biz || {};
+  if (P.head === undefined) { P.head = kind[2]; P.sub = kind[3]; }
+  if (P.foot === undefined) P.foot = [biz.name || 'jOsei Media Hub', biz.whatsapp].filter(Boolean).join(' · ');
+  const pool = CT.gal ? galPhotos(CT.gal) : [];
+  box.innerHTML = `<div class="ctgrid"><div><section class="card mb"><h2>What is the post about?</h2><div class="ctmoods">${L.POSTS.map(([k, n]) => `<button data-pk="${k}" aria-pressed="${P.kind === k}">${n}</button>`).join('')}</div>
+      <div class="form" style="margin-top:10px"><label class="fld wide"><span>Headline</span><input id="pth" value="${esc(P.head)}"></label><label class="fld wide"><span>Words under it</span><input id="pts" value="${esc(P.sub)}"></label><label class="fld wide"><span>Bottom line</span><input id="ptf" value="${esc(P.foot)}"></label>
+        <label class="fld"><span>Size</span><select id="ptfmt">${Object.entries(L.FORMATS).filter(([k]) => k !== '16:9').map(([k, f]) => `<option value="${k}"${P.fmt === k ? ' selected' : ''}>${k} · ${k === '9:16' ? 'Story / Status' : f[2]}</option>`).join('')}</select></label>
+        <label class="fld"><span>Look</span><select id="ptlook">${Object.entries(L.LOOKS).map(([k, l]) => `<option value="${k}"${P.look === k ? ' selected' : ''}>${l.n}</option>`).join('')}</select></label>
+        <label class="fld"><span>Layout</span><select id="ptsty">${L.POST_STYLES.map(([k, n]) => `<option value="${k}"${P.style === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="fld"><span>Colour</span><select id="ptgr">${Object.entries(L.GRADES).map(([k, l]) => `<option value="${k}"${P.grade === k ? ' selected' : ''}>${l[0]}</option>`).join('')}</select></label></div></section>
+    <section class="card mb"><h2>Photo</h2><div class="row" style="gap:8px;flex-wrap:wrap"><select id="ptgal" style="flex:1;min-width:200px"><option value="">From a gallery…</option>${galOpts(CT.gal)}</select><label class="btn">${ic('up')}From this device<input type="file" id="ptfile" accept="image/*" hidden></label></div>
+      ${pool.length ? `<div class="ctpool">${pool.slice(0, 120).map(id => `<img data-ppid="${id}" loading="lazy" alt="" src="${thumb(id, 240)}">`).join('')}</div>` : ''}
+      <h3 style="margin:14px 0 6px">Carousel</h3><p class="hint">Pick up to 10 photos from the gallery above, then make a swipeable set of framed slides (4:5) with your look and slide numbers.</p><button class="btn" id="ptcar">Make a carousel from ${CT.carousel ? CT.carousel.length : 0} chosen</button> <button class="btn sm" id="ptcarclr">Clear</button></section></div>
+    <div class="ctside"><section class="card"><h2>Preview</h2><div class="ctstage ct${P.fmt.replace(':', 'x')}"><canvas id="ptcv"></canvas></div><div class="row" style="gap:6px;justify-content:center;margin-top:8px"><button class="btn pri" id="ptdl">Download PNG</button><button class="btn" id="ptsh">Share</button></div><div id="ptcarout"></div></section></div></div>`;
+  const draw = () => L.drawPost($('ptcv'), P);
+  draw();
+  box.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { const k = L.POSTS.find(x => x[0] === b.dataset.pk); Object.assign(P, { kind: k[0], head: k[2], sub: k[3] }); postUI(box, L); });
+  const bind = (id, k, re) => $(id)[/^(pth|pts|ptf)$/.test(id) ? 'oninput' : 'onchange'] = e => { P[k] = e.target.value; re ? postUI(box, L) : draw(); };
+  bind('pth', 'head'); bind('pts', 'sub'); bind('ptf', 'foot'); bind('ptfmt', 'fmt', 1); bind('ptlook', 'look'); bind('ptsty', 'style'); bind('ptgr', 'grade');
+  $('ptgal').onchange = e => { CT.gal = e.target.value; postUI(box, L); };
+  $('ptfile').onchange = async e => { const f = e.target.files[0]; if (f) { P.bm = await createImageBitmap(f).catch(() => null); draw(); } };
+  CT.carousel = CT.carousel || [];
+  box.querySelectorAll('[data-ppid]').forEach(im => { if (CT.carousel.includes(im.dataset.ppid)) im.classList.add('on'); im.onclick = async () => {
+    const id = im.dataset.ppid; P.bm = await L.loadPhoto(id); draw();
+    const at = CT.carousel.indexOf(id); if (at >= 0) CT.carousel.splice(at, 1); else if (CT.carousel.length < 10) CT.carousel.push(id); im.classList.toggle('on', CT.carousel.includes(id)); $('ptcar').textContent = `Make a carousel from ${CT.carousel.length} chosen`; }; });
+  $('ptcarclr').onclick = () => { CT.carousel = []; postUI(box, L); };
+  const name = () => `jOsei-${P.kind}-${P.fmt.replace(':', 'x')}.png`;
+  $('ptdl').onclick = () => { const a = document.createElement('a'); a.href = $('ptcv').toDataURL('image/png'); a.download = name(); a.click(); };
+  $('ptsh').onclick = () => $('ptcv').toBlob(b => { const f = new File([b], name(), { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); else toast('Sharing files is not available here: use Download.', 'error'); });
+  $('ptcar').onclick = async () => {
+    if (CT.carousel.length < 2) return toast('Tap at least 2 photos for a carousel.', 'error');
+    const out = $('ptcarout'); out.innerHTML = '<p class="hint">Making slides…</p>'; const urls = [];
+    for (let i = 0; i < CT.carousel.length; i++) {
+      const bm = await L.loadPhoto(CT.carousel[i]), c = document.createElement('canvas');
+      await L.drawPost(c, { ...P, fmt: '4:5', style: i === 0 ? P.style : 'frame', bm, head: i === 0 ? P.head : '', sub: i === 0 ? P.sub : '', foot: `${i + 1} / ${CT.carousel.length}  ·  ${P.foot}` });
+      urls.push(c.toDataURL('image/jpeg', 0.92));
+    }
+    out.innerHTML = `<div class="ctpool" style="margin-top:10px">${urls.map((u, i) => `<a href="${u}" download="jOsei-carousel-${i + 1}.jpg"><img src="${u}" alt="Slide ${i + 1}"></a>`).join('')}</div><button class="btn pri" id="ptcarall" style="margin-top:8px">Download all ${urls.length} slides</button>`;
+    $('ptcarall').onclick = () => urls.forEach((u, i) => setTimeout(() => { const a = document.createElement('a'); a.href = u; a.download = `jOsei-carousel-${i + 1}.jpg`; a.click(); }, i * 350));
+  };
+}
+
+function capUI(box, L) {
+  const v = CT.capv || (CT.capv = { kind: 'wedding', name: '', place: 'Bolgatanga', quote: '', extra: '', cta: '', handle: '' });
+  const caps = L.captionsFor(v.kind, v);
+  box.innerHTML = `<div class="ctgrid"><div><section class="card mb"><h2>Caption for your post</h2><div class="ctmoods">${Object.entries(L.CAPTION_KINDS).map(([k, x]) => `<button data-ck="${k}" aria-pressed="${v.kind === k}">${x.n}</button>`).join('')}</div>
+      <div class="form" style="margin-top:10px"><label class="fld"><span>Client name(s)</span><input data-cv="name" value="${esc(v.name)}" placeholder="e.g. Ama & Kofi"></label><label class="fld"><span>Place</span><input data-cv="place" value="${esc(v.place)}"></label>
+        <label class="fld"><span>Tag the client (@handle)</span><input data-cv="handle" value="${esc(v.handle)}" placeholder="@their_instagram"></label><label class="fld"><span>Their words (for reviews)</span><input data-cv="quote" value="${esc(v.quote)}"></label>
+        <label class="fld wide"><span>Extra line (optional)</span><input data-cv="extra" value="${esc(v.extra)}" placeholder="e.g. Venue: … · Makeup: @…"></label><label class="fld wide"><span>Call to action</span><input data-cv="cta" value="${esc(v.cta)}" placeholder="Book your session: link in bio or WhatsApp us."></label></div></section>
+    ${caps.map((c, i) => `<section class="card mb ctcap"><pre>${esc(c)}</pre><button class="btn sm" data-copy="${i}">Copy</button></section>`).join('')}
+    <p class="hint">Ask the client before you post their photos or tag them. Tagging them lets their friends see your work: that is how reels bring new clients.</p></div>
+    <div class="ctside"><section class="card"><h2>Weekly posting plan</h2><div class="list">${L.PLAN.map(([d, t, s]) => `<div class="li" style="cursor:auto"><div class="m"><b>${d}: ${esc(t)}</b><small>${esc(s)}</small></div></div>`).join('')}</div><p class="hint">Post at times your followers are online: often 7–9 am and 7–10 pm.</p></section></div></div>`;
+  box.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { v.kind = b.dataset.ck; capUI(box, L); });
+  box.querySelectorAll('[data-cv]').forEach(i => i.onchange = () => { v[i.dataset.cv] = i.value.trim(); capUI(box, L); });
+  box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(caps[+b.dataset.copy]).then(() => toast('Caption copied', 'ok')));
+}
 function minis() {
   const t = today(), all = M.L('mini').sort((a, b) => String(b.date).localeCompare(String(a.date))), here = location.origin + location.pathname;
   const bk = m => M.L('booking').filter(b => b.mini === m.id && !['Cancelled', 'Lost'].includes(b.status));

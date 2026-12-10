@@ -1920,3 +1920,16 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .prio .prico{font-size:20px;width:34px;text-align:center;flex:none}
 .venbox{grid-column:1/-1;background:var(--soft,#f6f1f8);border-radius:10px;padding:8px 10px;font-size:14px}.venbox a{display:inline-flex;gap:4px;align-items:center;font-weight:600}.venbox svg{width:16px;height:16px}.venbox small{display:block;white-space:pre-line;color:var(--mute);margin-top:4px}
 .tipbox{margin:12px 0 4px}.tipbox p{margin:0 0 8px;font-weight:600}.tipbox .gfam span{font-size:13px;padding:10px 6px}
+/* content studio */
+.ctgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,380px);gap:14px;align-items:start}.ctside{position:sticky;top:12px}
+@media (max-width:900px){.ctgrid{grid-template-columns:1fr}.ctside{position:static}}
+.ctpool{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;margin-top:8px;max-height:320px;overflow:auto}.ctpool img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;cursor:pointer;opacity:.85}.ctpool img.on{outline:3px solid var(--brand);outline-offset:-3px;opacity:1}
+.ctmoods{display:flex;flex-wrap:wrap;gap:6px}.ctmoods button{border:1px solid var(--line,#ddd);background:var(--card,#fff);border-radius:99px;padding:7px 12px;cursor:pointer;font:inherit}.ctmoods button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+.ctclip{display:grid;grid-template-columns:84px 1fr auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,#eee);align-items:start}
+.ctthumb{position:relative}.ctthumb img,.ctthumb video{width:84px;height:84px;object-fit:cover;border-radius:8px;background:#000;display:block}.ctthumb b{position:absolute;left:4px;top:4px;font-size:14px}
+.ctcm{display:grid;gap:6px;min-width:0}.ctcm label{font-size:13px;display:inline-flex;gap:4px;align-items:center}.ctcm input[type=number]{width:70px}.ctrange{width:100%}
+.ctbtns{display:flex;flex-direction:column;gap:4px}
+.ctcards{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;align-items:center;margin:8px 0}@media (max-width:600px){.ctcards{grid-template-columns:1fr}}
+.ctstage{background:#111;border-radius:12px;overflow:hidden;display:grid;place-items:center}.ctstage canvas{width:100%;height:auto;display:block}
+.ct9x16 canvas{max-height:62vh;width:auto;max-width:100%}
+.ctcap pre{white-space:pre-wrap;font:inherit;margin:0 0 8px}
