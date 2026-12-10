@@ -3,7 +3,7 @@
 import './styles.css';
 import { Store, getConfig } from './store.js';
 import { Model, FORMS, KINDS, REVIEW_TAGS, publicLink, galleryFiles, photoFiles, canRead, canWrite, seesMoney, fillContract } from './model.js';
-import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
+import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, socialFn, driveConfig, driveConnect, driveDisconnect, smsSave, smsOff, paySave, payOff, calSync, driveBlob, loadGIS, makeFolder, renameFolder, trashFile, uploadMany } from './drive.js';
 import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText, parseCases, casesText, parseSpeeds, speedsText, parseShirtTypes, shirtTypesText, parseShirtColours, shirtColoursText, parseShirts, shirtsText, parseSizes } from './logic.js';
 import { pageHTML, coverSpread, bookGap, pbFonts } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
@@ -179,6 +179,7 @@ function render() {
   M.refresh();
   chrome();
   venueList();
+  if (store.me && !ttChecked && /[?&]state=tt/.test(location.search)) { ttChecked = true; ttReturn(); }
   if (!store.me) {
     $('main').innerHTML = store.staff.length || store.ver > 2 ? `<div class="card"><h1>You're signed in, but not on the team yet</h1><p class="sub">Signed in as ${esc(store.email)}. Ask George to add you under Team, then pull to refresh.</p><div class="row" style="margin-top:12px"><button class="btn" id="rs">Try again</button><button class="btn" id="so2">Sign out</button></div></div>` : '<p class="empty">Loading…</p>';
     const rs = $('rs'); if (rs) rs.onclick = () => store.resync();
@@ -1287,8 +1288,66 @@ function capUI(box, L) {
 let soMod = null; const soLib = async () => soMod || (soMod = await import('./social.js'));
 const SO = () => ({ goal: 4, accounts: {}, profile: {}, ...(M.S.social || {}) });
 const saveSO = async (patch) => { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), social: { ...SO(), ...patch } } }); };
-const SO_URL = { Instagram: h => `https://instagram.com/${h}`, TikTok: h => `https://www.tiktok.com/@${h}`, Facebook: h => `https://facebook.com/${h}`, YouTube: h => `https://youtube.com/@${h}`, WhatsApp: h => `https://wa.me/${String(h).replace(/\D/g, '')}` };
+const SO_URL = { Instagram: h => `https://instagram.com/${h}`, TikTok: h => `https://www.tiktok.com/@${h}`, Facebook: h => `https://facebook.com/${h}`, YouTube: h => `https://youtube.com/@${h}`, LinkedIn: h => /^https?:/.test(h) ? h : `https://www.linkedin.com/company/${h}`, WhatsApp: h => `https://wa.me/${String(h).replace(/\D/g, '')}` };
 const SO_PLAN = [[1, 'Behind the scenes', 'Story', 'Behind the scenes'], [2, 'Tip: how to prepare for your shoot', 'Carousel', 'Tip / education'], [3, 'Reel from a recent shoot', 'Reel', 'Wedding'], [4, 'Client review image', 'Photo', 'Client review'], [5, 'Just delivered: favourites carousel', 'Carousel', 'Wedding'], [6, 'Stories from the day’s shoot', 'Story', 'Behind the scenes'], [0, 'Offer, mini sessions or open dates', 'Photo', 'Offer / promo']];
+/* ---------- automatic numbers from Instagram, YouTube and TikTok (tokens stay on the server) ---------- */
+const TT_SCOPES = 'user.info.basic,user.info.profile,user.info.stats,video.list';
+const ttRedirect = () => location.origin + location.pathname;
+let soSyncing = false, ttChecked = false, soAutoAt = 0;
+async function soSync(quiet, auto) {
+  if (soSyncing) return; soSyncing = true;
+  const L = await soLib(); let st; try { st = await driveStatus(store); } catch (e) { soSyncing = false; if (!quiet) toast(e.message, 'error'); return; }
+  const jobs = [['Instagram', 'igsync', st.ig && st.ig.on], ['YouTube', 'ytsync', st.yt && st.yt.on], ['TikTok', 'ttsync', st.tt && st.tt.on]].filter(x => x[2]);
+  if (!jobs.length) { soSyncing = false; if (auto) sessionStorage.setItem('jsnoconn', '1'); if (!quiet) toast('Connect an account first (Profile check tab).', 'error'); return; }
+  const S = SO(), accounts = { ...S.accounts }, done = [], fails = [];
+  for (const [pl, act] of jobs) {
+    try {
+      const r = await socialFn(store, act);
+      let n = 0; for (const { id, d } of L.mergeMedia(pl, M.L('spost'), r.media || [])) { if (id) M.save('spost', id, d); else M.add('spost', d); n++; }
+      accounts[pl] = L.logFollowers(accounts[pl], r.followers, today(), r.username);
+      done.push(`${pl}: ${n} posts`);
+    } catch (e) { fails.push(`${pl}: ${e.message}`); }
+  }
+  try { await saveSO({ accounts, synced: new Date().toISOString() }); } catch { /* keep going */ }
+  soSyncing = false;
+  if (!quiet || fails.length) toast([done.length ? 'Updated ' + done.join(' · ') : '', fails.join(' · ')].filter(Boolean).join(' — '), fails.length ? 'error' : 'ok');
+  if (view === 'social') render();
+}
+/** Back from TikTok's login page: ?code=…&state=… */
+async function ttReturn() {
+  const q = new URLSearchParams(location.search), code = q.get('code'), state = q.get('state');
+  if (!state || !state.startsWith('tt') || state !== sessionStorage.getItem('jsttstate')) return false;
+  sessionStorage.removeItem('jsttstate'); history.replaceState(null, '', location.pathname + '#social');
+  if (!code) { toast('TikTok was not connected: ' + (q.get('error_description') || q.get('error') || 'cancelled'), 'error'); return true; }
+  try { const r = await socialFn(store, 'ttconnect', { code, redirect: ttRedirect() }); toast(`TikTok connected${r.username ? ' as @' + r.username : ''}`, 'ok'); tabs.so = 'profile'; soSync(true); } catch (e) { toast(e.message, 'error'); }
+  return true;
+}
+async function soConnCard() {
+  const el = $('soconn'); if (!el) return;
+  let st; try { st = await driveStatus(store); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const admin = A() === 'admin', ig = st.ig || {}, yt = st.yt || {}, tt = st.tt || {};
+  const row = (name, on, who, body) => `<details class="soconn"${on ? '' : ' open'}><summary><b>${name}</b> ${on ? `<span class="chip c-green">Connected${who ? ' · ' + esc(who) : ''}</span>` : '<span class="chip c-grey">Not connected</span>'}</summary>${admin ? body : '<p class="hint">Only an admin can connect accounts.</p>'}</details>`;
+  el.innerHTML = `<h2>Automatic numbers</h2><p class="hint">Connect your accounts and the posts, views, likes, comments, saves, shares and followers fill in by themselves (every time this page opens, at most every 6 hours, or with “Sync now”). Keys stay on the server.</p>
+    ${row('Instagram', ig.on, ig.username && '@' + ig.username, `<ol class="sosteps"><li>Your Instagram must be a <b>Professional account</b> (Business or Creator): Instagram app → Settings → Account type and tools.</li><li>Go to <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a> → <b>Create app</b> → use case <b>“Manage messaging & content on Instagram”</b> → type Business.</li><li>In the app: <b>Instagram → API setup with Instagram business login</b> → <b>Add account</b> (log in to your Instagram) → <b>Generate token</b>. Copy it.</li><li>Paste it here and press Connect. Your app can stay in development mode: it only reads your own account.</li></ol>
+      <div class="row" style="gap:6px"><input id="igtok" type="password" placeholder="Paste the Instagram access token" style="flex:1" autocomplete="off"><button class="btn pri" id="igsave">Connect</button>${ig.on ? '<button class="btn" id="igoff">Disconnect</button>' : ''}</div>${ig.on && ig.expires ? `<p class="hint">Token renews itself weekly (next expiry ${esc(new Date(ig.expires).toLocaleDateString('en-GB'))}).</p>` : ''}`)}
+    ${row('YouTube', yt.on, yt.title, `<ol class="sosteps"><li>Open <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> in the same Google Cloud project you use for Drive → <b>Enable</b>.</li><li><b>APIs & Services → Credentials → Create credentials → API key</b>. Restrict it to “YouTube Data API v3”.</li><li>Paste the key and your channel handle (e.g. @joseimediahub).</li></ol>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="ytkey" type="password" placeholder="${yt.on ? 'Key saved (paste to change)' : 'YouTube API key'}" style="flex:1;min-width:180px" autocomplete="off"><input id="ythandle" placeholder="@handle" value="${esc(yt.handle || '')}" style="width:160px"><button class="btn pri" id="ytsave">Connect</button>${yt.on ? '<button class="btn" id="ytoff">Disconnect</button>' : ''}</div>`)}
+    ${row('TikTok', tt.on, tt.username && '@' + tt.username, `<ol class="sosteps"><li>Go to <a href="https://developers.tiktok.com/apps" target="_blank" rel="noopener">developers.tiktok.com</a> → <b>Manage apps → Connect an app</b>.</li><li>Add products <b>Login Kit</b> and the scopes <b>user.info.basic, user.info.profile, user.info.stats, video.list</b>.</li><li>Under Login Kit, add this <b>Redirect URI</b>: <code>${esc(ttRedirect())}</code> (and under Web, the site <code>${esc(location.origin)}</code>).</li><li>Switch the app to <b>Sandbox</b>, add your TikTok account under <b>Target users</b>. (No review needed for your own account.)</li><li>Copy the <b>Client key</b> and <b>Client secret</b> here, press Save, then <b>Log in with TikTok</b>.</li></ol>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="ttkey" placeholder="Client key" value="${esc(tt.clientKey || '')}" style="flex:1;min-width:160px" autocomplete="off"><input id="ttsec" type="password" placeholder="${tt.set ? 'Secret saved (paste to change)' : 'Client secret'}" style="flex:1;min-width:160px" autocomplete="off"><button class="btn" id="ttsave">Save</button>${tt.set ? '<button class="btn pri" id="ttgo">Log in with TikTok</button>' : ''}${tt.set ? '<button class="btn" id="ttoff">Disconnect</button>' : ''}</div>`)}
+    <details class="soconn"><summary><b>LinkedIn and Facebook</b> <span class="chip c-grey">By hand</span></summary><p class="hint">LinkedIn only gives page numbers to approved marketing partners, so log LinkedIn posts and followers by hand (New post, and the follower boxes below). Facebook page numbers need a Facebook page connected through a Meta app with app review; log them by hand for now.</p></details>`;
+  if (!admin) return;
+  const act = (id, fn) => { const b = $(id); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 'error'); } b.disabled = false; }; };
+  act('igsave', async () => { const r = await socialFn(store, 'ig', { token: $('igtok').value }); toast(`Instagram connected: @${r.username} (${r.followers} followers)`, 'ok'); await soSync(true); soConnCard(); });
+  act('igoff', async () => { if (!confirm('Disconnect Instagram? Numbers already saved stay.')) return; await socialFn(store, 'off-ig'); soConnCard(); });
+  act('ytsave', async () => { const r = await socialFn(store, 'yt', { key: $('ytkey').value, handle: $('ythandle').value }); toast(`YouTube connected: ${r.title} (${r.followers} subscribers)`, 'ok'); await soSync(true); soConnCard(); });
+  act('ytoff', async () => { if (!confirm('Disconnect YouTube?')) return; await socialFn(store, 'off-yt'); soConnCard(); });
+  act('ttsave', async () => { await socialFn(store, 'tt', { clientKey: $('ttkey').value, secret: $('ttsec').value }); toast('Saved. Now press “Log in with TikTok”.', 'ok'); soConnCard(); });
+  act('ttoff', async () => { if (!confirm('Disconnect TikTok?')) return; await socialFn(store, 'off-tt'); soConnCard(); });
+  act('ttgo', async () => {
+    const state = 'tt' + Math.random().toString(36).slice(2, 12); sessionStorage.setItem('jsttstate', state);
+    location.href = `https://www.tiktok.com/v2/auth/authorize/?client_key=${encodeURIComponent(tt.clientKey)}&scope=${encodeURIComponent(TT_SCOPES)}&response_type=code&redirect_uri=${encodeURIComponent(ttRedirect())}&state=${state}`;
+  });
+}
 function social() {
   return `<div class="ph"><div><h1>Social media</h1><p class="sub">Plan your posts, log how they do, see what brings clients, and set up your profiles to win more bookings</p></div><button class="btn pri" id="sonew">${ic('plus')}New post</button></div>
     ${tabBar('so', [['dash', '📊 Dashboard'], ['plan', '🗓️ Planner'], ['posts', '📝 Posts'], ['profile', '✅ Profile check']], 'dash')}<div id="sobody"><p class="hint">Loading…</p></div>`;
@@ -1312,7 +1371,9 @@ social.after = async () => {
       if (!p || posts.some(x => x.date === iso)) continue; M.add('spost', { date: iso, time: '19:00', platform: 'Instagram', type: p[2], topic: p[3], title: p[1], status: 'Planned' }); made++; }
     toast(made ? `${made} posts planned for next week` : 'Next week is already planned', 'ok'); render();
   };
-  if (tab === 'profile') soProfileWire(L, S);
+  if (tab === 'profile') { soProfileWire(L, S); soConnCard(); }
+  const sy = $('sosync'); if (sy) sy.onclick = () => { sessionStorage.removeItem('jsnoconn'); sy.disabled = true; sy.textContent = 'Syncing…'; soSync(false); };
+  if (!soSyncing && !sessionStorage.getItem('jsnoconn') && Date.now() - soAutoAt > 6 * 3600e3 && (!S.synced || Date.now() - Date.parse(S.synced) > 6 * 3600e3)) { soAutoAt = Date.now(); soSync(true, true); }
 };
 const pct = x => `${(x * 100).toFixed(1)}%`;
 const delta = (a, b) => !b ? '' : `<em class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a - b) / b * 100))}%</em>`;
@@ -1320,7 +1381,7 @@ function soDash(L, st, S) {
   const n = st.now, b = st.before, adv = L.advice(st, S.profile), tbl = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><table class="sotbl"><tr><th></th><th>Posts</th><th>Avg score</th><th>Eng. rate</th><th>Enquiries</th></tr>${rows.slice(0, 6).map((r, i) => `<tr${i === 0 ? ' class="best"' : ''}><td>${esc(r.k)}</td><td>${r.posts}</td><td>${r.avg.toFixed(0)}</td><td>${r.rate ? pct(r.rate) : '–'}</td><td>${r.leads}</td></tr>`).join('')}</table></section>` : '';
   const tile = (l, v, f) => `<div class="stat"><div class="t"><div><div class="l">${l}</div><div class="v">${v}</div></div></div><div class="f">${f}</div></div>`;
   const fol = st.followers;
-  return `<div class="stats mb">${tile('Posts (30 days)', n.posts, `${delta(n.posts, b.posts)} goal ${st.goal}/week`)}${tile('Views (30 days)', n.views.toLocaleString(), delta(n.views, b.views))}${tile('Engagement rate', n.views ? pct(n.rate) : '–', 'likes, comments, shares, saves per view')}${tile('Enquiries from social', st.recentEnq, `bookings with a social source, 30 days · ${n.leads} logged on posts`)}${tile('Followers', fol.length ? fol.reduce((s, f) => s + (f.n || 0), 0).toLocaleString() : '–', fol.map(f => `${f.platform} ${f.n ?? '?'}${f.change ? ` (${f.change > 0 ? '+' : ''}${f.change})` : ''}`).join(' · ') || '<a href="#social" data-tabgo="so:profile">Add your accounts</a>')}</div>
+  return `<div class="row mb" style="gap:8px;align-items:center"><button class="btn sm" id="sosync">↻ Sync now</button><small class="hint">${S.synced ? `Numbers from Instagram, YouTube and TikTok last updated ${esc(ago(S.synced))}` : 'Connect your accounts under Profile check to fill the numbers in by themselves.'}</small></div><div class="stats mb">${tile('Posts (30 days)', n.posts, `${delta(n.posts, b.posts)} goal ${st.goal}/week`)}${tile('Views (30 days)', n.views.toLocaleString(), delta(n.views, b.views))}${tile('Engagement rate', n.views ? pct(n.rate) : '–', 'likes, comments, shares, saves per view')}${tile('Enquiries from social', st.recentEnq, `bookings with a social source, 30 days · ${n.leads} logged on posts`)}${tile('Followers', fol.length ? fol.reduce((s, f) => s + (f.n || 0), 0).toLocaleString() : '–', fol.map(f => `${f.platform} ${f.n ?? '?'}${f.change ? ` (${f.change > 0 ? '+' : ''}${f.change})` : ''}`).join(' · ') || '<a href="#social" data-tabgo="so:profile">Add your accounts</a>')}</div>
     <div class="sogrid"><section class="card"><h2>What to do next</h2><ol class="soadv">${adv.map(([p, t]) => `<li class="p${p}">${esc(t)}</li>`).join('')}</ol></section>
     <section class="card"><h2>Posting rhythm</h2><div class="soweeks">${[...st.weeks].reverse().map((w, i) => `<div><i style="height:${Math.min(100, w / Math.max(st.goal, 1) * 100)}%" class="${w >= st.goal ? 'ok' : ''}"></i><small>${i === 3 ? 'This week' : `${3 - i} wk ago`}</small><b>${w}</b></div>`).join('')}</div><p class="hint">Goal: ${st.goal} posts a week. ${st.planned.length} planned ahead.</p><button class="btn sm" data-tabgo="so:plan">Open the planner</button></section></div>
     ${st.bySource.length ? `<section class="card mb"><h2>Which platform brings paying clients</h2><table class="sotbl"><tr><th></th><th>Enquiries</th><th>Booked</th><th>Paid so far</th></tr>${st.bySource.map(r => `<tr><td>${r.platform}</td><td>${r.enquiries}</td><td>${r.won}</td><td>${fmt(r.paid)}</td></tr>`).join('')}</table><p class="hint">From the “Enquiry source” on bookings.</p></section>` : ''}
@@ -1338,12 +1399,12 @@ function soPlan(L, posts) {
 }
 function soPosts(posts) {
   const all = [...posts].sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  return `<section class="card">${all.length ? `<table class="sotbl wide"><tr><th>Date</th><th>Post</th><th>Status</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Saves</th><th>Follows</th><th>Enquiries</th></tr>${all.map(p => `<tr data-sp="${p.id}" style="cursor:pointer"><td>${esc(p.date || '')}</td><td><b>${esc(p.title || p.topic || 'Post')}</b><br><small>${esc([p.platform, p.type].filter(Boolean).join(' · '))}</small></td><td>${esc(p.status || '')}</td>${['views', 'likes', 'comments', 'shares', 'saves', 'follows', 'leads'].map(k => `<td>${p[k] !== undefined && p[k] !== '' ? (+p[k]).toLocaleString() : '–'}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="empty">No posts logged yet. Add the posts you put up, then fill in their numbers from the app’s insights a few days later.</p>'}</section>`;
+  return `<section class="card">${all.length ? `<table class="sotbl wide"><tr><th>Date</th><th>Post</th><th>Status</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Saves</th><th>Follows</th><th>Enquiries</th></tr>${all.map(p => `<tr data-sp="${p.id}" style="cursor:pointer"><td>${esc(p.date || '')}</td><td class="sopt">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div><b>${esc(p.title || p.topic || 'Post')}</b><br><small>${esc([p.platform, p.type, p.ext ? 'auto' : ''].filter(Boolean).join(' · '))}</small></div></td><td>${esc(p.status || '')}</td>${['views', 'likes', 'comments', 'shares', 'saves', 'follows', 'leads'].map(k => `<td>${p[k] !== undefined && p[k] !== '' ? (+p[k]).toLocaleString() : '–'}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="empty">No posts logged yet. Add the posts you put up, then fill in their numbers from the app’s insights a few days later.</p>'}</section>`;
 }
 function soProfile(L, S, st) {
   const done = L.PROFILE_CHECKS.filter(([k]) => S.profile[k]).length, biz = M.biz || {};
   const bio = `${biz.name || 'jOsei Media Hub'} | Photographer & Videographer\n📸 Weddings · Portraits · Events · Corporate\n📍 Bolgatanga, Upper East · travels across Ghana\n✨ Your Precious Memories: Our Priority\n👇 Book / prices: ${biz.whatsapp ? 'WhatsApp ' + biz.whatsapp : 'link below'}`;
-  return `<div class="sogrid"><section class="card"><h2>Your accounts</h2><p class="hint">Add your @handles and update the follower count now and then (e.g. every Monday) to see growth.</p>
+  return `<section class="card mb" id="soconn"><p class="hint">Loading connections…</p></section><div class="sogrid"><section class="card"><h2>Your accounts</h2><p class="hint">Add your @handles and update the follower count now and then (e.g. every Monday) to see growth.</p>
       <div class="form">${L.PLATFORMS.map(pl => { const a = S.accounts[pl] || {}, last = (a.log || []).slice(-1)[0]; return `<div class="soacc"><b>${pl}</b><input data-soh="${pl}" value="${esc(a.handle || '')}" placeholder="${pl === 'WhatsApp' ? 'Business number' : '@handle'}"><input data-sof="${pl}" inputmode="numeric" placeholder="Followers${last ? ' (' + last.n + ')' : ''}">${a.handle && SO_URL[pl] ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(SO_URL[pl](a.handle.replace(/^@/, '')))}">Open</a>` : ''}</div>`; }).join('')}
       <label class="fld"><span>Posting goal (posts per week)</span><input id="sogoal" type="number" min="1" max="21" value="${+S.goal || 4}"></label></div><button class="btn pri" id="soacsave" style="margin-top:8px">Save accounts</button></section>
     <section class="card"><h2>Bio that brings bookings</h2><pre class="sobio">${esc(bio)}</pre><button class="btn sm" id="sobiocp">Copy bio</button><p class="hint">Instagram bios allow 150 characters: shorten if needed. Put your Links page (Links & QR) as the link.</p></section></div>

@@ -1,7 +1,7 @@
 // Social media: work out what is working from the posts the studio logs, and what to change.
 // Pure functions (no page, no network) so they can be tested.
 
-export const PLATFORMS = ['Instagram', 'TikTok', 'Facebook', 'WhatsApp', 'YouTube'];
+export const PLATFORMS = ['Instagram', 'TikTok', 'Facebook', 'YouTube', 'LinkedIn', 'WhatsApp'];
 export const POST_TYPES = ['Reel', 'Carousel', 'Photo', 'Story', 'Video', 'Status', 'Live'];
 export const TOPICS = ['Wedding', 'Birthday', 'Family / baby', 'Portrait', 'Event / corporate', 'Behind the scenes', 'Offer / promo', 'Client review', 'Tip / education', 'Other'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -97,3 +97,40 @@ export const PROFILE_CHECKS = [
   ['reply', 'Reply to comments and DMs within a few hours', 'Fast replies win bookings and push your posts higher.'],
   ['location', 'Location on posts (Bolgatanga, Upper East, the venue)', 'Helps local people find you.'],
 ];
+
+/* ---------- automatic numbers: turn what Instagram / YouTube / TikTok send into post rows ---------- */
+const TOPIC_WORDS = [['Wedding', /wedding|bride|groom|marriage|engag|proposal|traditional|💍/i], ['Birthday', /birthday|bday|🎂/i], ['Family / baby', /family|baby|newborn|naming|outdooring|maternity|kids?\b/i],
+  ['Portrait', /portrait|headshot|profile|model|fashion|photoshoot/i], ['Event / corporate', /conference|workshop|ngo|corporate|event|summit|launch|graduation|dinner|award/i],
+  ['Behind the scenes', /behind the scenes|\bbts\b/i], ['Offer / promo', /offer|discount|promo|book now|mini session|bookings? open|slots?/i], ['Client review', /review|testimonial|client love/i], ['Tip / education', /\btips?\b|how to|guide/i]];
+export const guessTopic = text => (TOPIC_WORDS.find(([, re]) => re.test(text || '')) || ['Other'])[0];
+const TYPE = { REELS: 'Reel', CAROUSEL_ALBUM: 'Carousel', IMAGE: 'Photo', VIDEO: 'Video', STORY: 'Story', SHORT: 'Reel' };
+/**
+ * platform: 'Instagram' | 'YouTube' | 'TikTok'; media: items from the server; posts: existing spost rows.
+ * Returns [{ id (existing row id or null), d (fields to save) }]. Numbers are overwritten; the studio's own title, topic and enquiries are kept.
+ * A planned post on the same day and platform (not yet linked) is matched and marked Posted.
+ */
+export function mergeMedia(platform, posts, media) {
+  const out = [], key = p => p.ext, byExt = new Map(posts.filter(key).map(p => [p.ext, p])), used = new Set();
+  for (const m of media) {
+    const ext = `${platform}:${m.id}`, dt = new Date(m.ts), date = isNaN(dt) ? '' : dt.toISOString().slice(0, 10), time = isNaN(dt) ? '' : dt.toISOString().slice(11, 16);
+    let row = byExt.get(ext);
+    if (!row) row = posts.find(p => !p.ext && !used.has(p.id) && p.platform === platform && p.date === date && p.status !== 'Posted');
+    if (row) used.add(row.id);
+    const cap = String(m.caption || ''), first = cap.split('\n').map(s => s.trim()).find(Boolean) || '';
+    const type = platform === 'TikTok' ? 'Video' : TYPE[m.product === 'REELS' ? 'REELS' : m.product === 'STORY' ? 'STORY' : m.type] || 'Photo';
+    const num = v => (v === null || v === undefined ? '' : Math.max(0, +v || 0));
+    const d = { ext, platform, status: 'Posted', date, time, type, link: m.link || '', thumb: m.thumb || '', caption: cap.slice(0, 2200),
+      views: num(m.views ?? m.reach), likes: num(m.likes), comments: num(m.comments), shares: num(m.shares), saves: num(m.saves), follows: num(m.follows), synced: new Date().toISOString().slice(0, 10) };
+    if (!row || !row.title) d.title = (first.length > 70 ? first.slice(0, 67) + '…' : first) || `${platform} ${type.toLowerCase()}`;
+    if (!row || !row.topic) d.topic = guessTopic(cap);
+    if (row && row.views !== undefined && row.views !== '' && d.views === '' ) delete d.views;
+    out.push({ id: row ? row.id : null, d });
+  }
+  return out;
+}
+/** Add today's follower count to a platform's log (one entry per day, at most two years). */
+export function logFollowers(acc = {}, n, today, handle) {
+  const a = { ...acc }; if (handle) a.handle = String(handle).replace(/^@/, '');
+  if (n !== null && n !== undefined && +n >= 0) a.log = [...(a.log || []).filter(x => x.date !== today), { date: today, n: +n }].slice(-730);
+  return a;
+}

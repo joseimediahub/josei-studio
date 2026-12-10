@@ -30,3 +30,31 @@ describe('social stats', () => {
     expect(advice(socialStats({ today: '2026-12-10' }), full).some(x => /Profile set-up/.test(x[1]))).toBe(false);
   });
 });
+
+import { mergeMedia, guessTopic, logFollowers } from '../src/social.js';
+describe('automatic numbers', () => {
+  it('guesses the topic from the caption', () => {
+    expect(guessTopic('Ama & Kofi traditional wedding 💍')).toBe('Wedding');
+    expect(guessTopic('Mini sessions are open, book now')).toBe('Offer / promo');
+    expect(guessTopic('sunset')).toBe('Other');
+  });
+  it('makes new rows, updates linked ones and fills a planned post', () => {
+    const posts = [{ id: 'a', ext: 'Instagram:1', title: 'My title', topic: 'Birthday', leads: 3, views: 10 }, { id: 'b', platform: 'Instagram', date: '2026-12-05', status: 'Planned', title: 'Reel plan' }];
+    const media = [{ id: '1', ts: '2026-12-01T18:30:00+0000', type: 'VIDEO', product: 'REELS', caption: 'Wedding day', reach: 500, views: 900, likes: 40, comments: 3, saves: 5, shares: 2 },
+      { id: '2', ts: '2026-12-05T19:00:00+0000', type: 'IMAGE', product: 'FEED', caption: 'Birthday shoot\nmore', likes: 7, reach: 100, views: null },
+      { id: '3', ts: '2026-12-07T08:00:00+0000', type: 'CAROUSEL_ALBUM', caption: '', likes: 1 }];
+    const r = mergeMedia('Instagram', posts, media);
+    expect(r[0]).toMatchObject({ id: 'a', d: { views: 900, likes: 40, type: 'Reel', status: 'Posted', time: '18:30' } });
+    expect(r[0].d.title).toBeUndefined(); expect(r[0].d.topic).toBeUndefined();
+    expect(r[1]).toMatchObject({ id: 'b', d: { ext: 'Instagram:2', views: 100, type: 'Photo', date: '2026-12-05' } }); expect(r[1].d.title).toBeUndefined();
+    expect(r[2]).toMatchObject({ id: null, d: { type: 'Carousel', title: 'Instagram carousel', topic: 'Other' } });
+  });
+  it('TikTok and YouTube shorts get the right type', () => {
+    expect(mergeMedia('TikTok', [], [{ id: 'x', ts: '2026-12-01T00:00:00Z', views: 5 }])[0].d.type).toBe('Video');
+    expect(mergeMedia('YouTube', [], [{ id: 'y', ts: '2026-12-01T00:00:00Z', type: 'SHORT' }])[0].d.type).toBe('Reel');
+  });
+  it('logs followers once a day', () => {
+    let a = logFollowers({}, 100, '2026-12-09', '@josei'); a = logFollowers(a, 105, '2026-12-10'); a = logFollowers(a, 107, '2026-12-10');
+    expect(a).toEqual({ handle: 'josei', log: [{ date: '2026-12-09', n: 100 }, { date: '2026-12-10', n: 107 }] });
+  });
+});

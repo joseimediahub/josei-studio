@@ -1956,3 +1956,5 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 /* client reel in the public gallery */
 .cgmoods{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.cgmoods button{border:1px solid #ccc;background:#fff;border-radius:99px;padding:7px 12px;font:inherit;cursor:pointer}.cgmoods button[aria-pressed=true]{background:#222;color:#fff;border-color:#222}
 .cgrow{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:10px}.cgrow .cgskip{margin:0 auto 0 0}
+.soconn{border-top:1px solid var(--line,#eee);padding:8px 0}.soconn summary{cursor:pointer;display:flex;gap:8px;align-items:center}.sosteps{margin:8px 0;padding-left:20px;font-size:14px;display:grid;gap:4px}.sosteps code{font-size:12px;background:var(--bg,#f3f0f6);padding:1px 4px;border-radius:4px;word-break:break-all}
+.sopt{display:flex;gap:8px;align-items:center}.sopt img{width:40px;height:40px;object-fit:cover;border-radius:6px;flex:none}

@@ -38,6 +38,7 @@ export const driveConfig = (store, clientId, secret) => fn(store, { action: 'con
 export const driveDisconnect = store => fn(store, { action: 'disconnect' });
 export const smsSave = (store, key, sender, test) => fn(store, { action: 'sms', key, sender, test });
 export const smsOff = store => fn(store, { action: 'off-sms' });
+export const socialFn = (store, action, body = {}) => fn(store, { action, ...body });
 /** Put a booking on George's Google Calendar (or take it off when cancelled). */
 export const calSync = (store, b) => fn(store, { action: 'cal', b });
 export const paySave = (store, secret) => fn(store, { action: 'paystack', secret });

@@ -8,6 +8,11 @@
 //   token                       → { token, expires, root }  for uploads
 //   disconnect                    admin only
 //   sms { key, sender, test }     admin only: save the Arkesel SMS key for gallery phone codes (key stays on the server)
+//   ig { token } / off-ig         admin only: save the Instagram access token (Instagram API with Instagram Login)
+//   igsync                      → { username, followers, media: [...] } the latest posts with their numbers
+//   yt { key, handle } / off-yt   admin only: YouTube Data API key + channel handle;  ytsync → channel and video numbers
+//   tt { clientKey, secret }      admin only: TikTok developer app;  ttconnect { code, redirect } finishes the login;  off-tt
+//   ttsync                      → TikTok followers and video numbers
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -55,6 +60,59 @@ async function ensureRoot(token: string): Promise<string> {
   return id;
 }
 
+
+/* ---------- Instagram (Instagram API with Instagram Login): the token stays here, the app gets only numbers ---------- */
+const IG = 'https://graph.instagram.com/v22.0';
+async function igGet(path: string, token: string) {
+  const r = await fetch(`${path.startsWith('http') ? path : IG + path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error?.message || `Instagram answered ${r.status}`);
+  return j;
+}
+async function igToken() {
+  const s = await getPrivate('ig'); if (!s?.token) throw new Error('Instagram is not connected yet.');
+  // a long-lived token lasts 60 days; refresh it once a week so it never runs out
+  if (Date.now() - (+s.refreshed || 0) > 7 * 864e5) {
+    try { const j = await igGet('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token', s.token); if (j.access_token) { s.token = j.access_token; s.expires = Date.now() + (+j.expires_in || 0) * 1000; } s.refreshed = Date.now(); await setPrivate('ig', s); } catch { /* too new to refresh, or expired: keep */ }
+  }
+  return s;
+}
+async function igInsights(id: string, token: string) {
+  for (const m of ['reach,saved,shares,views,follows', 'reach,saved,shares,views', 'reach,saved,shares', 'reach,saved', 'reach']) {
+    try { const j = await igGet(`/${id}/insights?metric=${m}`, token); const o: Record<string, number> = {}; for (const x of j.data || []) o[x.name] = +(x.values?.[0]?.value ?? x.total_value?.value ?? 0) || 0; return o; } catch { /* try fewer metrics */ }
+  }
+  return {};
+}
+
+/* ---------- YouTube (Data API v3 with an API key: public numbers of the studio's channel) ---------- */
+async function ytGet(path: string, key: string) {
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}&key=${encodeURIComponent(key)}`); const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error?.message || `YouTube answered ${r.status}`); return j;
+}
+async function ytChannel(key: string, handle: string) {
+  const h = handle.trim().replace(/^https?:\/\/(www\.)?youtube\.com\//, '').replace(/^@/, '');
+  const q = /^UC[\w-]{20,}$/.test(h) ? `id=${h}` : `forHandle=${encodeURIComponent('@' + h)}`;
+  const j = await ytGet(`channels?part=snippet,statistics,contentDetails&${q}`, key);
+  const c = j.items?.[0]; if (!c) throw new Error('No YouTube channel with that handle.'); return c;
+}
+/* ---------- TikTok (Login Kit + Display API: the studio's own account) ---------- */
+const TT = 'https://open.tiktokapis.com/v2';
+async function ttTokenCall(form: Record<string, string>) {
+  const r = await fetch(`${TT}/oauth/token/`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'cache-control': 'no-cache' }, body: new URLSearchParams(form) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error_description || j.error || `TikTok answered ${r.status}`); return j;
+}
+async function ttAccess() {
+  const s = await getPrivate('tt'); if (!s?.refresh) throw new Error('TikTok is not connected yet.');
+  if (!s.access || Date.now() > (+s.accessExp || 0) - 120000) {
+    const j = await ttTokenCall({ client_key: s.clientKey, client_secret: s.secret, grant_type: 'refresh_token', refresh_token: s.refresh });
+    s.access = j.access_token; s.accessExp = Date.now() + (+j.expires_in || 86400) * 1000; if (j.refresh_token) s.refresh = j.refresh_token; await setPrivate('tt', s);
+  }
+  return s;
+}
+async function ttApi(path: string, access: string, body?: unknown) {
+  const r = await fetch(`${TT}${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok || (j.error && j.error.code && j.error.code !== 'ok')) throw new Error(j.error?.message || `TikTok answered ${r.status}`); return j.data || {};
+}
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
@@ -69,8 +127,8 @@ Deno.serve(async req => {
 
   try {
     if (b.action === 'status') {
-      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack');
-      return reply(200, { pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
+      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack'), ig = await getPrivate('ig'), yt = await getPrivate('yt'), tt = await getPrivate('tt');
+      return reply(200, { yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -105,6 +163,45 @@ Deno.serve(async req => {
         try { await send(to, msg(c)); sent++; } catch (e) { failed++; await db.from('studio_rows').update({ data: { key: `promo:${camp}:${r.id}`, to, text: msg(c), what: `Promo · ${callName(c)}`, at: new Date().toISOString(), error: (e as Error).message } }).eq('id', `rl:promo:${camp}:${r.id}`); }
       }
       return reply(200, { ok: true, sent, failed, skipped });
+    }
+    // Instagram numbers: any team member who opens the Social media page may sync; only the admin connects.
+    if (b.action === 'igsync') {
+      const s = await igToken(), tok = s.token;
+      const me = await igGet('/me?fields=user_id,username,account_type,followers_count,media_count', tok);
+      const media: Record<string, any>[] = []; let next = `/me/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count&limit=50`;
+      const since = Date.now() - Math.min(365, Math.max(7, +b.days || 120)) * 864e5;
+      while (next && media.length < 150) { const j = await igGet(next, tok); for (const m of j.data || []) { if (Date.parse(m.timestamp) < since) { next = ''; break; } media.push(m); } if (next) next = j.paging?.next || ''; }
+      const out: Record<string, any>[] = [];
+      for (let i = 0; i < media.length; i += 6) {
+        const part = await Promise.all(media.slice(i, i + 6).map(async m => { const n = await igInsights(m.id, tok); return { id: m.id, ts: m.timestamp, type: m.media_type, product: m.media_product_type, caption: String(m.caption || '').slice(0, 2200), link: m.permalink, thumb: m.thumbnail_url || (m.media_type === 'IMAGE' || m.media_type === 'CAROUSEL_ALBUM' ? m.media_url : ''), likes: +m.like_count || 0, comments: +m.comments_count || 0, reach: n.reach ?? null, views: n.views ?? null, saves: n.saved ?? null, shares: n.shares ?? null, follows: n.follows ?? null }; }));
+        out.push(...part);
+      }
+      s.synced = Date.now(); s.username = me.username; await setPrivate('ig', s);
+      return reply(200, { username: me.username, type: me.account_type, followers: +me.followers_count || 0, count: +me.media_count || 0, media: out, expires: s.expires || null });
+    }
+    if (b.action === 'ytsync') {
+      const s = await getPrivate('yt'); if (!s?.key) throw new Error('YouTube is not connected yet.');
+      const c = await ytChannel(s.key, s.channel || s.handle), up = c.contentDetails?.relatedPlaylists?.uploads;
+      const ids: string[] = []; let page = '';
+      while (up && ids.length < 100) { const j = await ytGet(`playlistItems?part=contentDetails&maxResults=50&playlistId=${up}${page ? '&pageToken=' + page : ''}`, s.key); ids.push(...(j.items || []).map((x: any) => x.contentDetails.videoId)); page = j.nextPageToken || ''; if (!page) break; }
+      const media: Record<string, any>[] = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const j = await ytGet(`videos?part=snippet,statistics,contentDetails&id=${ids.slice(i, i + 50).join(',')}`, s.key);
+        for (const v of j.items || []) { const d = String(v.contentDetails?.duration || ''), sec = (+(/(\d+)H/.exec(d)?.[1] || 0)) * 3600 + (+(/(\d+)M/.exec(d)?.[1] || 0)) * 60 + (+(/(\d+)S/.exec(d)?.[1] || 0));
+          media.push({ id: v.id, ts: v.snippet.publishedAt, type: sec && sec <= 180 ? 'SHORT' : 'VIDEO', caption: `${v.snippet.title}\n${String(v.snippet.description || '').slice(0, 1500)}`, link: `https://youtu.be/${v.id}`, thumb: v.snippet.thumbnails?.medium?.url || '', views: +v.statistics.viewCount || 0, likes: +v.statistics.likeCount || 0, comments: +v.statistics.commentCount || 0 }); }
+      }
+      return reply(200, { username: c.snippet.customUrl || c.snippet.title, followers: +c.statistics.subscriberCount || 0, count: +c.statistics.videoCount || 0, media });
+    }
+    if (b.action === 'ttsync') {
+      const s = await ttAccess();
+      const u = (await ttApi('/user/info/?fields=open_id,display_name,username,follower_count,likes_count,video_count', s.access)).user || {};
+      const media: Record<string, any>[] = []; let cursor: number | undefined, more = true;
+      while (more && media.length < 100) {
+        const d = await ttApi('/video/list/?fields=id,create_time,title,video_description,share_url,cover_image_url,view_count,like_count,comment_count,share_count,duration', s.access, { max_count: 20, ...(cursor ? { cursor } : {}) });
+        for (const v of d.videos || []) media.push({ id: v.id, ts: new Date((+v.create_time || 0) * 1000).toISOString(), type: 'VIDEO', caption: String(v.video_description || v.title || '').slice(0, 2200), link: v.share_url, thumb: v.cover_image_url || '', views: +v.view_count || 0, likes: +v.like_count || 0, comments: +v.comment_count || 0, shares: +v.share_count || 0 });
+        more = !!d.has_more && (d.videos || []).length > 0; cursor = d.cursor;
+      }
+      return reply(200, { username: u.username || u.display_name || '', followers: +u.follower_count || 0, count: +u.video_count || 0, media });
     }
     if (!admin) return reply(403, { error: 'Only an admin can change the Google Drive connection.' });
 
@@ -180,6 +277,41 @@ Deno.serve(async req => {
       if (!r.ok) { const j = await r.json().catch(() => ({})); return reply(400, { error: 'Google Calendar said: ' + (j.error?.message || r.status) }); }
       return reply(200, { ok: true });
     }
+    if (b.action === 'ig') {
+      const token = String(b.token || '').trim().replace(/\s+/g, '');
+      if (token.length < 40) return reply(400, { error: 'Paste the whole access token from the Meta app dashboard.' });
+      let me: Record<string, any>;
+      try { me = await igGet('/me?fields=user_id,username,account_type,followers_count', token); } catch (e) { return reply(400, { error: 'Instagram did not accept that token: ' + (e as Error).message }); }
+      const s: Record<string, any> = { token, username: me.username, user: me.user_id, saved: Date.now(), refreshed: 0 };
+      try { const j = await igGet('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token', token); if (j.access_token) { s.token = j.access_token; s.expires = Date.now() + (+j.expires_in || 0) * 1000; s.refreshed = Date.now(); } } catch { /* a brand-new token can only be refreshed after 24 hours */ }
+      await setPrivate('ig', s);
+      return reply(200, { ok: true, username: me.username, type: me.account_type, followers: +me.followers_count || 0 });
+    }
+    if (b.action === 'off-ig') { await setPrivate('ig', {}); return reply(200, { ok: true }); }
+    if (b.action === 'yt') {
+      const key = String(b.key || '').trim() || (await getPrivate('yt'))?.key || '', handle = String(b.handle || '').trim();
+      if (!key || !handle) return reply(400, { error: 'Paste the YouTube API key and your channel handle (e.g. @joseimediahub).' });
+      let c: Record<string, any>; try { c = await ytChannel(key, handle); } catch (e) { return reply(400, { error: 'YouTube said: ' + (e as Error).message }); }
+      await setPrivate('yt', { key, handle, channel: c.id, title: c.snippet.title });
+      return reply(200, { ok: true, title: c.snippet.title, followers: +c.statistics.subscriberCount || 0 });
+    }
+    if (b.action === 'off-yt') { await setPrivate('yt', {}); return reply(200, { ok: true }); }
+    if (b.action === 'tt') {
+      const old = await getPrivate('tt') || {}, clientKey = String(b.clientKey || '').trim(), secret = String(b.secret || '').trim() || old.secret || '';
+      if (!clientKey || !secret) return reply(400, { error: 'Paste the TikTok client key and client secret.' });
+      await setPrivate('tt', { ...(old.clientKey === clientKey ? old : {}), clientKey, secret });
+      return reply(200, { ok: true });
+    }
+    if (b.action === 'ttconnect') {
+      const s = await getPrivate('tt'); if (!s?.clientKey) return reply(400, { error: 'Save the TikTok client key and secret first.' });
+      let j: Record<string, any>; try { j = await ttTokenCall({ client_key: s.clientKey, client_secret: s.secret, code: String(b.code || ''), grant_type: 'authorization_code', redirect_uri: String(b.redirect || '') }); } catch (e) { return reply(400, { error: 'TikTok said: ' + (e as Error).message }); }
+      const n = { ...s, access: j.access_token, accessExp: Date.now() + (+j.expires_in || 86400) * 1000, refresh: j.refresh_token, openId: j.open_id, scope: j.scope };
+      await setPrivate('tt', n);
+      let name = ''; try { name = ((await ttApi('/user/info/?fields=display_name,username', n.access)).user || {}).username || ''; } catch { /* scope may be missing */ }
+      n.username = name; await setPrivate('tt', n);
+      return reply(200, { ok: true, username: name, scope: j.scope });
+    }
+    if (b.action === 'off-tt') { await setPrivate('tt', {}); return reply(200, { ok: true }); }
     if (b.action === 'off-sms') { await setPrivate('sms', {}); return reply(200, { ok: true }); }
     // Paystack (online MoMo / card payments): admin pastes the secret key; it is checked with Paystack and kept here.
     if (b.action === 'paystack' || b.action === 'off-paystack') {
