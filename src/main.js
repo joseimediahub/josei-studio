@@ -2320,6 +2320,34 @@ reviews.after = () => { reviews.after2(); document.querySelectorAll('[data-rvd]'
 /* ==========================================================
    Reports
    ========================================================== */
+/* Cost of doing business (like CloudSpot's calculator): what each shoot really costs, and the lowest price that pays you. */
+function codbSheet() {
+  const t = today(), from = addDays(t, -365), exp = M.L('expense').filter(e => e.date >= from && e.date <= t), pays = M.L('payment').filter(p => p.date >= from && p.date <= t);
+  const jobs = M.L('job').filter(j => { const b = M.booking(j.booking); return b && b.sdate >= from && b.sdate <= t && j.status !== 'Cancelled'; });
+  const avgSale = jobs.length ? Math.round(sum(pays, p => num(p.amount)) / jobs.length) : 0;
+  const c = { costs: Math.round(sum(exp, e => num(e.amount)) / 12), pay: 3000, tax: 10, shoots: Math.round(jobs.length / 12) || 4, hours: 8, per: 150, ...((store.settings.system || {}).codb || {}) };
+  const F = (k, l, h) => `<label class="fld"><span>${l}</span><input name="${k}" type="number" min="0" step="any" value="${esc(c[k])}" inputmode="decimal">${h ? `<small class="hint">${h}</small>` : ''}</label>`;
+  open(`<div class="sh"><h2>Price calculator</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Find the lowest price for one shoot that covers your costs and pays you. Filled in from the last 12 months; change any number.</p>
+    <form class="form" id="cdf">${F('costs', 'Business costs per month (GH₵)', 'Rent, data, electricity, software, gear payments, marketing. Your expenses average this.')}
+      ${F('pay', 'What you want to take home per month (GH₵)')}${F('tax', 'Tax and savings (% of price)')}
+      ${F('shoots', 'Shoots per month', `You did about ${Math.round(jobs.length / 12 * 10) / 10} a month this year.`)}${F('hours', 'Hours per shoot', 'Meeting, travel, shooting, editing, delivery.')}${F('per', 'Cost of each shoot (GH₵)', 'Transport, assistant, prints, album.')}
+      <div class="wide card cdout" id="cdo"></div>
+      <div class="fa"><button type="button" class="btn" data-close>Close</button><button class="btn pri">Save these numbers</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('cdf'), v = k => Math.max(0, +f.elements[k].value || 0);
+    const paint = () => {
+      const n = Math.max(1, v('shoots')), base = (v('costs') + v('pay')) / n + v('per'), price = Math.ceil(base / (1 - Math.min(90, v('tax')) / 100) / 10) * 10, hr = v('hours') ? price / v('hours') : 0;
+      const gap = avgSale ? avgSale - price : 0;
+      $('cdo').innerHTML = `<div class="stats"><div class="stat"><div class="t"><div><div class="l">Lowest price per shoot</div><div class="v">${fmt(price)}</div></div></div><div class="f">About ${fmt(Math.round(hr))} an hour of your time</div></div>
+        <div class="stat"><div class="t"><div><div class="l">Your average sale</div><div class="v">${avgSale ? fmt(avgSale) : '–'}</div></div></div><div class="f">${!avgSale ? 'No shoots in the last 12 months' : gap >= 0 ? `${fmt(gap)} above what you need ✓` : `<b style="color:var(--red)">${fmt(-gap)} below what you need</b>`}</div></div></div>
+        <p class="hint" style="margin:8px 0 0">${fmt(Math.round(v('costs') / n))} costs + ${fmt(Math.round(v('pay') / n))} your pay + ${fmt(v('per'))} shoot costs, then ${v('tax')}% for tax and savings. To earn ${fmt(v('pay'))} a month at your average sale you need ${avgSale ? Math.ceil((v('costs') + v('pay')) / Math.max(1, avgSale * (1 - v('tax') / 100) - v('per'))) : '–'} shoots a month.</p>`;
+    };
+    f.oninput = paint; paint();
+    f.onsubmit = async e => { e.preventDefault(); const codb = Object.fromEntries(['costs', 'pay', 'tax', 'shoots', 'hours', 'per'].map(k => [k, v(k)])); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), codb } }); toast('Saved', 'ok'); } catch (er) { toast(er.message, 'error'); } };
+  });
+}
+reports.after = () => { const b = $('codbb'); if (b) b.onclick = codbSheet; };
 function reports() {
   if (!money()) return noAccess();
   const t = today(), y = +(tabs.yr || t.slice(0, 4));
@@ -2332,7 +2360,7 @@ function reports() {
   const top = data.clients.map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.spent > 0).sort((a, b) => b.s.spent - a.s.spent).slice(0, 8);
   const enq = sum(mm, x => x.enquiries), won = sum(mm, x => x.won);
   const kv = o => Object.keys(o).length ? `<dl class="kv">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${typeof v === 'number' && v > 50 ? fmt(v) : v}</dd>`).join('')}</dl>` : '<p class="empty">Nothing yet.</p>';
-  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
+  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" id="codbb">${ic('chart')}Price calculator</button><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
     <div class="stats">
       <div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Money in ${y}</div><div class="v">${fmt(yr.rev)}</div></div></div><div class="f">This month<em>${fmt(mo.rev)}</em></div></div>
       <div class="stat"><div class="t"><span class="ico i-red">${ic('out')}</span><div><div class="l">Spent ${y}</div><div class="v">${fmt(yr.exp)}</div></div></div><div class="f">This month<em>${fmt(mo.exp)}</em></div></div>
