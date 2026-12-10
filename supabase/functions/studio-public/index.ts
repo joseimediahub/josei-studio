@@ -1011,6 +1011,20 @@ Deno.serve(async req => {
           mine: mine ? mine.ids || [] : [], notes: mine ? mine.notes || {} : {}, pins: mine ? mine.pins || {} : {}, name: mine ? mine.name || '' : '',
         });
       }
+      // "Ask the studio" from the gallery (like CloudSpot's Alert Photographer): a follow-up for the team, and an SMS to the studio.
+      if (b.a === 'gask') {
+        const msg = clean(b.msg, 600), who = clean(b.name, 60), phone = clean(b.phone, 30), photo = clean(b.photo, 120);
+        if (msg.length < 3) return reply(400, { error: 'Please write your message.' });
+        st.asks = st.asks && typeof st.asks === 'object' ? st.asks : {};
+        const k = vid || 'anon', last = Date.parse(st.asks[k] || '') || 0;
+        if (Date.now() - last < 60000) return reply(429, { error: 'Message already sent. Please wait a minute before sending another.' });
+        st.asks[k] = new Date().toISOString(); await saveSt();
+        await insert('followup', { client: clean(g.client, 40), reason: 'Gallery message', due: today(), status: 'Open', related: clean(g.code || g.title, 60),
+          outcome: `${who || 'A visitor'}${phone ? ' (' + phone + ')' : ''} wrote in "${clean(g.title, 80)}"${photo ? ' about ' + photo : ''}: ${msg}`, gallery: gr.id });
+        const to = String(biz.notifyPhone || '').trim();
+        if (to) await sendSMS(intl(to), `jOsei Studio: message from ${who || 'a visitor'} in "${clean(g.title, 50)}": ${msg.slice(0, 200)}`).catch(() => {});
+        return reply(200, { ok: true });
+      }
       if (b.a === 'fav' || b.a === 'gsel') {
         if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
         if (g.sel === 'Yes' && selSent(st.fav[vid])) return reply(409, { error: 'Your selection is already sent. Please WhatsApp us if you need to change it.' });

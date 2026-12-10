@@ -36,6 +36,7 @@ const img = (id, w, alt = '') => `<img loading="lazy" decoding="async" draggable
 
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z"/></svg>';
 const ICO = {
+  msg: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
   heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z',
   down: 'M12 3v12M7 10l5 5 5-5M5 21h14', share: 'M4 12v8h16v-8M12 3v13M7 8l5-5 5 5', x: 'M18 6L6 18M6 6l12 12',
   l: 'M15 18l-6-6 6-6', r: 'M9 18l6-6-6-6', play: 'M7 4l13 8-13 8z', pause: 'M7 4h4v16H7zM14 4h4v16h-4z',
@@ -146,6 +147,7 @@ export async function galleryPage(el, slug) {
         ${d.slideshow !== false && all.length ? `<button id="ss" title="Slideshow" aria-label="Slideshow">${svg('play')}</button>` : ''}
         ${d.music ? `<button id="mu" title="Music" aria-label="Music on or off" aria-pressed="false">♪</button>` : ''}
         <button id="rv" title="Leave a review" aria-label="Leave a review">${svg('star')}</button>
+        <button id="ask" title="Ask us something" aria-label="Send a message to ${esc(d.biz.name)}">${svg('msg')}</button>
         ${d.social !== false ? `<button id="sh" title="Share" aria-label="Share">${svg('share')}</button>` : ''}
         ${d.dl && d.favs ? `<button id="dfv" class="cgfvb" hidden title="Download my favourites" aria-label="Download my favourites">${svg('down')}${svg('heart', true)}<i id="dfvc"></i></button>` : ''}
         ${d.dl && all.length ? `<button id="da" title="Download all" aria-label="Download all">${svg('down')}</button>` : ''}</span></div>
@@ -160,7 +162,7 @@ export async function galleryPage(el, slug) {
       <p class="cgsetd" id="setd" hidden></p>
       <main class="cgg" id="grid"></main>
       ${d.dl && all.length ? `<button class="cgall" id="da2">${svg('down')}${isPhone() ? 'Save all to phone' : 'Download all'}</button>` : ''}
-      <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
+      <footer class="cgf">${esc(d.biz.name)}${wa ? ` · <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''} · <a href="#portfolio">See more of our work</a> · <a href="#" id="ask2">Ask us something</a> · <a href="#" id="rv2">Leave a review</a></footer>`;
 
   const grid = document.getElementById('grid');
   if (d.dlDue && d.dlDue.payid) wirePay(el, api, { for: 'booking', id: d.dlDue.payid, part: 'balance' });
@@ -580,13 +582,14 @@ export async function galleryPage(el, slug) {
           ${canDl(x.id) ? `<button data-d aria-label="Download">${svg('down')}</button>` : sale ? '<button data-buy class="cgbuyb" aria-label="Buy this photo">GH₵</button>' : ''}
           ${d.favs && d.comments && !selSent ? `<button data-pin class="${pinMode ? 'on' : ''}" aria-label="Point to a spot" title="Point to a spot on the photo">📍</button>` : ''}
           ${list.length > 1 ? `<button data-cmp class="${cmp ? 'on' : ''}" aria-label="Compare two photos" title="Compare side by side">⧉</button>` : ''}
-          <button data-pl aria-label="${timer ? 'Pause' : 'Slideshow'}">${svg(timer ? 'pause' : 'play')}</button><button data-x aria-label="Close">${svg('x')}</button></span></div>
+          <button data-pl aria-label="${timer ? 'Pause' : 'Slideshow'}">${svg(timer ? 'pause' : 'play')}</button><button data-ask aria-label="Ask us about this photo" title="Ask us about this photo">${svg('msg')}</button><button data-x aria-label="Close">${svg('x')}</button></span></div>
         <div class="cglbi${cy ? ' cmp' : ''}${pinMode ? ' pinning' : ''}">${cy ? one(cy, `<b class="cgcmpt">${esc(cy.n)}${favs.has(cy.id) ? ' ♥' : ''}${selSent || !d.favs ? '' : ` <button data-h2="${cy.id}">${favs.has(cy.id) ? 'Unchoose' : 'Choose this one'}</button>`}</b>`) + one(x, `<b class="cgcmpt">${esc(x.n)}${favs.has(x.id) ? ' ♥' : ''}</b>`) : one(x)}</div>
         ${pinMode ? '<p class="cglbn">Tap the spot on the photo you want to tell us about.</p>' : cmp && !cy ? '<p class="cglbn">Now go to the other photo with the arrows to see them side by side.</p>' : ''}
         ${notes[x.id] ? `<p class="cglbn">📝 ${esc(notes[x.id])}</p>` : ''}
         ${(pins[x.id] || []).length ? `<p class="cglbn">${pins[x.id].map((p, k) => `<b>${k + 1}</b> ${esc(p.t)}`).join(' · ')} <button class="cglk" data-unpin>Clear spots</button></p>` : ''}
         <button class="cgnav l" data-p aria-label="Previous">${svg('l')}</button><button class="cgnav r" data-n aria-label="Next">${svg('r')}</button>`;
       box.querySelector('[data-x]').onclick = close;
+      box.querySelector('[data-ask]').onclick = () => window.__cgAsk && window.__cgAsk(x.n);
       const q = s => box.querySelector(s);
       if (q('[data-h]')) q('[data-h]').onclick = () => toggleFav(x.id);
       if (q('[data-nt]')) q('[data-nt]').onclick = () => noteSheet(x.id);
@@ -667,6 +670,19 @@ export async function galleryPage(el, slug) {
   if ($('fo')) $('fo').onclick = () => { st.only = !st.only; st.not = false; drawGrid(); if (st.only && favs.size && d.dl) { /* offer to download favourites */ const b = document.createElement('button'); b.className = 'cgb cgfavdl'; b.textContent = `Download my ${favs.size} favourites`; b.onclick = () => downloadMany(all.filter(x => favs.has(x.id)), 'Favourites'); grid.prepend(b); } };
   if ($('ct')) $('ct').onclick = basket;
   if ($('ss')) $('ss').onclick = () => lightbox(0, true);
+  /* Ask the studio (like CloudSpot's "Alert photographer"): goes to the team's follow-ups and an SMS to the studio. */
+  const askSheet = (photo = '') => modal(`<h2>Ask us something</h2><p>A photo missing, an edit you'd like, a question? We'll get back to you.</p>
+    <form id="askf">${photo ? `<p class="cgsmall">About photo <b>${esc(photo)}</b></p>` : ''}<textarea name="m" rows="4" maxlength="600" required placeholder="Your message"></textarea>
+    <input name="n" placeholder="Your name" autocomplete="name" value="${esc((d.me || {}).name || st.name || '')}"><input name="p" type="tel" placeholder="Phone or WhatsApp (so we can reply)" autocomplete="tel" value="${esc((d.me || {}).phone || '')}">
+    <button class="cgb">Send</button></form>`, (m, done) => {
+    m.querySelector('#askf').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
+      try { await api({ a: 'gask', s: slug, v, pin, msg: f.m.value.trim(), name: f.n.value.trim(), phone: f.p.value.trim(), photo }); done(); toast('Sent. We will get back to you soon.'); }
+      catch (er) { b.disabled = false; toast(er.message); }
+    };
+  });
+  window.__cgAsk = askSheet;
+  [$('ask'), $('ask2')].forEach(b => b && (b.onclick = e => { e.preventDefault(); askSheet(); }));
   [$('rv'), $('rv2')].forEach(b => b && (b.onclick = e => { e.preventDefault(); reviewSheet(+localStorage.getItem(key + '-rated') || 0); }));
   if ($('sh')) $('sh').onclick = async () => {
     const u = location.href.split('?')[0];
