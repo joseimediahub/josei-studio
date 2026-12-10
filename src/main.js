@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -647,7 +647,7 @@ function clientView() {
     can('date', true) && `<button class="cpb" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Important date">${ic('gift')}</button>`].filter(Boolean).join('');
   const ST = (icon, cls, l, v, small) => `<div class="cpst"><span class="ico ${cls}">${ic(icon)}</span><div><small>${l}</small><b${small ? ' style="font-size:16px"' : ''}>${v}</b></div></div>`;
   const yes = v => v ? `<b class="${/^yes/i.test(v) ? 'ok' : /^no/i.test(v) ? 'no' : ''}">${esc(v)}</b>` : '<b>Not asked</b>';
-  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${can('client') || c.ptok ? `<button class="btn" id="cportal" data-cid="${c.id}">${ic('link')}Client portal</button>` : ''}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     <div class="cpro mb">
       <section class="card cpcard">
         <div class="cphd"><h2>Profile details</h2><small class="sub">${esc(c.code)}</small></div>
@@ -676,7 +676,26 @@ function clientView() {
       ${card('Follow-ups', listOr(fus, fuLi, 'No follow-ups.'))}
     </div>`;
 }
+/* The client's private portal link (#me/<token>), made the first time it is needed. */
+function portalSheet(cid) {
+  let c = M.get(cid); if (!c) return;
+  if (!c.ptok) { const a = new Uint8Array(16); crypto.getRandomValues(a); M.save('client', cid, { ptok: [...a].map(x => x.toString(36).padStart(2, '0')).join('').slice(0, 28) }); c = M.get(cid); }
+  const link = location.origin + location.pathname + '#me/' + c.ptok, msg = M.sign(`Hello ${c.nick || String(c.name || '').split(' ')[0]}, here is your personal page with ${M.biz.name || 'us'}: your bookings, payments, documents and photos in one place.
+
+${link}
+
+Please keep it private.`);
+  open(`<div class="sh"><h2>Client portal · ${esc(c.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">One private link where ${esc(c.nick || c.name)} sees their bookings, what is paid and owed (with the pay button), quotes, contracts and questionnaires to finish, their galleries and loyalty points.</p>
+    <div class="shrlk"><input readonly value="${esc(link)}" aria-label="Portal link"><button class="btn" id="cpcopy">Copy</button></div>
+    <div class="fa"><button class="btn l del" id="cpnew">New link (old one stops working)</button><a class="btn" href="${link}" target="_blank" rel="noopener">${ic('eye')}Open</a>${M.wa(c, msg) ? `<a class="btn wa" href="${M.wa(c, msg)}" target="_blank" rel="noopener">${ic('wa')}Send on WhatsApp</a>` : ''}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('cpcopy').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Copied', 'ok'), () => prompt('Copy this link', link));
+    $('cpnew').onclick = () => { if (!confirm('Make a new link? The old link will stop working.')) return; M.save('client', cid, { ptok: '' }); close(); setTimeout(() => portalSheet(cid), 150); };
+  });
+}
 clientView.after = () => {
+  const cp = $('cportal'); if (cp) cp.onclick = () => portalSheet(cp.dataset.cid);
   document.querySelectorAll('[data-gpick]').forEach(b => b.hidden = true);
   document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
   document.querySelectorAll('.gcard [data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
@@ -3063,7 +3082,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

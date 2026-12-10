@@ -797,6 +797,31 @@ Deno.serve(async req => {
       return reply(200, { biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30), instagram: clean(biz.instagram, 200), tiktok: clean(biz.tiktok, 200), facebook: clean(biz.facebook, 200), youtube: clean(biz.youtube, 200), email: clean(biz.email, 120), address: clean(biz.address, 200) },
         about: clean(L.about, 400), tag: clean(L.tag, 120), cover: clean(L.cover, 80) || covers[0] || '', photos: covers, items, avg, count: reviews.length });
     }
+    /* ----- client portal: #me/<token> (like Fotostudio's client space): everything for one client in one private link ----- */
+    if (b.a === 'portal') {
+      const GONE = 'This link is not valid any more. Please ask us for a new one.';
+      const tok = clean(b.t, 40); if (!/^[a-z0-9]{20,40}$/i.test(tok)) return reply(404, { error: GONE });
+      const { data: cr } = await db.from('studio_rows').select('id,data').eq('kind', 'client').eq('deleted', false).eq('data->>ptok', tok).maybeSingle();
+      if (!cr) return reply(404, { error: GONE });
+      const c = cr.data as any, s = await settings(), biz = s.business || {}, payOn = !!(await psKey());
+      const [bks, jobs, cts, qs, gals, rvs, pays, rates] = await Promise.all(['booking', 'job', 'contract', 'quest', 'gallery', 'review', 'payment', 'rate'].map(k => rows(k)));
+      const mine = bks.filter(x => x.data.client === cr.id && !['Lost'].includes(x.data.status));
+      const bkIds = new Set(mine.map(x => x.id)), myJobs = jobs.filter(j => bkIds.has(j.data.booking)), jobIds = new Set(myJobs.map(j => j.id));
+      const reviewed = new Set(rvs.map(r => String(r.data.job || '')));
+      const bookings = mine.sort((x, y) => String(y.data.sdate || '').localeCompare(String(x.data.sdate || ''))).slice(0, 30).map(x => {
+        const k = x.data, m = bookingMoney({ ...k, id: x.id }, { rates: rates.map(r => r.data), payments: pays.filter(p => p.data.booking === x.id).map(p => p.data), S: s.system || {} });
+        const j = myJobs.find(jj => jj.data.booking === x.id);
+        return { id: x.id, code: clean(k.code, 20), what: clean(k.etype || k.service, 60), date: clean(k.sdate, 10), time: clean(k.stime, 5), loc: clean(k.loc, 100), status: clean(k.status, 30), total: m.total, paid: m.paid, balance: m.balance,
+          quote: k.qsent && !k.qacc && ['New Enquiry', 'Quote Sent'].includes(k.status), job: j ? clean(j.data.status, 30) : '', review: j && ['Delivered', 'Closed'].includes(j.data.status) && !reviewed.has(j.id) ? j.id : '' };
+      });
+      const docs = [
+        ...cts.filter(x => (x.data.client === cr.id || jobIds.has(x.data.job)) && !['Draft', 'Void'].includes(x.data.status)).map(x => ({ kind: 'contract', id: x.id, title: clean(x.data.title, 100), done: !!x.data.signed })),
+        ...qs.filter(x => x.data.client === cr.id || jobIds.has(x.data.job)).map(x => ({ kind: 'q', id: x.id, title: clean(x.data.title, 100), done: x.data.status === 'Answered' })),
+      ];
+      const galleries = gals.filter(g => (g.data.client === cr.id || jobIds.has(g.data.job)) && g.data.pub !== 'No' && g.data.arch !== 'Yes').map(g => ({ slug: clean(g.data.slug, 80), title: clean(g.data.title, 100), cover: clean(g.data.cover, 80), date: clean(g.data.date, 10), expire: clean(g.data.expire, 10) }));
+      return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
+        points: Math.floor(Math.max(0, pays.filter(p => bkIds.has(p.data.booking)).reduce((x, p) => x + (+p.data.amount || 0), 0)) / 10) });
+    }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
       const [albums, reviews, jobs, bookings, clients, gals, pfs] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery'), rows('pf')]);

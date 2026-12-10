@@ -52,9 +52,10 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
+    if (p === 'me') return portalPage(el, id);
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
     if (p === 'q') return questPage(el, id);
@@ -362,6 +363,30 @@ function booking(el, pre) {
 }
 
 /* ---------- leave a review ---------- */
+/* ---------- client portal: #me/<token> (bookings, money, documents and galleries for one client) ---------- */
+async function portalPage(el, tok) {
+  let d; try { d = await api({ a: 'portal', t: tok || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const here = location.origin + location.pathname, nice = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const tm = s => { const m = /^(\d\d):(\d\d)/.exec(s || ''); if (!m) return ''; const h = +m[1]; return ` · ${h % 12 || 12}${m[2] === '00' ? '' : ':' + m[2]}${h < 12 ? 'am' : 'pm'}`; };
+  const todo = [
+    ...d.bookings.filter(b => b.quote).map(b => [`Accept your quote for ${b.what || b.code}`, `#quote/${b.id}`, '📝']),
+    ...d.docs.filter(x => !x.done).map(x => [x.kind === 'contract' ? `Sign: ${x.title}` : `Answer: ${x.title}`, `#${x.kind === 'contract' ? 'sign' : 'q'}/${x.id}`, x.kind === 'contract' ? '✍️' : '📋']),
+    ...d.bookings.filter(b => b.balance > 0 && d.payOn && !b.quote).map(b => [`Pay ${fmt(b.balance)} for ${b.what || b.code}`, `#pay/${b.id}`, '💳']),
+    ...d.bookings.filter(b => b.review).map(b => [`Tell us how we did (${b.what || b.code})`, `#review/${b.review}`, '⭐']),
+  ];
+  const t = new Date().toISOString().slice(0, 10), up = d.bookings.filter(b => b.date >= t && b.status !== 'Cancelled'), past = d.bookings.filter(b => !(b.date >= t) || b.status === 'Cancelled');
+  const bk = b => `<div class="mecard"><div><b>${esc(b.what || 'Session')}</b><small>${esc(b.code)} · ${esc(b.status)}${b.job && b.job !== b.status ? ' · ' + esc(b.job) : ''}</small>${b.date ? `<p>📅 ${esc(nice(b.date))}${esc(tm(b.time))}${b.loc ? `<br>📍 ${esc(b.loc)}` : ''}</p>` : ''}</div>
+    ${b.total ? `<div class="memoney"><span>Total <b>${fmt(b.total)}</b></span><span>Paid <b>${fmt(b.paid)}</b></span>${b.balance > 0 ? `<span class="due">Balance <b>${fmt(b.balance)}</b></span>${d.payOn ? `<a class="mebtn" href="#pay/${b.id}">Pay now</a>` : ''}` : '<span class="ok">Fully paid ✓</span>'}</div>` : ''}</div>`;
+  document.title = `${d.biz.name} · ${d.full}`;
+  el.innerHTML = `<div class="me"><img class="lkl" src="./logo-192.png" alt=""><p class="mek">${esc(d.biz.name)}</p><h1>Hello ${esc(d.name)} 👋</h1><p class="sub">Everything for your sessions with us, in one place. Keep this link private.</p>
+    ${todo.length ? `<section><h2>To do</h2><div class="metodo">${todo.map(([l, h, i]) => `<a href="${h}"><span>${i}</span>${esc(l)}<em>›</em></a>`).join('')}</div></section>` : ''}
+    ${d.galleries.length ? `<section><h2>Your photos</h2><div class="megal">${d.galleries.map(g => `<a href="#g/${esc(g.slug)}">${g.cover ? `<img loading="lazy" alt="" src="https://lh3.googleusercontent.com/d/${esc(g.cover)}=w600">` : '<i></i>'}<b>${esc(g.title)}</b>${g.expire ? `<small>Open until ${esc(nice(g.expire))}</small>` : ''}</a>`).join('')}</div></section>` : ''}
+    ${up.length ? `<section><h2>Coming up</h2>${up.map(bk).join('')}</section>` : ''}
+    ${past.length ? `<section><h2>${up.length ? 'Earlier' : 'Your sessions'}</h2>${past.map(bk).join('')}</section>` : ''}
+    ${d.docs.length ? `<section><h2>Documents</h2><div class="metodo">${d.docs.map(x => `<a href="#${x.kind === 'contract' ? 'sign' : 'q'}/${x.id}"><span>${x.kind === 'contract' ? '📄' : '📋'}</span>${esc(x.title)}<em>${x.done ? (x.kind === 'contract' ? 'Signed ✓' : 'Answered ✓') : 'Open ›'}</em></a>`).join('')}</div></section>` : ''}
+    ${d.points ? `<section class="mepts"><h2>Your loyalty points</h2><p><b>${d.points}</b> points</p><small>You earn points with every payment. Ask us what you can get with them.</small></section>` : ''}
+    <p class="mef"><a href="#book">Book another session</a>${d.biz.whatsapp ? ` · <a href="https://wa.me/${esc(String(d.biz.whatsapp).replace(/\D/g, '').replace(/^0/, '233'))}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p></div>`;
+}
 /* ---------- link in bio: #links/<source> ---------- */
 async function linksPage(el, src) {
   let d; try { d = await api({ a: 'links', src: src || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
