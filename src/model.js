@@ -11,7 +11,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], maint: ['MT-', 4, 'Maintenance'], refund: ['RFN-', 4, 'Refund'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];

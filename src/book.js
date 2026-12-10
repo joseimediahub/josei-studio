@@ -52,10 +52,12 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
     if (p === 'me') return portalPage(el, id);
+    if (p === 'gift') return giftPage(el);
+    if (p === 'giftcard') return giftCard(el, id);
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
     if (p === 'q') return questPage(el, id);
@@ -386,6 +388,41 @@ async function portalPage(el, tok) {
     ${d.docs.length ? `<section><h2>Documents</h2><div class="metodo">${d.docs.map(x => `<a href="#${x.kind === 'contract' ? 'sign' : 'q'}/${x.id}"><span>${x.kind === 'contract' ? '📄' : '📋'}</span>${esc(x.title)}<em>${x.done ? (x.kind === 'contract' ? 'Signed ✓' : 'Answered ✓') : 'Open ›'}</em></a>`).join('')}</div></section>` : ''}
     ${d.points ? `<section class="mepts"><h2>Your loyalty points</h2><p><b>${d.points}</b> points</p><small>You earn points with every payment. Ask us what you can get with them.</small></section>` : ''}
     <p class="mef"><a href="#book">Book another session</a>${d.biz.whatsapp ? ` · <a href="https://wa.me/${esc(String(d.biz.whatsapp).replace(/\D/g, '').replace(/^0/, '233'))}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p></div>`;
+}
+/* ---------- gift vouchers: #gift (buy one) and #giftcard/<id> (the card to send) ---------- */
+async function giftPage(el) {
+  let d; try { d = await api({ a: 'giftinfo' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  if (!d.on) { el.innerHTML = '<p class="empty">Gift vouchers are not on sale right now. Please WhatsApp us.</p>'; return; }
+  document.title = 'Gift a photo session · ' + d.biz.name;
+  el.innerHTML = `<div class="gf"><p class="mek">${esc(d.biz.name)}</p><h1>🎁 Give a photo session</h1><p class="sub">A gift voucher for a birthday, a wedding, a new baby or a thank-you. They choose the shoot; you choose the amount.${d.note ? '<br>' + esc(d.note) : ''}</p>
+    <form id="gff" class="gfform"><div class="gfam">${d.amounts.map((a, i) => `<label><input type="radio" name="amt" value="${a}"${i === 1 || d.amounts.length === 1 ? ' checked' : ''}><span>${fmt(a)}</span></label>`).join('')}${d.free ? `<label><input type="radio" name="amt" value="other"><span>Other</span></label>` : ''}</div>
+      ${d.free ? `<input name="other" type="number" min="${d.min}" step="10" placeholder="Amount (from ${fmt(d.min)})" hidden inputmode="numeric">` : ''}
+      <h3>Who is it for?</h3><input name="to" required maxlength="60" placeholder="Their name"><textarea name="msg" rows="3" maxlength="300" placeholder="Your message on the card (optional)"></textarea>
+      <h3>From you</h3><input name="from" required maxlength="60" placeholder="Your name" autocomplete="name"><input name="phone" required type="tel" placeholder="Your phone / WhatsApp" autocomplete="tel"><input name="email" type="email" placeholder="Email for the receipt${d.payOn ? '' : ' (optional)'}" autocomplete="email">
+      <button class="btn pri" id="gfb">${d.payOn ? 'Pay and get the voucher' : 'Request the voucher'}</button><p class="hint" id="gfe" style="color:var(--red)"></p>
+      <p class="hint">The voucher is valid for ${d.months} months. They use the code when they book${d.payOn ? '' : '. We will WhatsApp you to collect payment by MoMo'}.</p></form></div>`;
+  const f = el.querySelector('#gff'), amt = () => f.amt.value === 'other' ? +f.other.value || 0 : +f.amt.value;
+  f.onchange = () => { if (f.other) f.other.hidden = f.amt.value !== 'other'; el.querySelector('#gfb').textContent = `${d.payOn ? 'Pay' : 'Request'} ${amt() ? fmt(amt()) : ''} ${d.payOn ? 'and get the voucher' : 'voucher'}`; };
+  f.onchange();
+  f.onsubmit = async e => {
+    e.preventDefault(); const b = el.querySelector('#gfb'), er = el.querySelector('#gfe'); b.disabled = true; er.textContent = '';
+    try {
+      const r = await api({ a: 'giftnew', amount: amt(), to: f.to.value.trim(), msg: f.msg.value.trim(), from: f.from.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim() });
+      if (d.payOn) { history.replaceState(null, '', '#giftcard/' + r.id); await startPay(api, { for: 'gift', id: r.id }, f.email.value.trim()); }
+      else location.hash = '#giftcard/' + r.id;
+    } catch (x) { b.disabled = false; er.textContent = x.message; }
+  };
+}
+async function giftCard(el, id) {
+  let d; try { d = await api({ a: 'giftcard', id }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const here = location.origin + location.pathname, link = here + '#giftcard/' + id, paid = d.status !== 'Unpaid';
+  const nice = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const wa = `https://wa.me/?text=${encodeURIComponent(`${d.to}, you have a gift from ${d.from}: a ${fmt(d.amount)} photo session voucher at ${d.biz.name}! 🎁\n\n${link}`)}`;
+  el.innerHTML = `<div class="gf"><div class="gfcard"><p class="mek">${esc(d.biz.name)}</p><b class="gfamt">${fmt(d.amount)}</b><h1>A photo session for ${esc(d.to)}</h1>${d.msg ? `<p class="gfmsg">“${esc(d.msg)}”</p>` : ''}<p>With love from <b>${esc(d.from)}</b></p>
+    ${paid ? `<div class="gfcode"><small>Your code</small><b>${esc(d.code)}</b></div><p class="hint">Book any session and type this code in “Discount code”.${d.expires ? ` Valid until ${esc(nice(d.expires))}.` : ''}${d.status === 'Used' ? ' <b>Already used.</b>' : ''}</p><a class="btn pri" href="#book">Book a session</a>`
+      : `<p class="gfwait">⏳ Waiting for payment. ${d.biz.whatsapp ? 'We will WhatsApp you to collect it by MoMo.' : ''} Your code appears here once it is paid.</p>`}</div>
+    ${paid ? `<div class="row" style="justify-content:center;gap:8px;margin-top:14px"><a class="btn wa" href="${wa}" target="_blank" rel="noopener">Send it on WhatsApp</a><button class="btn" id="gfp">Print</button></div>` : ''}</div>`;
+  const pr = el.querySelector('#gfp'); if (pr) pr.onclick = () => window.print();
 }
 /* ---------- link in bio: #links/<source> ---------- */
 async function linksPage(el, src) {

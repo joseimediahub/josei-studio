@@ -127,7 +127,20 @@ async function payable(b: Record<string, any>) {
     const all = +(gr.data.dall || 0), amount = all > 0 && ids.length * price >= all ? all : ids.length * price;
     return { amount, label: `${ids.length} digital photo${ids.length === 1 ? '' : 's'} from ${gr.data.title || 'your gallery'}`, meta: { for: 'photos', id: gr.id, vid, ids }, email: '' };
   }
+  if (what === 'gift') {
+    const { data: g } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'gift').eq('deleted', false).maybeSingle();
+    if (!g || g.data.status !== 'Unpaid') throw new Error('This gift voucher is already paid, or was not found.');
+    return { amount: +g.data.amount, label: `Gift voucher for ${g.data.to || 'someone special'}`, meta: { for: 'gift', id: g.id }, email: g.data.email || '' };
+  }
   throw new Error('Unknown payment.');
+}
+/** A paid gift voucher becomes a one-time GH₵ coupon (works on bookings and prints) and is counted as money in. */
+async function giftIssue(id: string, g: any, how: string, ref: string) {
+  const cps = await rows('coupon');
+  const cp = await insert('coupon', { code: nextCode(cps, 'CP-', 3), ccode: g.gcode, type: 'amt', value: +g.amount, where: 'all', max: 1, uses: 0, active: 'Yes', expires: g.expires || '', notes: `Gift voucher from ${g.from || 'a client'} to ${g.to || ''}`, gift: id });
+  await db.from('studio_rows').update({ data: { ...g, status: 'Paid', paidAt: new Date().toISOString(), method: how, ref, coupon: cp } }).eq('id', id);
+  const pays = await rows('payment');
+  await insert('payment', { code: nextCode(pays, 'RC-'), booking: '', date: today(), amount: +g.amount, method: how, ref, recv: 'Online', notes: `Gift voucher ${g.gcode} (${g.from || ''} → ${g.to || ''})` });
 }
 async function recordPay(tx: any) {
   if (!tx || tx.status !== 'success' || tx.currency !== 'GHS') return { ok: false };
@@ -148,6 +161,9 @@ async function recordPay(tx: any) {
   } else if (meta.for === 'order') {
     const { data: o } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
     if (o) { const paid = Math.round(((+o.data.paid || 0) + amount) * 100) / 100; await db.from('studio_rows').update({ data: { ...o.data, paid, method: how, ref, status: paid >= +o.data.total && ['New', 'Confirmed'].includes(o.data.status) ? 'Paid' : o.data.status } }).eq('id', o.id); }
+  } else if (meta.for === 'gift') {
+    const { data: g } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
+    if (g && g.data.status === 'Unpaid') await giftIssue(g.id, g.data, how, ref);
   } else if (meta.for === 'photos') {
     const sid = 'gs-' + meta.id;
     const { data: sr } = await db.from('studio_rows').select('data').eq('id', sid).maybeSingle();
@@ -821,6 +837,31 @@ Deno.serve(async req => {
       const galleries = gals.filter(g => (g.data.client === cr.id || jobIds.has(g.data.job)) && g.data.pub !== 'No' && g.data.arch !== 'Yes').map(g => ({ slug: clean(g.data.slug, 80), title: clean(g.data.title, 100), cover: clean(g.data.cover, 80), date: clean(g.data.date, 10), expire: clean(g.data.expire, 10) }));
       return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
         points: Math.floor(Math.max(0, pays.filter(p => bkIds.has(p.data.booking)).reduce((x, p) => x + (+p.data.amount || 0), 0)) / 10) });
+    }
+    /* ----- gift vouchers: #gift (buy) and #giftcard/<id> (the card to send) ----- */
+    if (b.a === 'giftinfo' || b.a === 'giftnew' || b.a === 'giftcard') {
+      const s = await settings(), biz = s.business || {}, G = (s.system || {}).gift || {};
+      const amounts = (Array.isArray(G.amounts) && G.amounts.length ? G.amounts : [200, 500, 1000, 2000]).map((x: any) => Math.round(+x)).filter((x: number) => x >= 10 && x <= 100000).slice(0, 8);
+      if (b.a === 'giftinfo') return reply(200, { on: G.on !== false, amounts, free: G.free !== false, min: Math.max(10, +G.min || 100), months: Math.max(1, Math.min(36, +G.months || 12)), note: clean(G.note, 300), payOn: !!(await psKey()), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
+      if (b.a === 'giftcard') {
+        const id = clean(b.id, 40); if (!UUID.test(id)) return reply(404, { error: 'Not found' });
+        const { data: g } = await db.from('studio_rows').select('data').eq('id', id).eq('kind', 'gift').eq('deleted', false).maybeSingle();
+        if (!g) return reply(404, { error: 'This gift voucher was not found.' });
+        const k = g.data as any;
+        if (k.coupon && k.status === 'Paid') { const { data: cp } = await db.from('studio_rows').select('data').eq('id', k.coupon).maybeSingle(); if (cp && (+cp.data.uses || 0) >= (+cp.data.max || 1)) k.status = 'Used'; }
+        return reply(200, { status: k.status, code: k.status === 'Unpaid' ? '' : clean(k.gcode, 20), amount: +k.amount, to: clean(k.to, 60), from: clean(k.from, 60), msg: clean(k.msg, 300), expires: clean(k.expires, 10), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) } });
+      }
+      if (G.on === false) return reply(400, { error: 'Gift vouchers are not on sale right now.' });
+      const amount = Math.round(+b.amount || 0);
+      if (!(amounts.includes(amount) || (G.free !== false && amount >= Math.max(10, +G.min || 100) && amount <= 50000))) return reply(400, { error: 'Please choose an amount.' });
+      const from = clean(b.from, 60), phone = clean(b.phone, 30), to = clean(b.to, 60);
+      if (!from || phone.replace(/\D/g, '').length < 9 || !to) return reply(400, { error: 'Please fill in your name, your phone and who it is for.' });
+      const gifts = await rows('gift'), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map(x => A[x % A.length]).join('');
+      const exp = new Date(); exp.setMonth(exp.getMonth() + Math.max(1, Math.min(36, +G.months || 12)));
+      const id = await insert('gift', { code: nextCode(gifts, 'GV-'), gcode: 'GIFT-' + rnd(4) + '-' + rnd(4), amount, from, phone, email: clean(b.email, 120), to, msg: clean(b.msg, 300), status: 'Unpaid', expires: exp.toISOString().slice(0, 10), made: today(), online: true });
+      const to2 = String(biz.notifyPhone || '').trim();
+      if (to2 && !(await psKey())) await sendSMS(intl(to2), `jOsei Studio: ${from} (${phone}) wants a GH₵ ${amount} gift voucher for ${to}. Collect payment, then mark it paid in Coupons.`).catch(() => {});
+      return reply(200, { id });
     }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};

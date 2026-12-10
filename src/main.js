@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -1045,7 +1045,60 @@ function coupons() {
   const used = M.L('booking').filter(b => b.coupon).length + M.L('order').filter(o => o.coupon).length;
   return `<div class="ph"><div><h1>Coupons</h1><p class="sub">Discount codes clients can type when they book online or order prints</p></div>${can('coupon', true) ? `<button class="btn pri" data-new="coupon">${ic('plus')}New code</button>` : ''}</div>
     <section class="card">${all.length ? `<div class="list">${all.map(c => { const [cl, st] = state(c); return `<button class="li" data-open="${c.id}"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(couponKey(c.ccode))} · ${c.type === 'amt' ? fmt(c.value) : num(c.value) + '%'} off</b><small>${esc([{ all: 'Bookings and prints', booking: 'Bookings', prints: 'Prints' }[c.where || 'all'], num(c.min) ? 'min ' + fmt(c.min) : '', c.expires ? 'until ' + dayLabel(c.expires) : '', `used ${num(c.uses)}${num(c.max) ? ' of ' + num(c.max) : ''}`].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(cl, st)}</div></button>`; }).join('')}</div>` : '<p class="empty">No codes yet. Make one, e.g. XMAS10 for 10% off.</p>'}</section>
-    <p class="hint">${used} booking${used === 1 ? '' : 's'} and order${used === 1 ? '' : 's'} have used a code. You can also type a code on a booking in the app.</p>`;
+    <p class="hint">${used} booking${used === 1 ? '' : 's'} and order${used === 1 ? '' : 's'} have used a code. You can also type a code on a booking in the app.</p>
+    ${giftSection()}`;
+}
+/* Gift vouchers (like Fotostudio's): sold on #gift; once paid each becomes a one-time GH₵ code. */
+function giftSection() {
+  const gs = M.L('gift').sort((a, b) => String(b.code).localeCompare(String(a.code))), G = (M.S.gift || {}), here = location.origin + location.pathname;
+  const st = g => { const cp = g.coupon && M.get(g.coupon); return g.status === 'Unpaid' ? ['c-gold', 'Awaiting payment'] : cp && num(cp.uses) >= num(cp.max || 1) ? ['c-grey', 'Used'] : okDate(g.expires) && g.expires < today() ? ['c-grey', 'Expired'] : ['c-green', 'Paid · not used yet']; };
+  return `<section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Gift vouchers</h2><p class="sub" style="margin:2px 0 0">People buy a session as a gift on <a href="${here}#gift" target="_blank" rel="noopener">your gift page</a>${G.on === false ? ' (switched off)' : ''}.</p></div>
+    <div class="row" style="gap:6px"><button class="btn sm" id="gfcopy" data-link="${esc(here + '#gift')}">${ic('link')}Copy gift page link</button><button class="btn sm" id="gfset">${ic('cog')}Settings</button>${can('coupon', true) ? `<button class="btn sm pri" id="gfadd">${ic('plus')}Sell one in person</button>` : ''}</div></div>
+    ${gs.length ? `<div class="list" style="margin-top:10px">${gs.map(g => { const [cl, s] = st(g); return `<div class="li" style="cursor:auto"><span class="actv">${ic('gift')}</span><div class="m"><b>${esc(g.code)} · ${fmt(g.amount)} for ${esc(g.to)}</b><small>From ${esc(g.from)}${g.phone ? ' · ' + esc(g.phone) : ''}${g.status !== 'Unpaid' ? ' · ' + esc(g.gcode) : ''}${g.expires ? ' · until ' + esc(g.expires) : ''}</small></div>${chip(cl, s)}
+      <div class="row" style="gap:4px">${g.status === 'Unpaid' && can('coupon', true) ? `<button class="btn sm" data-gfpaid="${g.id}">Mark paid</button>` : ''}<button class="btn sm" data-gfcard="${esc(here + '#giftcard/' + g.id)}" title="Copy the voucher card link">${ic('link')}</button></div></div>`; }).join('')}</div>` : '<p class="empty" style="margin-top:10px">No gift vouchers yet.</p>'}</section>`;
+}
+coupons.after = () => giftWire();
+function giftPaid(id, method = 'MoMo') {
+  const g = M.get(id); if (!g || g.status !== 'Unpaid') return;
+  const cp = M.add('coupon', { ccode: g.gcode, type: 'amt', value: num(g.amount), where: 'all', max: 1, uses: 0, active: 'Yes', expires: g.expires || '', notes: `Gift voucher from ${g.from || 'a client'} to ${g.to || ''}`, gift: id });
+  M.add('payment', { booking: '', date: today(), amount: num(g.amount), method, recv: 'In person', notes: `Gift voucher ${g.gcode} (${g.from || ''} → ${g.to || ''})` });
+  M.save('gift', id, { status: 'Paid', paidAt: new Date().toISOString(), method, coupon: cp });
+}
+function giftWire() {
+  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => prompt('Copy this link', l));
+  const c = $('gfcopy'); if (c) c.onclick = () => cp(c.dataset.link, 'Gift page link copied');
+  document.querySelectorAll('[data-gfcard]').forEach(b => b.onclick = () => cp(b.dataset.gfcard, 'Voucher card link copied'));
+  document.querySelectorAll('[data-gfpaid]').forEach(b => b.onclick = () => { const m = prompt('How was it paid? (MoMo, Cash, Bank…)', 'MoMo'); if (m === null) return; giftPaid(b.dataset.gfpaid, m.trim() || 'MoMo'); toast('Paid: the code now works', 'ok'); render(); });
+  const s = $('gfset'); if (s) s.onclick = () => {
+    const G = M.S.gift || {};
+    open(`<div class="sh"><h2>Gift voucher settings</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="gsf">
+      <label class="fld wide"><span>Sell gift vouchers on the gift page</span><select name="on"><option value="1"${G.on !== false ? ' selected' : ''}>Yes</option><option value="0"${G.on === false ? ' selected' : ''}>No</option></select></label>
+      <label class="fld wide"><span>Amounts to choose from (GH₵, comma separated)</span><input name="amounts" value="${esc((G.amounts || [200, 500, 1000, 2000]).join(', '))}"></label>
+      <label class="fld"><span>Let buyers type their own amount</span><select name="free"><option value="1"${G.free !== false ? ' selected' : ''}>Yes</option><option value="0"${G.free === false ? ' selected' : ''}>No</option></select></label>
+      <label class="fld"><span>Lowest own amount (GH₵)</span><input name="min" type="number" min="10" value="${esc(G.min || 100)}"></label>
+      <label class="fld"><span>Valid for (months)</span><input name="months" type="number" min="1" max="36" value="${esc(G.months || 12)}"></label>
+      <label class="fld wide"><span>Note on the gift page (optional)</span><input name="note" maxlength="300" value="${esc(G.note || '')}" placeholder="e.g. Covers any studio or outdoor session."></label>
+      <div class="fa"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+      sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+      $('gsf').onsubmit = async e => { e.preventDefault(); const f = e.target;
+        const gift = { on: f.on.value === '1', free: f.free.value === '1', amounts: f.amounts.value.split(/[,\s]+/).map(x => Math.round(+x)).filter(x => x >= 10).slice(0, 8), min: Math.max(10, +f.min.value || 100), months: Math.max(1, Math.min(36, +f.months.value || 12)), note: f.note.value.trim() };
+        try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gift } }); toast('Saved', 'ok'); close(); render(); } catch (er) { toast(er.message, 'error'); } };
+    });
+  };
+  const ad = $('gfadd'); if (ad) ad.onclick = () => {
+    const G = M.S.gift || {};
+    open(`<div class="sh"><h2>Sell a gift voucher</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="gaf">
+      <label class="fld"><span>Amount (GH₵)</span><input name="amount" type="number" min="10" required value="${esc((G.amounts || [500])[0] || 500)}"></label><label class="fld"><span>Paid by</span><input name="how" value="MoMo"></label>
+      <label class="fld"><span>For (their name)</span><input name="to" required></label><label class="fld"><span>From (buyer)</span><input name="from" required></label>
+      <label class="fld"><span>Buyer's phone</span><input name="phone" type="tel"></label><label class="fld wide"><span>Message on the card</span><input name="msg" maxlength="300"></label>
+      <div class="fa"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save as paid</button></div></form>`, sh => {
+      sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+      $('gaf').onsubmit = e => { e.preventDefault(); const f = e.target, A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => A[x % A.length]).join('');
+        const exp = new Date(); exp.setMonth(exp.getMonth() + (num(G.months) || 12));
+        const id = M.add('gift', { gcode: `GIFT-${r(4)}-${r(4)}`, amount: num(f.amount.value), to: f.to.value.trim(), from: f.from.value.trim(), phone: f.phone.value.trim(), msg: f.msg.value.trim(), status: 'Unpaid', expires: exp.toISOString().slice(0, 10), made: today() });
+        giftPaid(id, f.how.value.trim() || 'MoMo'); close(); toast('Voucher made: copy its card link to send', 'ok'); render(); };
+    });
+  };
 }
 
 const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are for the admin and secretary.</p></div>`;
@@ -3082,7 +3135,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),
