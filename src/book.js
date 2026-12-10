@@ -15,7 +15,8 @@ import { contractHTML, printDoc } from './docs.js';
 import { payButton, wirePay, payReturn, startPay } from './pay.js';
 import { framesPage } from './frames.js';
 import { shirtsPage, teeSVG } from './shirts.js';
-import { photobookPage } from './photobook.js';
+import { photobookPage } from './photobook.js';
+import { LINK_DEFAULTS, linkHref } from './links.js';
 
 export async function api(body) {
   const c = getConfig();
@@ -51,8 +52,9 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
+    if (p === 'links') return linksPage(el, id);
     if (p === 'review') return reviewPage(el, id);
     if (p === 'sign') return signPage(el, id);
     if (p === 'q') return questPage(el, id);
@@ -360,6 +362,23 @@ function booking(el, pre) {
 }
 
 /* ---------- leave a review ---------- */
+/* ---------- link in bio: #links/<source> ---------- */
+async function linksPage(el, src) {
+  let d; try { d = await api({ a: 'links', src: src || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const here = location.origin + location.pathname, ph = id => `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w900`;
+  const items = (d.items.length ? d.items : LINK_DEFAULTS).map(x => ({ ...x, href: linkHref(x, d.biz, here) })).filter(x => x.href);
+  document.title = d.biz.name;
+  el.innerHTML = `<div class="lk">
+    ${d.cover ? `<div class="lkc" style="background-image:url('${esc(ph(d.cover))}')"></div>` : ''}
+    <img class="lkl" src="./logo-192.png" alt="">
+    <h1>${esc(d.biz.name)}</h1>${d.tag ? `<p class="lkt">${esc(d.tag)}</p>` : ''}
+    ${d.count ? `<a class="lkr" href="${here}#portfolio">★ ${d.avg.toFixed(1)} · ${d.count} review${d.count === 1 ? '' : 's'}</a>` : ''}
+    ${d.about ? `<p class="lka">${esc(d.about)}</p>` : ''}
+    <nav class="lkb">${items.map(x => `<a href="${esc(x.href)}" data-lk="${esc(x.id)}"${/^https?:/.test(x.href) && !x.href.startsWith(here) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(x.ic || '🔗')}</span>${esc(x.t)}</a>`).join('')}</nav>
+    ${d.photos.length > 1 ? `<div class="lkp">${d.photos.slice(0, 6).map(id => `<a href="${here}#portfolio"><img loading="lazy" alt="" src="${esc(ph(id).replace('=w900', '=w400'))}"></a>`).join('')}</div>` : ''}
+    ${d.biz.address ? `<p class="lkf">${esc(d.biz.address)}</p>` : ''}</div>`;
+  el.querySelectorAll('[data-lk]').forEach(a => a.addEventListener('click', () => { try { api({ a: 'lhit', id: a.dataset.lk }); } catch { /* counting is best effort */ } }));
+}
 async function reviewPage(el, jobId) {
   let d;
   try { d = await api({ a: 'job', j: jobId, v: visitor() }); } catch (e) { el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><div class="card"><p>${esc(e.message)}</p></div>`; return; }

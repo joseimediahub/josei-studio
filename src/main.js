@@ -16,6 +16,7 @@ import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts, TCOL } from './gmock.js';
 import { wmHTML, WM_POS } from './gwm.js';
+import { LINK_DEFAULTS, LINK_SOURCES } from './links.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 import { GREET } from './defaults.js';
 import { promoSend, driveQuota } from './drive.js';
@@ -106,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -2609,14 +2610,61 @@ function campaigns() {
   const reach = M.L('client').filter(c => c.updates === 'Yes' && c.active !== 'Inactive').length + M.L('visitor').filter(v => v.consent === 'Yes').length;
   return `<div class="ph"><div><h1>Campaigns</h1><p class="sub">Send offers and news to everyone who said Yes to updates (${reach} people) by WhatsApp, SMS or email</p></div>
     <div class="row">${can('campaign', true) ? `<button class="btn pri" id="cmnew">${ic('plus')}New campaign</button>` : ''}</div></div>
+    ${linkCard()}
     ${all.length ? `<section class="card"><div class="list">${all.map(x => { const [cl, s] = st(x), ch = CAMP_CH[x.chan] || CAMP_CH.wa, n = (x.sent || []).length;
       return `<button class="li" data-cm="${x.id}"><span class="actv">${ic(ch[1])}</span><div class="m"><b>${esc(x.name || x.head || 'Untitled campaign')}</b><small>${esc([ch[0], (CAMP_TPL.find(t => t.id === x.tpl) || {}).name, x.at && dayLabel(String(x.at).slice(0, 10))].filter(Boolean).join(' · '))}</small></div><span class="r">${n ? `<small class="sub">${n} sent${x.failN ? ` · ${x.failN} failed` : ''}</small> ` : ''}${chip(cl, s)}</span></button>`; }).join('')}</div></section>`
     : `<div class="card"><p class="empty">No campaigns yet. Tap “New campaign”, pick a template, edit the words, then send it to your clients and participants who said Yes to offers.</p></div>`}`;
 }
 campaigns.after = () => {
-  const n = $('cmnew'); if (n) n.onclick = campPick;
+  const n = $('cmnew'); if (n) n.onclick = campPick; linkWire();
   document.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => campEdit(b.dataset.cm));
 };
+/* Link in bio (like CloudSpot's social site): one page for the Instagram/TikTok bio, with views and taps counted. */
+const linkCfg = () => (store.settings.system || {}).links || {};
+const linkItems = () => { const L = linkCfg(); return Array.isArray(L.items) && L.items.length ? L.items : LINK_DEFAULTS.map(x => ({ ...x, on: true })); };
+function linkCard() {
+  const st = M.get('lstat') || {}, mon = today().slice(0, 7), base = location.origin + location.pathname + '#links';
+  const views = (st.views || {})[mon] || 0, clicks = (st.mclicks || {})[mon] || {}, tot = Object.values(clicks).reduce((a, b) => a + b, 0);
+  const src = Object.entries(st.src || {}).sort((a, b) => b[1] - a[1]), names = Object.fromEntries([...LINK_SOURCES, ['direct', 'Direct / other']]);
+  const top = linkItems().map(x => [x.t, clicks[x.id] || 0]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return `<section class="card mb lkcard"><h2>${ic('link')}Link in bio <small>one page for your Instagram, TikTok and WhatsApp</small><button class="more" id="lkedit">Edit</button></h2>
+    <div class="row mb" style="gap:8px;flex-wrap:wrap"><a class="btn sm" href="${base}" target="_blank" rel="noopener">${ic('eye')}Open</a>${LINK_SOURCES.map(([k, l]) => `<button class="btn sm" data-lkcopy="${base}/${k}">Copy for ${esc(l)}</button>`).join('')}</div>
+    <div class="stats"><div class="stat"><div class="t"><div><div class="l">Views this month</div><div class="v">${views}</div></div></div></div>
+    <div class="stat"><div class="t"><div><div class="l">Taps this month</div><div class="v">${tot}</div></div></div><div class="f">${views ? Math.round(tot / views * 100) + '% of visitors tapped a button' : 'No visits yet'}</div></div></div>
+    ${top.length || src.length ? `<div class="grid g2" style="margin-top:10px">${top.length ? `<div><h3 class="sub">Most tapped</h3>${top.map(([t, n]) => `<p style="margin:2px 0">${esc(t)} <b>${n}</b></p>`).join('')}</div>` : ''}${src.length ? `<div><h3 class="sub">Where visitors came from (all time)</h3>${src.slice(0, 6).map(([k, n]) => `<p style="margin:2px 0">${esc(names[k] || k)} <b>${n}</b></p>`).join('')}</div>` : ''}</div>` : ''}
+    <p class="hint">Put the Instagram link in your Instagram bio, the TikTok one in TikTok, and so on, to see which brings the most people.</p></section>`;
+}
+function linkWire() {
+  document.querySelectorAll('[data-lkcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lkcopy).then(() => toast('Copied: ' + b.dataset.lkcopy, 'ok'), () => prompt('Copy this link', b.dataset.lkcopy)));
+  const e = $('lkedit'); if (e) e.onclick = linkSheet;
+}
+function linkSheet() {
+  const L = linkCfg(); let items = linkItems().map(x => ({ ...x }));
+  const row = (x, i) => `<div class="li lkrow" data-i="${i}"><input type="checkbox" data-on${x.on !== false ? ' checked' : ''} style="width:auto" aria-label="Show"><input data-ic value="${esc(x.ic || '')}" maxlength="4" style="width:46px;text-align:center" aria-label="Emoji"><input data-t value="${esc(x.t)}" maxlength="60" aria-label="Button words"><input data-u value="${esc(x.u)}" maxlength="400" aria-label="Goes to" placeholder="https://…"><button type="button" class="more" data-up aria-label="Move up">↑</button>${x.custom ? '<button type="button" class="more" data-del aria-label="Remove">✕</button>' : ''}</div>`;
+  open(`<div class="sh"><h2>Edit your link in bio</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="lkf"><label class="fld wide"><span>Line under your name</span><input name="tag" maxlength="120" value="${esc(L.tag || '')}" placeholder="e.g. Wedding, portrait and event photography · Bolgatanga"></label>
+    <label class="fld wide"><span>About you</span><textarea name="about" rows="3" maxlength="400" placeholder="A short hello to new visitors.">${esc(L.about || '')}</textarea></label>
+    <label class="fld wide"><span>Top photo (optional)</span><select name="cover"><option value="">The newest gallery shown on your portfolio</option>${M.L('gallery').filter(g => g.cover && g.pub !== 'No').map(g => `<option value="${esc(g.cover)}"${L.cover === g.cover ? ' selected' : ''}>${esc(g.title || g.code)}</option>`).join('')}</select></label>
+    <div class="wide"><span class="hint">Buttons, in order. “Goes to” can be book, portfolio, photobook, frames, shirts, wa, ig, tt, fb, yt, email, or a full https:// link. Instagram and the others use the accounts in Settings → Business.</span><div class="list" id="lkl" style="margin-top:6px"></div><button type="button" class="btn sm" id="lkadd" style="margin-top:6px">${ic('plus')}Add a button</button></div>
+    <div class="fa"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('lkf'), list = $('lkl');
+    const pull = () => list.querySelectorAll('.lkrow').forEach(r => { const x = items[+r.dataset.i]; x.on = r.querySelector('[data-on]').checked; x.ic = r.querySelector('[data-ic]').value.trim(); x.t = r.querySelector('[data-t]').value.trim(); x.u = r.querySelector('[data-u]').value.trim(); });
+    const paint = () => {
+      list.innerHTML = items.map(row).join('');
+      list.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { pull(); const i = +b.closest('.lkrow').dataset.i; if (i) { [items[i - 1], items[i]] = [items[i], items[i - 1]]; paint(); } });
+      list.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { pull(); items.splice(+b.closest('.lkrow').dataset.i, 1); paint(); });
+    };
+    paint();
+    $('lkadd').onclick = () => { pull(); items.push({ id: 'c' + Date.now().toString(36), t: '', u: 'https://', ic: '🔗', on: true, custom: true }); paint(); };
+    f.onsubmit = async e => {
+      e.preventDefault(); pull();
+      const bad = items.find(x => x.on && x.t && !LINK_DEFAULTS.some(d => d.u === x.u) && !/^https:\/\/\S+$/i.test(x.u)); if (bad) return toast(`“${bad.t}” needs a link starting with https://`, 'error');
+      const links = { tag: f.elements.tag.value.trim(), about: f.elements.about.value.trim(), cover: f.elements.cover.value, items: items.filter(x => x.t) };
+      try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), links } }); close(); toast('Saved', 'ok'); render(); } catch (er) { toast(er.message, 'error'); }
+    };
+  });
+}
 function campPick() {
   open(`<div class="sh"><h2>New campaign</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub">Pick a template. You can change every word before sending.</p>
@@ -2987,7 +3035,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

@@ -776,6 +776,27 @@ Deno.serve(async req => {
       });
       return reply(200, { biz: { name: biz.name || 'jOsei Media Hub' }, list });
     }
+    /* ----- link in bio: #links/<source> (like CloudSpot's social site). Counts views and taps per button and per source. ----- */
+    if (b.a === 'links' || b.a === 'lhit') {
+      const s = await settings(), biz = s.business || {}, L = (s.system || {}).links || {};
+      const src = clean(b.src, 12).toLowerCase().replace(/[^a-z0-9]/g, '') || 'direct';
+      const { data: sr } = await db.from('studio_rows').select('data').eq('id', 'lstat').maybeSingle();
+      const st = (sr?.data || {}) as any, mon = today().slice(0, 7);
+      const bump = (o: any, k: string) => { o = o && typeof o === 'object' ? o : {}; o[k] = (+o[k] || 0) + 1; return o; };
+      if (b.a === 'lhit') {
+        const id = clean(b.id, 40).replace(/[^a-z0-9-]/gi, ''); if (!id) return reply(400, { error: 'Bad request' });
+        const nd = { ...st, clicks: bump(st.clicks, id), mclicks: { ...(st.mclicks || {}), [mon]: bump((st.mclicks || {})[mon], id) } };
+        await db.from('studio_rows').upsert({ id: 'lstat', kind: 'lstat', data: nd, deleted: false });
+        return reply(200, { ok: true });
+      }
+      if (!b.peek) await db.from('studio_rows').upsert({ id: 'lstat', kind: 'lstat', data: { ...st, views: bump(st.views, mon), src: bump(st.src, src) }, deleted: false });
+      const reviews = (await rows('review')).filter(r => r.data.show !== 'No' && +r.data.rating >= 1);
+      const avg = reviews.length ? Math.round(reviews.reduce((x, r) => x + Math.min(5, +r.data.rating || 5), 0) / reviews.length * 10) / 10 : 0;
+      const covers = (await rows('gallery')).filter(g => g.data.home === 'Yes' && g.data.cover && g.data.pub !== 'No' && !g.data.pin).map(g => clean(g.data.cover, 80)).slice(0, 9);
+      const items = (Array.isArray(L.items) ? L.items : []).filter((x: any) => x && x.on !== false).slice(0, 20).map((x: any) => ({ id: clean(x.id, 40), t: clean(x.t, 60), u: clean(x.u, 400), ic: clean(x.ic, 12) }));
+      return reply(200, { biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30), instagram: clean(biz.instagram, 200), tiktok: clean(biz.tiktok, 200), facebook: clean(biz.facebook, 200), youtube: clean(biz.youtube, 200), email: clean(biz.email, 120), address: clean(biz.address, 200) },
+        about: clean(L.about, 400), tag: clean(L.tag, 120), cover: clean(L.cover, 80) || covers[0] || '', photos: covers, items, avg, count: reviews.length });
+    }
     if (b.a === 'portfolio') {
       const s = await settings(), biz = s.business || {};
       const [albums, reviews, jobs, bookings, clients, gals, pfs] = await Promise.all([rows('album'), rows('review'), rows('job'), rows('booking'), rows('client'), rows('gallery'), rows('pf')]);
