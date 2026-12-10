@@ -9,7 +9,14 @@ export const GFONTS = [['sans', 'Sans (Poppins)'], ['serif', 'Serif (Cormorant)'
   ['syne', 'Bold capitals (Syne)'], ['tenor', 'Clean and calm (Tenor Sans)'], ['airy', 'Light serif (Cormorant Light)'], ['raleway', 'Spaced capitals (Raleway)'], ['futura', 'Geometric capitals (Jost + Roboto Slab)']];
 export const GCOVERS = [['center', 'Centre'], ['left', 'Left'], ['split', 'Novel (photo right)'], ['divider', 'Divider'], ['journal', 'Journal'], ['frame', 'Frame'], ['stripe', 'Stripe'],
   ['outline', 'Outline (thin frame on the photo)'], ['bottom', 'Bottom (title at the foot, white border)'], ['stack', 'Stacked (photo, then a card)'], ['minimal', 'Minimal (no photo)']];
-export const GGRIDS = [['justified', 'Rows (like Pixo)'], ['masonry', 'Masonry (vertical)'], ['large', 'Large (3 across, vertical)'], ['square', 'Squares']];
+export const GGRIDS = [['justified', 'Mixed rows (like Pixo)'], ['masonry', 'Mixed columns'], ['mosaic', 'Mosaic (random big and small)'], ['story', 'Story (one big, then pairs and threes)'], ['large', 'Large (3 across)'], ['square', 'Uniform squares'], ['uniform', 'Uniform frames (whole photo)']];
+/** Mosaic: which tiles are big, wide or tall. Picked from the photo's shape plus a steady "random" from its id, so it looks the same on every visit. */
+export function mosaicCls(id, r) {
+  let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  if (r >= 1.3) return h % 4 === 0 ? 'mzb' : 'mzw';
+  if (r <= 0.85) return h % 9 === 0 ? 'mzb' : h % 3 === 0 ? '' : 'mzt';
+  return h % 7 === 0 ? 'mzb' : '';
+}
 export const FONT_CSS = { sans: '', serif: 'Cormorant+Garamond:wght@400;600', modern: 'Montserrat:wght@300;500', classic: 'Playfair+Display:wght@400;600',
   script: 'Great+Vibes&family=Cormorant+Garamond:wght@400;600', elegant: 'Cinzel:wght@400;600&family=Montserrat:wght@300;500', bold: 'Bebas+Neue&family=Montserrat:wght@300;500',
   syne: 'Syne:wght@500;700', tenor: 'Tenor+Sans', airy: 'Cormorant+Garamond:wght@300;400', raleway: 'Raleway:wght@400;700', futura: 'Jost:wght@400;500&family=Roboto+Slab:wght@400' };

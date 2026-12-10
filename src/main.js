@@ -1481,6 +1481,22 @@ function galShareSheet(g) {
   });
 }
 /* "Ready to publish?" — drafts are hidden from clients until this. */
+/* Pick the cover from the gallery's photos (like Pixieset's "Change cover"). */
+function coverPicker(gid) {
+  const g = M.get(gid), sets = (g.sets || []).filter(s => (s.files || []).some(f => !f.v || f.po));
+  if (!sets.length) return toast('Add photos first, then pick one as the cover.', 'error');
+  let si = 0;
+  const grid = () => sets[si].files.filter(f => !f.v || f.po).slice(0, 600).map(f => { const id = f.v ? f.po : f.id; return `<figure data-cv="${f.id}" class="${id === g.cover ? 'cov' : ''}" title="${esc(f.n || '')}">${tImg(id, 300)}</figure>`; }).join('');
+  open(`<div class="sh"><h2>Change cover</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Tap a photo to make it the cover clients see first. To choose which part stays in view, use 🎨 Design → Cover.</p>
+    ${sets.length > 1 ? `<div class="tabs" role="group" aria-label="Sets">${sets.map((s, i) => `<button data-cvs="${i}" aria-pressed="${i === 0}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+    <div class="pgrid cvpick" id="cvg">${grid()}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const wire = () => sh.querySelectorAll('[data-cv]').forEach(fg => fg.onclick = () => { close(); photoCover(gid, fg.dataset.cv); });
+    sh.querySelectorAll('[data-cvs]').forEach(b => b.onclick = () => { si = +b.dataset.cvs; sh.querySelectorAll('[data-cvs]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('cvg').innerHTML = grid(); wire(); });
+    wire();
+  });
+}
 /* A short story for one set (e.g. "Ceremony"), shown to clients above that set's photos. */
 function setDescSheet(ss, i, saveSets) {
   open(`<div class="sh"><h2>Description · ${esc(ss[i].name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
@@ -1635,7 +1651,8 @@ function galView() {
   const people = Object.entries(st.fav || {}).map(([vid, p]) => ({ ...p, vid })).filter(p => (p.ids || []).length);
   const byId = new Map(all.map(f => [f.id, f]));
   const flags = [g.reg && (g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone'), g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' && 'Watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', (g.lock === 'Yes' || g.lock === 'dl') && (bal > 0 ? (g.lock === 'dl' ? 'Downloads locked: balance due' : 'Locked: balance due') : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
-  return `<div class="ph"><div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small> ${g.pub === 'No' ? chip('c-amber', 'Draft') : chip('c-green', 'Published')}</h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div>
+  const cvb = `<button class="gcvb" id="gcvb"${ed ? '' : ' disabled'} aria-label="Change cover">${g.cover ? tImg(g.cover, 480) : '<em>No cover yet</em>'}${ed ? `<span>${ic('edit')}Change cover</span>` : ''}</button>`;
+  return `<div class="ph"><div class="gphl">${cvb}<div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small> ${g.pub === 'No' ? chip('c-amber', 'Draft') : chip('c-green', 'Published')}</h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div></div>
     <div class="row"><a class="btn" href="${galPreview(g)}" target="_blank" rel="noopener">${ic('eye')}Preview</a><button class="btn" id="gshare">${ic('link')}Share</button>${ed && g.pub === 'No' ? `<button class="btn pri" id="gpub">Publish</button>` : wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${all.length ? `<button class="btn" id="gdlall"${driveOn() ? "" : " disabled title=\"Connect Google Drive first\""}>${ic("up")}Download all <small>(${all.length})</small></button>` : ""}${ed ? `<button class="btn" id="gthm">🎨 Design</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
     <div class="stats mb">
       <div class="stat"><div class="t"><span class="ico i-purple">${ic('gallery')}</span><div><div class="l">Photos</div><div class="v">${all.filter(f => !f.v).length}</div></div></div><div class="f">${all.some(f => f.v) ? `${all.filter(f => f.v).length} video${all.filter(f => f.v).length === 1 ? '' : 's'} · ` : ''}${sets.length} set${sets.length === 1 ? '' : 's'}${g.folder ? `<a href="${folderUrl(g.folder)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div></div>
@@ -1701,6 +1718,7 @@ galView.after = () => {
   const sets = () => (M.get(g.id).sets || [{ name: 'Highlights', files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
   const saveSets = (ss, extra = {}) => M.save('gallery', g.id, { sets: ss, ...extra });
   const as = document.querySelector('[data-gaddset]'); if (as) as.onclick = () => { const n = (prompt('Name of the new set (e.g. Ceremony, Reception, Family)') || '').trim(); if (!n) return; const ss = sets(); ss.push({ name: n, files: [] }); galSet = ss.length - 1; tabs.gpick = ''; saveSets(ss); };
+  const cv = $('gcvb'); if (cv && !cv.disabled) cv.onclick = () => coverPicker(arg);
   const sd = document.querySelector('[data-gsetd]'); if (sd) sd.onclick = () => setDescSheet(sets(), galSet, saveSets);
   const rn = document.querySelector('[data-grenset]'); if (rn) rn.onclick = () => { const ss = sets(), n = (prompt('Rename this set', ss[galSet].name) || '').trim(); if (!n) return; ss[galSet].name = n; saveSets(ss); };
   const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = () => { const ss = sets(); if (ss[galSet].files.length && !confirm(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };

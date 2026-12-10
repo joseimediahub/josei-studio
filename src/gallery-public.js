@@ -10,7 +10,7 @@ import { Zip, ZipPassThrough } from 'fflate';
 import { getConfig } from './store.js';
 import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
-import { FONT_CSS } from './gthemes.js';
+import { FONT_CSS, mosaicCls } from './gthemes.js';
 import { wmHTML } from './gwm.js';
 import { payButton, wirePay, startPay } from './pay.js';
 import { bookPrice } from './logic.js';
@@ -189,7 +189,7 @@ export async function galleryPage(el, slug) {
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
     const sd = document.getElementById('setd'), sdt = !st.only && st.set >= 0 && sets[st.set] ? sets[st.set].desc || '' : '';
     if (sd) { sd.textContent = sdt; sd.hidden = !sdt; }
-    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}"${picked.has(x.id) ? ' class="cgpicked"' : ''}><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${img(x.id, 800, x.n)}${wmark}
+    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}" class="${d.grid === 'mosaic' ? mosaicCls(x.id, r) : ''}${picked.has(x.id) ? ' cgpicked' : ''}"><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${img(x.id, 800, x.n)}${wmark}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
       : !all.length && videos.length ? '' : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
     grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; const pk = fg.querySelector('[data-pk]'); if (picked.size && pk) return togglePick(pk.dataset.pk); lightbox(+fg.dataset.i); });
