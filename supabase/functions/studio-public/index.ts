@@ -139,6 +139,14 @@ async function payable(b: Record<string, any>) {
     if (amount > x.m.balance) throw new Error(x.m.balance > 0 ? `Only ${x.m.balance} is left to collect.` : 'The kitty is complete. Thank you!');
     return { amount, label: `Group kitty for ${x.bk.data.code} (${x.bk.data.kittyFor || x.bk.data.service || 'a session'})`, meta: { for: 'booking', id: x.bk.id, kname: name, kmsg: clean(b.msg, 200) }, email: '' };
   }
+  if (what === 'plink') {
+    const L = await plinkOf(clean(b.id, 40));
+    if (!L) throw new Error('This payment link is closed. Please WhatsApp us.');
+    const name = clean(b.name, 60), phone = clean(b.phone, 30), r = plinkPrice(L.data, b);
+    if (!name || phone.replace(/\D/g, '').length < 9) throw new Error('Please add your name and phone number.');
+    if (r.error) throw new Error(r.error);
+    return { amount: r.amount, label: `${clean(L.data.title, 80)}${r.qty > 1 ? ' × ' + r.qty : ''}`, meta: { for: 'plink', id: L.id, qty: r.qty, pname: name, pphone: phone, pnote: clean(b.note, 300) }, email: '' };
+  }
   if (what === 'gift') {
     const { data: g } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'gift').eq('deleted', false).maybeSingle();
     if (!g || g.data.status !== 'Unpaid') throw new Error('This gift voucher is already paid, or was not found.');
@@ -146,6 +154,28 @@ async function payable(b: Record<string, any>) {
   }
   throw new Error('Unknown payment.');
 }
+/** Reusable payment links (#buy/<id>), like Pixieset's: a fixed price (with a quantity) or an amount the client chooses. */
+async function plinkOf(id: string) {
+  if (!UUID.test(id)) return null;
+  const { data: L } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'paylink').eq('deleted', false).maybeSingle();
+  if (!L || L.data.active === 'No' || (+L.data.limit > 0 && (+L.data.sold || 0) >= +L.data.limit)) return null;
+  return L;
+}
+function plinkPrice(L: any, b: any) {
+  if (L.ptype === 'free') {
+    const lo = Math.max(1, +L.min || 1), hi = +L.max > 0 ? +L.max : 100000, amount = Math.round((+b.amount || 0) * 100) / 100;
+    if (!(amount >= lo && amount <= hi)) return { error: `Please choose an amount from GH₵ ${lo}${+L.max > 0 ? ' to GH₵ ' + hi : ''}.`, amount: 0, qty: 1 };
+    return { amount, qty: 1 };
+  }
+  const price = +L.amount || 0, most = L.qty === 'Yes' ? Math.max(1, Math.min(50, +L.maxQty || 10)) : 1;
+  const left = +L.limit > 0 ? Math.max(0, +L.limit - (+L.sold || 0)) : most;
+  const qty = Math.max(1, Math.min(most, left, Math.round(+b.qty || 1)));
+  if (!(price > 0)) return { error: 'This payment link has no price yet.', amount: 0, qty };
+  return { amount: Math.round(price * qty * 100) / 100, qty };
+}
+const plinkPublic = (id: string, L: any) => ({ id, title: clean(L.title, 100), about: clean(L.about, 1000), ptype: L.ptype === 'free' ? 'free' : 'fixed', amount: +L.amount || 0, min: Math.max(1, +L.min || 1), max: +L.max || 0,
+  sugg: String(L.sugg || '').split(/[,\s]+/).map(Number).filter(x => x > 0).slice(0, 6), qty: L.qty === 'Yes', maxQty: Math.max(1, Math.min(50, +L.maxQty || 10)),
+  left: +L.limit > 0 ? Math.max(0, +L.limit - (+L.sold || 0)) : null, cover: clean(L.cover, 300), btn: clean(L.btn, 40), ask: clean(L.ask, 100) });
 /** A paid gift voucher becomes a one-time GH₵ coupon (works on bookings and prints) and is counted as money in. */
 async function giftIssue(id: string, g: any, how: string, ref: string) {
   const cps = await rows('coupon');
@@ -179,6 +209,14 @@ async function recordPay(tx: any) {
   } else if (meta.for === 'order') {
     const { data: o } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
     if (o) { const paid = Math.round(((+o.data.paid || 0) + amount) * 100) / 100; await db.from('studio_rows').update({ data: { ...o.data, paid, method: how, ref, status: paid >= +o.data.total && ['New', 'Confirmed'].includes(o.data.status) ? 'Paid' : o.data.status } }).eq('id', o.id); }
+  } else if (meta.for === 'plink') {
+    const { data: L } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
+    const pays = await rows('payment'), qty = Math.max(1, +meta.qty || 1);
+    await insert('payment', { code: nextCode(pays, 'RC-'), booking: '', date: today(), amount, method: how, ref, recv: 'Online', plink: meta.id, pname: clean(meta.pname, 60), pphone: clean(meta.pphone, 30),
+      notes: `${clean(L?.data?.title, 80) || 'Payment link'}${qty > 1 ? ' × ' + qty : ''} · ${clean(meta.pname, 60)} (${clean(meta.pphone, 30)})${meta.pnote ? ' · ' + clean(meta.pnote, 300) : ''}` });
+    if (L) await db.from('studio_rows').update({ data: { ...L.data, sold: (+L.data.sold || 0) + qty, total: Math.round(((+L.data.total || 0) + amount) * 100) / 100 } }).eq('id', L.id);
+    const s = await settings(), to2 = String(s.business?.notifyPhone || '').trim();
+    if (to2) await sendSMS(intl(to2), `jOsei Studio: ${clean(meta.pname, 60)} paid GH₵ ${amount} for ${clean(L?.data?.title, 60) || 'a payment link'}${qty > 1 ? ' × ' + qty : ''}. Phone ${clean(meta.pphone, 30)}.`).catch(() => {});
   } else if (meta.for === 'gift') {
     const { data: g } = await db.from('studio_rows').select('id,data').eq('id', meta.id).maybeSingle();
     if (g && g.data.status === 'Unpaid') await giftIssue(g.id, g.data, how, ref);
@@ -899,6 +937,14 @@ Deno.serve(async req => {
       return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
         loyalty: (() => { const L = loyalty({ ...c, id: cr.id }, { payments: pays.map(p => p.data), bookings: bks.map(x => ({ ...x.data, id: x.id })), S: s.system || {} }); return { total: L.total, worth: L.worth, friends: L.friends, refPts: L.refPts, per: L.per, val: L.val }; })(),
         ref: clean(c.code, 20) });
+    }
+    /* ----- payment links: #buy (all open links) and #buy/<id> (one link) ----- */
+    if (b.a === 'plink') {
+      const s = await settings(), biz = s.business || {}, payOn = !!(await psKey());
+      const B = { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) };
+      if (b.id) { const L = await plinkOf(clean(b.id, 40)); if (!L) return reply(404, { error: 'This payment link is closed or was not found. Please WhatsApp us.' }); return reply(200, { link: plinkPublic(L.id, L.data), payOn, biz: B }); }
+      const all = (await rows('paylink')).filter(L => L.data.active !== 'No' && L.data.list !== 'No' && !(+L.data.limit > 0 && (+L.data.sold || 0) >= +L.data.limit));
+      return reply(200, { links: all.sort((x, y) => String(x.data.code).localeCompare(String(y.data.code))).map(L => plinkPublic(L.id, L.data)), payOn, biz: B });
     }
     /* ----- gift vouchers: #gift (buy) and #giftcard/<id> (the card to send) ----- */
     if (b.a === 'giftinfo' || b.a === 'giftnew' || b.a === 'giftcard') {

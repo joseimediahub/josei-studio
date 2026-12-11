@@ -107,7 +107,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -1531,14 +1531,77 @@ function payments() {
   const t = today(), ym = tabs.pm || t.slice(0, 7);
   const pt = tabs.pt || 'list';
   if (pt === 'ref' || pt === 'acc') return payTabs(pt);
+  if (pt === 'links') return plinkTab();
   const rows = M.L('payment').filter(p => String(p.date).slice(0, 7) === ym).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const months = [...new Set(M.L('payment').map(p => String(p.date).slice(0, 7)).filter(Boolean).concat(t.slice(0, 7)))].sort().reverse();
   return `<div class="ph"><div><h1>Payments</h1><p class="sub">${fmt(sum(rows, p => p.amount))} received in ${MN[+ym.slice(5) - 1]} ${ym.slice(0, 4)}</p></div>${can('payment', true) ? `<button class="btn pri" data-new="payment">${ic('plus')}Record payment</button>` : ''}</div>
     ${payBar('list')}<div class="filters"><select id="pmm" aria-label="Month">${months.map(x => `<option value="${x}"${x === ym ? ' selected' : ''}>${MN[+x.slice(5) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></div>
     <section class="card">${rows.length ? `<div class="list">${rows.map(p => { const b = M.booking(p.booking); return `<div class="li"><span class="actv">${ic('money')}</span><div class="m" data-open="${p.refund || p.id}" style="cursor:pointer"><b>${p.amount < 0 ? '−' + fmt(-p.amount) : fmt(p.amount)} · ${esc(b ? cname(b.client) : '')}${p.refund ? ` ${chip('c-red', p.rpart === 'credit' ? 'Credit held' : 'Refund')}` : p.method === 'Client credit' ? ` ${chip('c-blue', 'Paid with credit')}` : ''}</b><small>${esc([p.code, dayLabel(p.date), p.method, p.ref, b && b.code, p.recv].filter(Boolean).join(' · '))}</small></div><div class="r">${b && p.amount > 0 ? `<button class="btn sm" data-doc="receipt:${b.id}:${p.id}">Receipt</button>` : ''}</div></div>`; }).join('')}</div>` : '<p class="empty">No payments this month.</p>'}</section>`;
 }
-payments.after = () => { const s = $('pmm'); if (s) s.onchange = () => { tabs.pm = s.value; render(); }; };
-const payBar = cur => tabBar('pt', [['list', 'Payments'], ['ref', 'Refunds & credits'], ['acc', 'Accounts']], cur);
+payments.after = () => { const s = $('pmm'); if (s) s.onchange = () => { tabs.pm = s.value; render(); }; plinkWire(); };
+const payBar = cur => tabBar('pt', [['list', 'Payments'], ['links', 'Payment links'], ['ref', 'Refunds & credits'], ['acc', 'Accounts']], cur);
+/* Reusable payment links (like Pixieset's): one link per product, fee or tip jar, paid online at #buy/<id>. */
+const PL_STARTERS = [
+  ['Tips for the team', { ptype: 'free', min: 10, sugg: '20, 50, 100', about: 'Thank you for choosing us! Tips go to the photographers and editors who worked on your shoot.', btn: 'Send tip' }],
+  ['Session deposit', { ptype: 'fixed', amount: 300, about: 'Secure your date. The deposit comes off your package price.', ask: 'Your shoot date and type' }],
+  ['Consultation', { ptype: 'fixed', amount: 100, about: 'A one-to-one planning call or studio visit for your wedding or event. Comes off your package if you book.', ask: 'Best day and time for you' }],
+  ['Photography workshop', { ptype: 'fixed', amount: 150, qty: 'Yes', maxQty: 5, about: 'Hands-on class: camera settings, light and posing. Bring your camera or phone.', limit: 20 }],
+  ['Extra album copy', { ptype: 'fixed', amount: 250, qty: 'Yes', maxQty: 10, about: 'An extra copy of your printed album for family.', ask: 'Your gallery or booking name' }],
+  ['Lightroom preset pack', { ptype: 'fixed', amount: 100, about: 'The jOsei colour looks for your own photos. Sent to your WhatsApp or email after payment.', btn: 'Buy' }],
+  ['Extra edited photos', { ptype: 'free', min: 20, sugg: '50, 100, 200', about: 'Pay for extra edited photos beyond your package.', ask: 'Which photos (numbers or names)?' }],
+];
+const plWa = (ph, t) => { let d = String(ph || '').replace(/\D/g, ''); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); return `https://wa.me/${d}?text=${encodeURIComponent(t)}`; };
+function plinkTab() {
+  const here = location.origin + location.pathname, ls = M.L('paylink').sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const pr = L => L.ptype === 'free' ? (num(L.max) ? `${fmt(num(L.min) || 1)} – ${fmt(L.max)}` : `Client chooses (from ${fmt(num(L.min) || 1)})`) : fmt(L.amount) + (L.qty === 'Yes' ? ' each' : '');
+  const pays = M.L('payment').filter(p => p.plink);
+  return `<div class="ph"><div><h1>Payments</h1><p class="sub">Reusable links clients pay online: products, fees, classes and tips</p></div>${can('payment', true) ? `<button class="btn pri" id="pladd">${ic('plus')}New payment link</button>` : ''}</div>
+    ${payBar('links')}
+    <section class="card mb"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>All your links on one page</b><p class="sub" style="margin:2px 0 0"><a href="${here}#buy" target="_blank" rel="noopener">${esc(here)}#buy</a>${(store.settings.pay || {}).on ? '' : ' · Online payment is off, so clients are asked to WhatsApp you (Settings → Online payment).'}</p></div><button class="btn sm" data-plcopy="${esc(here + '#buy')}">${ic('link')}Copy</button></div></section>
+    <section class="card">${ls.length ? `<div class="list">${ls.map(L => { const n = pays.filter(p => p.plink === L.id); const full = num(L.limit) > 0 && num(L.sold) >= num(L.limit); return `<div class="li" style="cursor:auto"><span class="actv">${ic('money')}</span><div class="m"><b>${esc(L.title)}</b><small>${esc(L.code)} · ${pr(L)} · ${num(L.sold) || 0} sold${num(L.limit) ? ' of ' + num(L.limit) : ''} · ${fmt(sum(n, p => p.amount))} in</small></div>
+      ${chip(L.active === 'No' ? 'c-grey' : full ? 'c-amber' : 'c-green', L.active === 'No' ? 'Off' : full ? 'Sold out' : 'On')}
+      <div class="row" style="gap:4px"><button class="btn sm" data-plcopy="${esc(here + '#buy/' + L.id)}" title="Copy link">${ic('link')}</button>${`<a class="btn sm wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${L.title}: pay here with MoMo or card 👇\n${here}#buy/${L.id}`)}" title="Share on WhatsApp">${ic('wa')}</a>`}${can('payment', true) ? `<button class="btn sm" data-pledit="${L.id}">Edit</button>` : ''}</div></div>`; }).join('')}</div>`
+      : `<p class="empty">No payment links yet. Start from one of these:</p><div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center">${PL_STARTERS.map(([t], i) => `<button class="btn sm" data-plstart="${i}">${esc(t)}</button>`).join('')}</div>`}</section>
+    ${pays.length ? `<section class="card" style="margin-top:14px"><h3>Recent link payments</h3><div class="list">${pays.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 15).map(p => `<div class="li" data-open="${p.id}" style="cursor:pointer"><span class="actv">${ic('money')}</span><div class="m"><b>${fmt(p.amount)} · ${esc(p.pname || '')}</b><small>${esc([dayLabel(p.date), p.notes].filter(Boolean).join(' · '))}</small></div>${p.pphone ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${esc(plWa(p.pphone, `Hello ${p.pname || ''}, thank you for your payment of ${fmt(p.amount)}!`))}" onclick="event.stopPropagation()">${ic('wa')}</a>` : ''}</div>`).join('')}</div></section>` : ''}`;
+}
+function plinkSheet(id, start) {
+  const L = id ? M.get(id) : { ptype: 'fixed', active: 'Yes', list: 'Yes', ...(start || {}) }, sel = (n, v, opts) => `<select name="${n}">${opts.map(([k, l]) => `<option value="${k}"${String(v) === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  open(`<div class="sh"><h2>${id ? 'Edit payment link' : 'New payment link'}</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="plf">
+    ${id ? '' : `<label class="fld wide"><span>Start from</span><select id="plst"><option value="">Blank</option>${PL_STARTERS.map(([t], i) => `<option value="${i}">${esc(t)}</option>`).join('')}</select></label>`}
+    <label class="fld wide"><span>Name clients see</span><input name="title" required maxlength="100" value="${esc(L.title || '')}" placeholder="e.g. Photography workshop"></label>
+    <label class="fld wide"><span>Description</span><textarea name="about" rows="3" maxlength="1000">${esc(L.about || '')}</textarea></label>
+    <label class="fld"><span>Price</span>${sel('ptype', L.ptype, [['fixed', 'Fixed amount'], ['free', 'Client chooses']])}</label>
+    <label class="fld" data-pf="fixed"><span>Amount (GH₵)</span><input name="amount" type="number" min="1" step="any" value="${esc(L.amount || '')}"></label>
+    <label class="fld" data-pf="fixed"><span>Clients can buy more than one</span>${sel('qty', L.qty || 'No', [['No', 'No'], ['Yes', 'Yes']])}</label>
+    <label class="fld" data-pf="fixed"><span>Most at once</span><input name="maxQty" type="number" min="1" max="50" value="${esc(L.maxQty || 10)}"></label>
+    <label class="fld" data-pf="free"><span>Lowest (GH₵)</span><input name="min" type="number" min="1" step="any" value="${esc(L.min || 10)}"></label>
+    <label class="fld" data-pf="free"><span>Highest (GH₵, empty = no limit)</span><input name="max" type="number" min="1" step="any" value="${esc(L.max || '')}"></label>
+    <label class="fld wide" data-pf="free"><span>Suggested amounts (comma separated)</span><input name="sugg" value="${esc(L.sugg || '')}" placeholder="20, 50, 100"></label>
+    <label class="fld"><span>Stop after this many sold (empty = no limit)</span><input name="limit" type="number" min="0" value="${esc(L.limit || '')}"></label>
+    <label class="fld"><span>Button word</span><input name="btn" maxlength="40" value="${esc(L.btn || '')}" placeholder="Pay"></label>
+    <label class="fld wide"><span>Question for the client (optional)</span><input name="ask" maxlength="100" value="${esc(L.ask || '')}" placeholder="e.g. Your booking name"></label>
+    <label class="fld wide"><span>Cover photo link (optional, a Drive or image link)</span><input name="cover" maxlength="300" value="${esc(L.cover || '')}"></label>
+    <label class="fld"><span>Link is on</span>${sel('active', L.active || 'Yes', [['Yes', 'Yes'], ['No', 'No (closed)']])}</label>
+    <label class="fld"><span>Show on the #buy page</span>${sel('list', L.list || 'Yes', [['Yes', 'Yes'], ['No', 'No, only by its own link']])}</label>
+    <div class="fa">${id ? '<button type="button" class="btn" id="pldel" style="margin-right:auto">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const f = $('plf'), show = () => sh.querySelectorAll('[data-pf]').forEach(x => { x.hidden = x.dataset.pf !== f.ptype.value; }); f.ptype.onchange = show; show();
+    const st = $('plst'); if (st) st.onchange = () => { const p = PL_STARTERS[+st.value]; if (!st.value || !p) return; close(); plinkSheet(null, { title: p[0], ...p[1] }); };
+    const dl = $('pldel'); if (dl) dl.onclick = () => { if (confirm('Delete this payment link? Payments already made stay in Payments.')) { M.remove(id); close(); render(); } };
+    f.onsubmit = e => { e.preventDefault();
+      const d = Object.fromEntries(['title', 'about', 'ptype', 'qty', 'sugg', 'btn', 'ask', 'cover', 'active', 'list'].map(k => [k, f[k].value.trim()]));
+      ['amount', 'maxQty', 'min', 'max', 'limit'].forEach(k => { d[k] = f[k].value === '' ? '' : num(f[k].value); });
+      if (d.ptype === 'fixed' && !(num(d.amount) > 0)) { toast('Add the amount', 'error'); return; }
+      if (id) M.save('paylink', id, d); else M.add('paylink', { ...d, sold: 0, total: 0 });
+      close(); toast(id ? 'Saved' : 'Link made: copy it to share', 'ok'); render(); };
+  });
+}
+function plinkWire() {
+  document.querySelectorAll('[data-plcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.plcopy).then(() => toast('Link copied', 'ok'), () => prompt('Copy this link', b.dataset.plcopy)));
+  document.querySelectorAll('[data-pledit]').forEach(b => b.onclick = () => plinkSheet(b.dataset.pledit));
+  document.querySelectorAll('[data-plstart]').forEach(b => b.onclick = () => { const p = PL_STARTERS[+b.dataset.plstart]; plinkSheet(null, { title: p[0], ...p[1] }); });
+  const a = $('pladd'); if (a) a.onclick = () => plinkSheet(null);
+}
 /* Refunds & client credits, and money accounts (MoMo, bank, cash…) worked out from payments, refunds and expenses. */
 function payTabs(pt) {
   const head = `<div class="ph"><div><h1>Payments</h1><p class="sub">${pt === 'ref' ? 'Money returned, cancellation fees kept and credit held for future bookings' : 'What came in and went out of each account'}</p></div>${pt === 'ref' && can('refund', true) ? `<button class="btn pri" data-new="refund">${ic('plus')}Refund / credit</button>` : ''}</div>${payBar(pt)}`;
@@ -3846,7 +3909,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

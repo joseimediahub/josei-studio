@@ -52,7 +52,7 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' || p === 'buy' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
     if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
@@ -60,6 +60,7 @@ export function publicPage(root) {
     if (p === 'kitty') return kittyPage(el, id);
     if (p === 'form') return formPage(el, id);
     if (p === 'gift') return giftPage(el);
+    if (p === 'buy') return buyPage(el, id);
     if (p === 'mini') return id ? miniPage(el, id) : minisPage(el);
     if (p === 'giftcard') return giftCard(el, id);
     if (p === 'review') return reviewPage(el, id);
@@ -460,6 +461,36 @@ async function miniPage(el, id) {
     };
   };
   draw();
+}
+/* ---------- payment links: #buy (all open links) and #buy/<id> (pay for one) ---------- */
+async function buyPage(el, id) {
+  let d; try { d = await api({ a: 'plink', id: id || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  const wa = t => d.biz.whatsapp ? waLink(String(d.biz.whatsapp).replace(/^0/, '233'), t) : '';
+  const price = L => L.ptype === 'free' ? (L.max ? `${fmt(L.min)} – ${fmt(L.max)}` : `From ${fmt(L.min)}`) : fmt(L.amount);
+  if (!id) {
+    document.title = 'Pay online · ' + d.biz.name;
+    el.innerHTML = `<div class="gf"><p class="mek">${esc(d.biz.name)}</p><h1>Pay online</h1><p class="sub">Choose what you are paying for. MoMo or card.</p>
+      ${d.links.length ? `<div class="bylist">${d.links.map(L => `<a class="byli" href="#buy/${esc(L.id)}">${L.cover ? `<span class="bycv" style="background-image:url('${esc(imgSrc(L.cover))}')"></span>` : '<span class="bycv">💳</span>'}<span><b>${esc(L.title)}</b><small>${price(L)}${L.left != null ? ` · ${L.left} left` : ''}</small></span></a>`).join('')}</div>` : '<p class="empty">Nothing to pay for here right now.</p>'}</div>`;
+    return;
+  }
+  const L = d.link; document.title = L.title + ' · ' + d.biz.name;
+  const sugg = L.ptype === 'free' ? (L.sugg.length ? L.sugg : []).filter(a => a >= L.min && (!L.max || a <= L.max)) : [];
+  const most = L.qty ? Math.min(L.maxQty, L.left ?? L.maxQty) : 1;
+  el.innerHTML = `<div class="gf"><div class="gfcard">${L.cover ? `<div class="bycover" style="background-image:url('${esc(imgSrc(L.cover))}')"></div>` : ''}<p class="mek">${esc(d.biz.name)}</p><h1>${esc(L.title)}</h1><p class="bypr">${price(L)}${L.left != null ? ` <small>· ${L.left} left</small>` : ''}</p>${L.about ? `<p class="gfmsg" style="white-space:pre-line">${esc(L.about)}</p>` : ''}</div>
+    ${d.payOn ? `<form class="gfform" id="byf">${L.ptype === 'free' ? `<h3>Amount</h3>${sugg.length ? `<div class="gfam">${sugg.map((a, i) => `<label><input type="radio" name="amt" value="${a}"${i === 0 ? ' checked' : ''}><span>${fmt(a)}</span></label>`).join('')}<label><input type="radio" name="amt" value="other"><span>Other</span></label></div>` : ''}<input name="other" type="number" min="${L.min}"${L.max ? ` max="${L.max}"` : ''} step="any" inputmode="decimal" placeholder="Amount (GH₵, from ${L.min})"${sugg.length ? ' hidden' : ' required'}>`
+      : most > 1 ? `<label class="byq"><span>How many?</span><input name="qty" type="number" min="1" max="${most}" value="1" inputmode="numeric"></label>` : ''}
+      <h3>Your details</h3><input name="name" required maxlength="60" placeholder="Your name" autocomplete="name"><input name="phone" required type="tel" placeholder="Your phone / WhatsApp" autocomplete="tel"><input name="email" type="email" placeholder="Email for your receipt" autocomplete="email">
+      ${L.ask ? `<input name="note" maxlength="300" placeholder="${esc(L.ask)}">` : '<input name="note" maxlength="300" placeholder="Note for us (optional)">'}
+      <button class="btn pri" id="byb"></button><p class="hint" id="bye" style="color:var(--red)"></p><p class="hint">Paid safely with Paystack: MoMo or card.</p></form>`
+      : `<p class="hint" style="margin-top:14px">To pay, ${wa(`Hello, I want to pay for: ${L.title} (${location.href})`) ? `<a href="${wa(`Hello, I want to pay for: ${L.title} (${location.href})`)}" target="_blank" rel="noopener">WhatsApp us</a>` : 'contact us'} and we will send our MoMo details.</p>`}
+    <p class="hint" style="text-align:center;margin-top:12px"><a href="#buy">See everything you can pay for</a></p></div>`;
+  const f = el.querySelector('#byf'); if (!f) return;
+  const amt = () => L.ptype === 'free' ? (f.amt && f.amt.value !== 'other' ? +f.amt.value : +f.other.value || 0) : L.amount * Math.max(1, Math.min(most, Math.round(+(f.qty ? f.qty.value : 1) || 1)));
+  const lab = () => { el.querySelector('#byb').textContent = amt() ? `${L.btn || 'Pay'} ${fmt(amt())} · MoMo or card` : `${L.btn || 'Pay'} · MoMo or card`; };
+  f.oninput = f.onchange = () => { if (f.amt) { f.other.hidden = f.amt.value !== 'other'; f.other.required = !f.other.hidden; } lab(); };
+  lab();
+  f.onsubmit = async e => { e.preventDefault(); const b = el.querySelector('#byb'), er = el.querySelector('#bye'); b.disabled = true; er.textContent = '';
+    try { await startPay(api, { for: 'plink', id, amount: amt(), qty: f.qty ? +f.qty.value : 1, name: f.name.value.trim(), phone: f.phone.value.trim(), note: f.note.value.trim() }, f.email.value.trim()); } catch (x) { b.disabled = false; er.textContent = x.message; } };
 }
 /* ---------- group kitty: #kitty/<booking id> (friends and family chip in) ---------- */
 async function kittyPage(el, id) {
