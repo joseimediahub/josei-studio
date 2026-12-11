@@ -2003,3 +2003,6 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .prbasket label{display:flex;flex-direction:column;font-size:11px;color:#d9c8df}.prbasket input{font:inherit;font-size:14px;padding:6px 8px;border-radius:8px;border:0;width:130px}.prbasket input[type=number]{width:64px}
 .prbasket .pfcta{background:#1f8f4e;border-color:#1f8f4e}.prbkx{background:none;border:0;color:#d9c8df;text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 body.prbkon .prbg .pub{padding-bottom:140px}
+.prlq li{flex-wrap:wrap;align-items:center}.prlq li>span{flex:1;min-width:160px}.prlq li em{font-style:normal;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.prsz{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#5a4a60}.prsz input{width:54px;padding:5px 6px;border:1px solid #e2d6e6;border-radius:8px;font:inherit;font-size:14px}
+.prbkc{flex-direction:row!important;align-items:center;gap:6px;font-size:13px!important;color:#fff!important}.prbkc input{width:auto!important}

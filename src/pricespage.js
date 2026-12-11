@@ -34,7 +34,7 @@ export async function pricesPage(el, card) {
   const C = CARDS[card], its = items.filter(i => i.card === card);
   document.title = `${name} · ${C.short}`;
   const ask = i => `<a class="prask" href="${waLink(biz, `Hello ${name}, I'm interested in: ${i.name} (${money(i.price)}${unitTxt(i.unit)}).`)}" target="_blank" rel="noopener">Ask / book</a>`;
-  const BASKET = card === 'rent', step = i => `<div class="prq" data-k="${esc(i.key)}"><button type="button" data-d="-1" aria-label="One less">−</button><b>0</b><button type="button" data-d="1" aria-label="One more">+</button></div>`;
+  const BASKET = ['rent', 'frames', 'print'].includes(card), step = i => `${i.sqft ? `<span class="prsz" data-k="${esc(i.key)}"><input type="number" min="0.5" step="0.5" value="4" aria-label="Width in feet" data-w> × <input type="number" min="0.5" step="0.5" value="6" aria-label="Height in feet" data-h> ft</span>` : ''}<div class="prq" data-k="${esc(i.key)}"><button type="button" data-d="-1" aria-label="One less">−</button><b>0</b><button type="button" data-d="1" aria-label="One more">+</button></div>`;
   let body = '';
   if (card === 'wed') {
     for (const [ek, en, , hs] of WED) {
@@ -50,54 +50,59 @@ export async function pricesPage(el, card) {
     for (const g of [...new Set(its.map(i => i.group))]) {
       const gi = its.filter(i => i.group === g), pics = gi.some(i => i.img), small = !pics && gi.every(i => !i.incl);
       const pic = i => `<div class="primg">${i.img ? `<img src="${esc(i.img)}" alt="${esc(i.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${C.emoji}'}))">` : `<span>${C.emoji}</span>`}</div>`;
-      body += `<section class="prbox"><h2>${esc(g)}</h2>${small ? `<ul class="prl">${gi.map(i => `<li><span>${esc(i.name)}</span><b>${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</b></li>`).join('')}</ul>`
+      body += `<section class="prbox"><h2>${esc(g)}</h2>${small ? `<ul class="prl${BASKET ? ' prlq' : ''}">${gi.map(i => `<li><span>${esc(i.name)}</span><b>${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</b>${BASKET && i.unit !== 'from' ? `<em>${step(i)}</em>` : ''}</li>`).join('')}</ul>`
         : `<div class="prpk${pics ? ' prpics' : ''}">${gi.map(i => `<article>${pics ? pic(i) : ''}<div class="prpkh"><b>${esc(i.name)}</b><span>${i.unit === 'from' ? '<small>from</small> ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</span></div>${i.incl ? `<p>${esc(i.incl).replace(/\n/g, '<br>')}</p>` : ''}${BASKET ? step(i) : ask(i)}</article>`).join('')}</div>`}</section>`;
     }
   }
   el.innerHTML = head(C.title, C.intro) + body + `<section class="prbox"><h2>📌 Good to know</h2><ul class="prterms">${C.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` + foot()
     + (BASKET ? `<div class="prbasket" id="prbk" hidden><div class="prbkin"><div class="prbkt"><b id="prbkn"></b><span id="prbktot"></span><small id="prbknote"></small></div>
-      <label>Days <input id="prbkd" type="number" min="1" step="1" value="1"></label><label>Pickup <input id="prbkdate" type="date"></label>
-      <button type="button" class="pfcta" id="prbksend">Send booking on WhatsApp</button><button type="button" class="prbkx" id="prbkclr">Clear</button></div></div>` : '');
-  if (BASKET) wireBasket(el, its, rates, biz, name);
+      ${card === 'rent' ? '<label>Days <input id="prbkd" type="number" min="1" step="1" value="1"></label>' : ''}<label>${card === 'rent' ? 'Pickup' : 'Needed by'} <input id="prbkdate" type="date"></label>${card === 'print' ? '<label class="prbkc"><input id="prbkx" type="checkbox"> Express (+30%)</label>' : ''}
+      <button type="button" class="pfcta" id="prbksend">Send ${card === 'rent' ? 'booking' : 'order'} on WhatsApp</button><button type="button" class="prbkx" id="prbkclr">Clear</button></div></div>` : '');
+  if (BASKET) wireBasket(el, its, rates, biz, name, card);
 }
 
-/** Rental basket: quantities per item, days and pickup date, total with the multi-day discount, sent to the studio on WhatsApp. */
-function wireBasket(el, its, rates, biz, name) {
-  const KEY = 'jsrent', $ = id => el.querySelector('#' + id);
+/** Basket on the rental, frames and printing pages: quantities (and sizes in feet for prints), the total, sent to the studio on WhatsApp. */
+function wireBasket(el, its, rates, biz, name, card) {
+  const KEY = 'jsbasket-' + card, $ = id => el.querySelector('#' + id), rent = card === 'rent';
   let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch {}
-  const q = st.q && typeof st.q === 'object' ? st.q : {};
-  if (st.days) $('prbkd').value = st.days; if (st.date) $('prbkdate').value = st.date;
+  const q = st.q && typeof st.q === 'object' ? st.q : {}, sz = st.sz && typeof st.sz === 'object' ? st.sz : {};
+  if (rent && st.days) $('prbkd').value = st.days; if (st.date) $('prbkdate').value = st.date; if ($('prbkx')) $('prbkx').checked = !!st.x;
   $('prbkdate').min = new Date().toISOString().slice(0, 10);
+  el.querySelectorAll('.prsz').forEach(x => { const v = sz[x.dataset.k]; if (v) { x.querySelector('[data-w]').value = v.w; x.querySelector('[data-h]').value = v.h; } });
+  const days = () => (rent ? Math.max(1, Math.round(+$('prbkd').value || 1)) : 1);
   const calc = () => {
-    const days = Math.max(1, Math.round(+$('prbkd').value || 1)), list = Object.entries(q).filter(([k, n]) => n > 0 && its.some(i => i.key === k));
-    const o = list.length ? bestRates({ card: 'rent', days, items: list.map(([key, qty]) => ({ key, qty })) }, rates).options[0] : null;
-    return { days, list, o };
+    const list = Object.entries(q).filter(([k, n]) => n > 0 && its.some(i => i.key === k));
+    const items = list.map(([key, qty]) => ({ key, qty, ...(sz[key] || { w: 4, h: 6 }) }));
+    const o = list.length ? bestRates({ card, days: days(), items, rush: !!($('prbkx') || {}).checked }, rates).options[0] : null;
+    return { list, o };
   };
   const draw = () => {
     el.querySelectorAll('.prq').forEach(x => { const n = q[x.dataset.k] || 0; x.querySelector('b').textContent = n; x.classList.toggle('on', n > 0); });
-    const { days, list, o } = calc(), n = list.reduce((a, [, v]) => a + v, 0);
+    const { list, o } = calc(), n = list.reduce((a, [, v]) => a + v, 0), d = days();
     $('prbk').hidden = !n; document.body.classList.toggle('prbkon', !!n);
     $('prbkn').textContent = `🧺 ${n} item${n === 1 ? '' : 's'}`;
     $('prbktot').textContent = o ? money(o.total) : '';
-    const disc = o && o.lines.find(l => l.key === 'disc');
-    $('prbknote').textContent = `${days} day${days > 1 ? 's' : ''}${disc ? ` · ${disc.name.toLowerCase()} applied` : ''}`;
-    try { localStorage.setItem(KEY, JSON.stringify({ q, days, date: $('prbkdate').value })); } catch {}
+    const extra = o && o.lines.find(l => l.key === 'disc' || l.key === 'rush');
+    $('prbknote').textContent = [rent ? `${d} day${d > 1 ? 's' : ''}` : '', extra ? `${extra.name.toLowerCase()} applied` : ''].filter(Boolean).join(' · ');
+    try { localStorage.setItem(KEY, JSON.stringify({ q, sz, days: d, date: $('prbkdate').value, x: !!($('prbkx') || {}).checked })); } catch {}
   };
-  el.querySelectorAll('.prq button').forEach(b => b.onclick = () => { const k = b.closest('.prq').dataset.k; q[k] = Math.max(0, Math.min(20, (q[k] || 0) + +b.dataset.d)); draw(); });
-  $('prbkd').oninput = draw; $('prbkdate').onchange = draw;
+  el.querySelectorAll('.prq button').forEach(b => b.onclick = () => { const k = b.closest('.prq').dataset.k; q[k] = Math.max(0, Math.min(50, (q[k] || 0) + +b.dataset.d)); draw(); });
+  el.querySelectorAll('.prsz input').forEach(i => i.oninput = () => { const x = i.closest('.prsz'); sz[x.dataset.k] = { w: Math.max(0, +x.querySelector('[data-w]').value || 0), h: Math.max(0, +x.querySelector('[data-h]').value || 0) }; draw(); });
+  if ($('prbkd')) $('prbkd').oninput = draw; $('prbkdate').onchange = draw; if ($('prbkx')) $('prbkx').onchange = draw;
   $('prbkclr').onclick = () => { for (const k in q) delete q[k]; draw(); };
   $('prbksend').onclick = () => {
-    const { days, list, o } = calc(); if (!o) return;
-    const date = $('prbkdate').value, L = [`Hello ${name}, I would like to rent:`, ''];
-    for (const [k, n] of list) { const i = its.find(x => x.key === k); L.push(`• ${i.name} × ${n} – ${money(i.price)}${i.unit === 'per day' ? '/day' : ' ' + (i.unit || '')}`); }
-    L.push('', `Days: ${days}${date ? ` · Pickup: ${new Date(date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`);
-    const disc = o.lines.find(l => l.key === 'disc'); if (disc) L.push(`${disc.name}: ${money(disc.price)}`);
-    L.push(`Estimated total: ${money(o.total)}`, '', 'Please confirm availability. Thank you!');
+    const { o } = calc(); if (!o) return;
+    const date = $('prbkdate').value, L = [`Hello ${name}, I would like to ${rent ? 'rent' : 'order'}:`, ''];
+    for (const l of o.lines.filter(l => l.key !== 'disc' && l.key !== 'rush')) { const i = its.find(x => x.key === l.key) || {}; const n = q[l.key] || l.qty; L.push(`• ${l.name}${n > 1 ? ` × ${n}` : ''} – ${money(i.sqft ? l.price * n : i.price * (rent ? 1 : n))}${rent ? (i.unit === 'per day' ? '/day' : ' ' + (i.unit || '')) : ''}`); }
+    L.push('');
+    if (rent) L.push(`Days: ${days()}`);
+    if (date) L.push(`${rent ? 'Pickup' : 'Needed by'}: ${new Date(date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`);
+    for (const l of o.lines.filter(l => l.key === 'disc' || l.key === 'rush')) L.push(`${l.name}: ${money(l.price)}`);
+    L.push(`Estimated total: ${money(o.total)}`, '', rent ? 'Please confirm availability. Thank you!' : 'Please confirm the price and when it will be ready. Thank you!');
     window.open(waLink(biz, L.join('\n')), '_blank', 'noopener');
   };
   draw();
 }
-
 /** Every price page: [title, hash, description]. */
 export const PRICE_LINKS = [['All services & prices', '#prices', 'One page with every service; clients tap the one they want.'],
   ...Object.entries(CARDS).map(([k, c]) => [`${c.emoji} ${c.short} prices`, `#prices/${k}`, c.title])];
