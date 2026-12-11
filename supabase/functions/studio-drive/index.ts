@@ -224,8 +224,14 @@ Deno.serve(async req => {
       const s = await getPrivate('fb'); if (!s?.token) throw new Error('Facebook is not connected yet.');
       const pg = await igGet(`/${s.page}?fields=name,followers_count,fan_count`, s.token, FB);
       const since = Date.now() - Math.min(365, Math.max(7, +b.days || 120)) * 864e5, posts: Record<string, any>[] = [];
-      let next = `/${s.page}/posts?fields=id,created_time,message,permalink_url,full_picture,attachments{media_type},shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)&limit=50`;
-      while (next && posts.length < 150) { const j = await igGet(next, s.token, FB); for (const p of j.data || []) { if (Date.parse(p.created_time) < since) { next = ''; break; } posts.push(p); } if (next) next = j.paging?.next || ''; }
+      // Comments (and on some Pages reactions) need pages_read_user_content; fall back to what the token may read.
+      const base = 'id,created_time,message,permalink_url,full_picture,attachments{media_type},shares', R = ',reactions.summary(total_count).limit(0)', C = ',comments.summary(total_count).limit(0)';
+      let first: Record<string, any> | null = null, next = '', lastErr: unknown = null;
+      for (const [edge, f] of [['posts', base + R + C], ['posts', base + R], ['published_posts', base + R], ['posts', base], ['published_posts', base]]) {
+        try { next = `/${s.page}/${edge}?fields=${f}&limit=50`; first = await igGet(next, s.token, FB); break; } catch (e) { lastErr = e; }
+      }
+      if (!first) throw lastErr;
+      while (next && posts.length < 150) { const j: Record<string, any> = first || await igGet(next, s.token, FB); first = null; for (const p of j.data || []) { if (Date.parse(p.created_time) < since) { next = ''; break; } posts.push(p); } if (next) next = j.paging?.next || ''; }
       const media: Record<string, any>[] = [];
       for (let i = 0; i < posts.length; i += 6) {
         media.push(...await Promise.all(posts.slice(i, i + 6).map(async p => ({ id: p.id, ts: p.created_time, type: fbType(p), product: fbType(p) === 'REELS' ? 'REELS' : '', caption: String(p.message || '').slice(0, 2200), link: p.permalink_url || '', thumb: p.full_picture || '', likes: +p.reactions?.summary?.total_count || 0, comments: +p.comments?.summary?.total_count || 0, shares: +p.shares?.count || 0, views: await fbViews(p.id, s.token) }))));
