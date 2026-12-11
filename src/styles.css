@@ -1973,3 +1973,8 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .pvsug{display:grid;gap:6px;margin:8px 0}.pvcapo{text-align:left;white-space:pre-wrap;font-size:13px;padding:8px 10px;border:1px solid var(--line,#e5e0ea);border-radius:8px;background:var(--card,#fff);cursor:pointer;max-height:96px;overflow:hidden}.pvcapo:hover{border-color:var(--plum,#5b2a6e)}
 .pvts{display:grid;gap:8px}.pvt{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line,#e5e0ea);border-radius:10px;cursor:pointer}.pvt.off{opacity:.6;cursor:default}.pvt span{display:grid;gap:2px}.pvt small{color:var(--mute,#6b6372)}
 .pvp{margin-top:10px;font-size:14px}.pvp i{display:block;height:6px;border-radius:3px;background:var(--line,#eee);margin-top:4px;overflow:hidden}.pvp u{display:block;height:100%;background:var(--plum,#5b2a6e);transition:width .3s}.pvp.ok u{background:#2e8b57}.pvp.bad span{color:#b10303}
+/* rate cards & price a job */
+.rcg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;align-items:center}.rcg .chip{cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+.pchk{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 10px}.pchk label{display:inline-flex;gap:6px;align-items:center}
+.popts{display:grid;gap:10px;margin-top:10px}.popt{border:1px solid var(--line,#e5dfe9);border-radius:12px;padding:12px}.popt.best{border-color:var(--gold,#c9a227);box-shadow:0 0 0 2px rgba(201,162,39,.18)}
+.ptot{font-size:18px}.plines{list-style:none;margin:8px 0 4px;padding:0;font-size:14px}.plines li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line,#eee)}.prow{margin-bottom:6px}.prow select{flex:1;min-width:200px}

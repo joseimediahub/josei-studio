@@ -1,0 +1,397 @@
+// The jOsei rate cards (Weddings 2026/27, Life's First Blessings, events & corporate, funerals & live streaming,
+// family photography, frames), as one catalogue. Each item has a stable key, so the prices George edits under
+// Settings → Rates (rate rows with that key) win over the printed ones here.
+// cardText() writes a rate card ready for WhatsApp; bestRates() picks the best packages for a job.
+
+export const CARDS = {
+  wed: { title: 'Josei Weddings · Rate Card 2026/27', short: 'Weddings', emoji: '💍', dep: 0.8, extraHour: 250,
+    intro: 'Christian wedding photography & videography for your engagement, white wedding and thanksgiving.',
+    terms: ['80% advance (or full payment) secures your date', '20% balance before final delivery (you see a preview first)', 'Extra hour: GH₵ 250 per crew member', 'Transport & feeding outside Bolgatanga covered by the client', 'No refund after booking; the date can move once with 30 days’ notice'] },
+  bless: { title: 'Life’s First Blessings', short: 'Baptism, naming & outdooring', emoji: '👶', dep: 0.7, extraHour: 400,
+    intro: 'Baptism · Christening · Naming Ceremony · Suuna · Aqiqah · Outdooring',
+    terms: ['70% deposit confirms your booking', '30% balance before final delivery', 'Extra hour: GH₵ 400 · Extra reception coverage: GH₵ 400', 'Photos within 4 working days', 'Travel outside Bolgatanga may attract extra charges'] },
+  event: { title: 'Events, NGOs, corporate & church', short: 'Events & corporate', emoji: '🏢', dep: 0.7,
+    intro: 'Photography, videography, reels, drone and live streaming for conferences, workshops, launches, church and NGO events.',
+    terms: ['70% deposit confirms your booking', 'Photos in 5–10 working days · video in 1–2 weeks', 'Express 48-hour delivery and extra hours available', 'Travel outside Bolgatanga billed separately'] },
+  funeral: { title: 'Funeral coverage & live streaming', short: 'Funerals', emoji: '🕊️', dep: 0.7,
+    intro: 'Photography, videography, drone and live streaming for wake-keeping, burial and thanksgiving.',
+    terms: ['70% deposit confirms your booking', '30% balance before the event for live streaming, before final delivery for photo & video', 'Booked less than 7 days before: full payment at booking (rush +15% where applicable)', 'Client covers transport, accommodation & feeding outside Bolgatanga', 'Client provides stable power at the venue for live streaming', 'Final images & film in 2–6 working weeks; express available'] },
+  short: { title: 'Short event hourly rates', short: 'Short events (hourly)', emoji: '⏱️', dep: 0.7,
+    intro: 'For short events: minimum booking 2 hours. Photography: about 40–60 edited photos per hour in an online gallery. Videography: a 2–3 minute highlight video. Ready in 4 working days.',
+    terms: ['70% deposit confirms the booking; balance on the event day', 'Overtime in 30-minute blocks at the same hourly rate', 'Events longer than 4 hours move to the standard event packages', 'Travel outside Bolgatanga billed separately'] },
+  party: { title: 'Party & events rates', short: 'Parties & celebrations', emoji: '🎉', dep: 0.7,
+    intro: 'Birthdays, baby showers, parties, engagements, receptions and anniversaries. Photos in 5–7 working days, video in 1–2 weeks.',
+    terms: ['70% deposit secures your booking', 'Extra hours: GH₵ 500/hr photo · GH₵ 700/hr video', 'Travel & accommodation charged for events outside Bolgatanga'] },
+  drone: { title: 'Drone service rates 2026', short: 'Drone', emoji: '🚁', dep: 0.5,
+    intro: 'Professional aerial content for events, land inspections, real estate, documentaries and commercial productions.',
+    terms: ['50% deposit confirms the booking', 'Final delivery within 3–7 working days', 'Rates exclude transport & accommodation where applicable', 'Custom packages for weddings, corporate events, real estate & construction'] },
+  print: { title: 'Printing & large format', short: 'Printing', emoji: '🖨️', dep: 0.7,
+    intro: 'Banners, stickers, pull-up banners and display prints. Banner and sticker prices are per square foot.',
+    terms: ['Design, hanging & delivery are separate', 'Express printing (same day / 24 hrs): +30% of print cost', 'Rates are negotiable for bulk orders', 'Custom sizes available on request'] },
+  design: { title: 'Graphic design · Rate card 2026', short: 'Graphic design', emoji: '🎨', dep: 0.7,
+    intro: 'Flyers, event designs and complete bundles. Pick a single flyer or a complete bundle and send us your details.',
+    terms: ['70% deposit to start work', '30% balance before final delivery', 'Up to 2 rounds of minor revisions', 'Express delivery (within 24 hours): +30%'] },
+  family: { title: 'Family photography', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Family portraits at the studio or outdoors.', terms: ['70% deposit confirms your booking'] },
+  frames: { title: 'Frame price list', short: 'Frames', emoji: '🖼️', dep: 1,
+    intro: 'Premium photo frames: high quality, neat finishing, durable.',
+    terms: ['Prices include standard framing', 'Custom sizes on request', 'Certificates, canvas, artwork, mirrors, jerseys and repairs: ask for a quote'] },
+};
+
+/* ---------- the catalogue ---------- */
+const LV = ['Essential', 'Classic', 'Royal'], COV = [['P', 'Photo only (Grace)', { photo: 1 }], ['V', 'Video only (Glory)', { video: 1 }], ['PV', 'Photo + Video (Covenant)', { photo: 1, video: 1 }], ['R', 'Reels only (Moments)', { reels: 1 }]];
+const hrs = h => (h === 1.5 ? '1½ hrs' : `${h} hr${h === 1 ? '' : 's'}`);
+// [key, name, events, hours per level, prices per coverage per level, what you receive per level { p, v, r }]
+export const WED = [
+  ['eng', 'Engagement', ['eng'], [1, 2, 3], { P: [1000, 1500, 2200], V: [1200, 1900, 2800], PV: [2000, 3100, 4600], R: [650, 1100, 1500] }, [
+    { p: '80+ edited photos · 5 retouched portraits · ready in 4 weeks', v: '1 min trailer · 15–20 min film · ready in 8 weeks', r: '2 reels (60–90 s) · ready in 7 days' },
+    { p: '150+ edited photos · 10 retouched · all proofs · online gallery · 10 in 72 hrs · 10 prints (4R) · ready in 3 weeks', v: '1 min trailer · 30–40 min film · 5 min highlight · ready in 6 weeks', r: '4 reels (60–90 s) · ready in 5 days' },
+    { p: '220+ edited photos · 20 retouched · all proofs · online gallery · 20 in 48 hrs · framed 16×20 · 20 prints · ready in 2 weeks', v: '2 min cinematic trailer · 45–60 min film · 8 min highlight · interviews · drone · ready in 4 weeks', r: '6 reels (60–90 s) · first reel in 48 hrs' }]],
+  ['white', 'White Wedding', ['white'], [5, 7, 8], { P: [2000, 3000, 4900], V: [2400, 3600, 5200], PV: [3900, 5900, 9200], R: [950, 1450, 2100] }, [
+    { p: '200+ edited photos · 10 retouched portraits · ready in 4 weeks', v: '1 min trailer · 45–60 min wedding film · ready in 8 weeks', r: '3 reels (60–90 s) · ready in 7 days' },
+    { p: '350+ edited photos · 20 retouched · all proofs · online gallery · 15 in 72 hrs · framed 16×20 · 20 prints · ready in 3 weeks', v: '1–2 min trailer · 60–90 min wedding film · 8 min highlight · ready in 6 weeks', r: '5 reels (60–90 s) · ready in 5 days' },
+    { p: '500+ edited photos · 40 retouched · all proofs · online gallery · 30 in 48 hrs · A4 photobook · 2 framed 16×20 · 40 prints · drone photos · ready in 2 weeks', v: '2 min cinematic trailer · 90–120 min cinematic film · 12 min highlight · interviews · drone · ready in 4 weeks', r: '8 reels (60–90 s) · 30 s teaser in 24 hrs' }]],
+  ['thanks', 'Thanksgiving', ['thanks'], [1, 1.5, 2], { P: [650, 950, 1400], V: [800, 1100, 1650], PV: [1300, 1900, 2750], R: [550, 750, 950] }, [
+    { p: '50+ edited photos · ready in 3 weeks', v: '1 min trailer · 20 min service film · ready in 6 weeks', r: '2 reels (60–90 s) · ready in 7 days' },
+    { p: '80+ edited photos · 5 retouched · online gallery · ready in 2 weeks', v: '1 min trailer · 30–40 min service film · 3 min highlight · ready in 4 weeks', r: '3 reels (60–90 s) · ready in 5 days' },
+    { p: '120+ edited photos · 10 retouched · all proofs · online gallery · 10 in 48 hrs · framed 16×20 · 10 prints · ready in 1 week', v: '1 min trailer · full service film (up to 60 min) · 5 min highlight · ready in 3 weeks', r: '4 reels (60–90 s) · first reel in 48 hrs' }]],
+  ['two', 'Two Hearts · same day (Engagement + White Wedding)', ['eng', 'white'], null, { P: [2700, 4050, 6400], V: [3250, 4950, 7200], PV: [5300, 8100, 12400], R: [1450, 2300, 3250] }, [
+    { p: '280+ edited photos · 15 retouched', v: '2 trailers · 2 full films', r: '5 reels across your events' },
+    { p: '500+ edited photos · 30 retouched · framed 16×20 · 30 prints', v: '2 trailers · 2 full films · 2 highlight films', r: '9 reels across your events' },
+    { p: '720+ edited photos · 60 retouched · 3 framed 16×20 · 60 prints · A4 photobook', v: '2 trailers · 2 full films · 2 highlight films', r: '14 reels across your events' }]],
+  ['two2', 'Two Hearts · different days (Engagement + White Wedding)', ['eng', 'white'], null, { P: [2850, 4300, 6750], V: [3400, 5200, 7600], PV: [5600, 8550, 13100], R: [1500, 2400, 3400] }, null],
+  ['blessed', 'Blessed Union (White Wedding + Thanksgiving)', ['white', 'thanks'], null, { P: [2450, 3650, 5850], V: [3000, 4350, 6350], PV: [4850, 7250, 11100], R: [1400, 2050, 2850] }, [
+    { p: '250+ edited photos · 10 retouched', v: '2 trailers · 2 full films', r: '5 reels across your events' },
+    { p: '430+ edited photos · 25 retouched · framed 16×20 · 20 prints', v: '2 trailers · 2 full films · 2 highlight films', r: '8 reels across your events' },
+    { p: '620+ edited photos · 50 retouched · 3 framed 16×20 · 50 prints · A4 photobook', v: '2 trailers · 2 full films · 2 highlight films', r: '12 reels across your events' }]],
+  ['journey', 'Complete Journey (Engagement + White Wedding + Thanksgiving)', ['eng', 'white', 'thanks'], null, { P: [3200, 4800, 7500], V: [3850, 5800, 8500], PV: [6350, 9600, 14550], R: [1900, 2900, 4000] }, [
+    { p: '330+ edited photos · 15 retouched', v: '3 trailers · 3 full films', r: '7 reels across your events' },
+    { p: '580+ edited photos · 35 retouched · framed 16×20 · 30 prints', v: '3 trailers · 3 full films · 3 highlight films', r: '12 reels across your events' },
+    { p: '840+ edited photos · 70 retouched · 4 framed 16×20 · 70 prints · A4 photobook', v: '3 trailers · 3 full films · 3 highlight films', r: '18 reels across your events' }]],
+];
+const WED_HOURS = { eng: [1, 2, 3], white: [5, 7, 8], thanks: [1, 1.5, 2] };
+
+function build() {
+  const out = [], add = (card, key, cat, name, price, o = {}) => out.push({ card, key, cat, name, price, unit: o.unit || 'per event', hours: o.hours || '', incl: o.incl || '', parts: o.parts || {}, group: o.group || cat, was: o.was || 0, sqft: o.sqft || 0 });
+  for (const [ek, en, evs, hs, P, inc] of WED) {
+    const incl0 = inc || WED.find(w => w[0] === 'two')[5];
+    LV.forEach((lv, i) => COV.forEach(([ck, cn, parts]) => {
+      const t = incl0[i], incl = ck === 'P' ? t.p : ck === 'V' ? t.v : ck === 'R' ? t.r : `${t.p}\n${t.v}`;
+      const h = hs ? hs[i] : evs.map(e => WED_HOURS[e][i]);
+      add('wed', `wed.${ek}.${i}.${ck}`, `Weddings · ${en}`, `${en} · ${lv} · ${cn}`, P[ck][i], { hours: h, incl: (hs ? `${hrs(hs[i])} coverage · ` : '') + incl, parts, group: en });
+    }));
+  }
+  [['xhour', 'Extra hour of coverage (per crew member)', 250, 'per hour'], ['drone', 'Drone aerial coverage (venue, weather & permissions apply)', 1500, 'per event'], ['photog2', 'Second photographer', 800, 'per event'], ['video2', 'Second videographer / extra camera', 1000, 'per event'],
+    ['live', 'Live streaming, 1 camera (Facebook / YouTube)', 2500, 'per event'], ['sameday', 'Same-day highlight edit, shown at reception', 1200, 'each'], ['reel', 'Extra reel (60–90 s)', 300, 'each'], ['prewed', 'Pre-wedding shoot (2–3 hrs)', 1500, 'each'],
+    ['pbA4', 'A4 photobook, 20 pages', 1500, 'each'], ['pbA3', 'A3 hardcover photobook, 30 pages', 2400, 'each'], ['frame1620', 'Framed portrait 16×20', 400, 'each'], ['canvas2030', 'Canvas print 20×30', 600, 'each'], ['print', 'Printed pictures (min. 20)', 15, 'each'], ['rush', 'Rush delivery, 48 hrs (selected photos + 1 reel)', 600, 'each']]
+    .forEach(([k, n, p, u]) => add('wed', `wed.add.${k}`, 'Weddings · add-ons', n, p, { unit: u, group: 'Add-ons & upgrades' }));
+
+  const B = 'Baptism & naming';
+  [['p0', 'The Blessing (photography)', 650, 1, 'Ceremony coverage · baby & parents · key family moments · digital delivery', { photo: 1 }],
+    ['p1', 'The Joyful Day (photography)', 1250, 2, 'Full ceremony · family & group photos · post-ceremony moments · digital delivery', { photo: 1 }],
+    ['p2', 'The Legacy (photography)', 1850, 3, 'Extended ceremony · baby & extended family · reception · 2 premium framed portraits · digital gallery', { photo: 1 }],
+    ['v0', 'The Moment (videography)', 1000, 1, 'Ceremony video · key moments · highlight video · digital delivery', { video: 1 }],
+    ['v1', 'The Story (videography)', 1800, 2, 'Full ceremony · family & celebration moments · 3–5 min highlight film · digital delivery', { video: 1 }],
+    ['v2', 'The Legacy Film (videography)', 2800, 3, 'Extended ceremony · interviews / family messages · 5–8 min cinematic film · digital delivery', { video: 1 }],
+    ['r0', 'The Quick Reel (reels)', 600, 1, '2 edited vertical reels · music & transitions · social-media ready', { reels: 1 }],
+    ['r1', 'The Celebration (reels)', 1000, 2, '4 edited reels · ceremony & celebration highlights · social-media ready', { reels: 1 }],
+    ['r2', 'The Full Experience (reels)', 1500, 3, '6 edited reels · baby, family & reception moments · multiple styles', { reels: 1 }],
+    ['c0', 'The Complete Blessing (photo + video)', 2300, 2, 'Full photography · professional video · highlight video · digital delivery', { photo: 1, video: 1 }],
+    ['c1', 'The Complete Story (photo + video + reels)', 3500, 3, 'Cinematic highlight video · 4 reels · 30 retouched photos · digital gallery', { photo: 1, video: 1, reels: 1 }],
+    ['c2', 'The Signature Legacy (photo + video + reels)', 4500, 4, 'Cinematic highlight film · 6 reels · 50 retouched photos · 2 premium framed portraits · digital gallery', { photo: 1, video: 1, reels: 1 }],
+  ].forEach(([k, n, p, h, incl, parts]) => add('bless', `bless.${k}`, B, n, p, { hours: h, incl: `Up to ${hrs(h)} · ${incl}`, parts, group: k[0] === 'p' ? 'Photography' : k[0] === 'v' ? 'Videography' : k[0] === 'r' ? 'Social media reels' : 'Combination packages' }));
+  add('bless', 'bless.xhour', `${B} · add-ons`, 'Extra hour', 400, { unit: 'per hour', group: 'Add-ons' });
+  add('bless', 'bless.reception', `${B} · add-ons`, 'Additional reception coverage', 400, { group: 'Add-ons' });
+
+  const E = 'Events & corporate';
+  [['photo.0', 'Event photography · Basic', 2500, 3, 'Edited photos', { photo: 1 }, 'Photography'], ['photo.1', 'Event photography · Standard', 3500, 7, 'Full gallery', { photo: 1 }, 'Photography'], ['photo.2', 'Event photography · Premium full day', 4500, 9, 'Conferences & donor events (6–9+ hrs)', { photo: 1 }, 'Photography'],
+    ['video.0', 'Event videography · Basic', 3000, 3, 'Edited video', { video: 1 }, 'Videography'], ['video.1', 'Event videography · Standard', 4500, 7, 'Highlight + full video', { video: 1 }, 'Videography'],
+    ['reels.0', 'Event reels · Basic', 1500, 3, '3–5 short reels', { reels: 1 }, 'Reels'], ['reels.1', 'Event reels · Standard', 2500, 7, 'Reels + promo trailer', { reels: 1 }, 'Reels'],
+    ['live.0', 'Live streaming · Short', 1500, 1, 'Up to 1 hour', { live: 1 }, 'Live streaming'], ['live.1', 'Live streaming · Mid', 2500, 2, '1–2 hours', { live: 1 }, 'Live streaming'], ['live.2', 'Live streaming · Long', 4000, 5, '2–5 hours', { live: 1 }, 'Live streaming'], ['live.3', 'Live streaming · Full', 7000, 9, '6–9 hours', { live: 1 }, 'Live streaming'],
+    ['drone.0', 'Drone · hourly', 700, 1, 'Per hour', { drone: 1 }, 'Drone'], ['drone.1', 'Drone · half day', 1300, 4, 'Up to 4 hours', { drone: 1 }, 'Drone'], ['drone.2', 'Drone · full day', 2500, 8, 'Up to 8 hours', { drone: 1 }, 'Drone'],
+  ].forEach(([k, n, p, h, incl, parts, g]) => add('event', `event.${k}`, E, n, p, { hours: h, incl: `Up to ${hrs(h)} · ${incl}`, parts, group: g, unit: k === 'drone.0' ? 'per hour' : 'per event' }));
+  [['b0', 'Essential bundle (photo standard + video basic + reels basic)', 7200, 8000, 7, { photo: 1, video: 1, reels: 1 }],
+    ['b1', 'Professional bundle (photo + video + live streaming + reels, all standard)', 12500, 14500, 7, { photo: 1, video: 1, live: 1, reels: 1 }],
+    ['b2', 'Premium Conference bundle (photo full day + video + live streaming premium + reels + drone)', 17500, 20300, 9, { photo: 1, video: 1, live: 1, reels: 1, drone: 1 }],
+  ].forEach(([k, n, p, was, h, parts]) => add('event', `event.${k}`, E, n, p, { hours: h, was, incl: `Book together & save GH₵ ${(was - p).toLocaleString('en-GB')} (was GH₵ ${was.toLocaleString('en-GB')})`, parts, group: 'Complete event bundles' }));
+
+  const F = 'Funerals', FP = [['d1', 'Serene Remembrance (1 day: burial service)', [1800, 2500, 4300], 1200, 6000, 'Memorial service · candid moments · family & friends'],
+    ['d2', 'Whispers of Time (2 days: wake keeping + burial)', [3500, 4800, 8300], 2200, 10500, 'Wake keeping · memorial service · candid moments · family & friends'],
+    ['d3', 'Eternal Embrace (3 days: wake keeping + burial + thanksgiving)', [6000, 7500, 13500], 3500, 10500, 'Wake keeping · memorial service · thanksgiving · reception · family & friends']];
+  FP.forEach(([k, n, [p, v, pv], dr, lv, incl]) => {
+    const short = n.split(' (')[0];
+    add('funeral', `funeral.${k}.P`, F, `${short} · Photography`, p, { incl, parts: { photo: 1 }, group: n });
+    add('funeral', `funeral.${k}.V`, F, `${short} · Videography`, v, { incl, parts: { video: 1 }, group: n });
+    add('funeral', `funeral.${k}.PV`, F, `${short} · Photo + Video`, pv, { incl, parts: { photo: 1, video: 1 }, group: n });
+    add('funeral', `funeral.${k}.drone`, F, `${short} · Drone add-on`, dr, { incl: 'Aerial footage of the procession & venue', parts: { drone: 1 }, group: n });
+    add('funeral', `funeral.${k}.live`, F, `${short} · Live stream add-on`, lv, { incl: k === 'd1' ? 'Legacy stream · burial service (3–5 hrs, 3–4 cameras)' : 'Tribute stream (wake keeping) + Legacy stream (burial)', parts: { live: 1 }, group: n });
+  });
+  add('funeral', 'funeral.tribute', F, 'Tribute live stream (wake keeping)', 4500, { hours: 2, incl: 'Up to 2 hrs · 2 cameras · Facebook or YouTube · name captions · tribute slideshow · recording on drive', parts: { live: 1 }, group: 'Live streaming on its own' });
+  add('funeral', 'funeral.legacy', F, 'Legacy live stream (funeral & burial)', 6000, { hours: 5, incl: '3–5 hrs · 3–4 cameras + drone where necessary · Facebook and YouTube · tribute slides & captions · donation QR on screen · edited video on drive · memorial reel', parts: { live: 1 }, group: 'Live streaming on its own' });
+  [['xhour', 'Live stream extra hour', 800, 'per hour'], ['droneHalf', 'Drone · half day', 1200, 'each'], ['droneFull', 'Drone · full day', 2000, 'each'], ['photo', 'Photography coverage (with live stream)', 2000, 'from'], ['sameday', 'Same-day highlight reel', 1500, 'each'], ['pbA4', 'A4 photobook · 120 photos', 1800, 'each'], ['pbA3', 'A3 photobook · 200 photos', 2600, 'each']]
+    .forEach(([k, n, p, u]) => add('funeral', `funeral.add.${k}`, `${F} · add-ons`, n, p, { unit: u, group: 'Add-ons' }));
+
+  // short events, by the hour (minimum 2 hours)
+  [['personal', 'Personal / church / community', [500, 650, 1000]], ['corporate', 'Corporate / NGO / institutional', [750, 900, 1500]]].forEach(([k, n, [p, v, pv]]) => {
+    add('short', `short.${k}.P`, 'Short events (hourly)', `Hourly photography (1 photographer) · ${n}`, p, { unit: 'per hour', parts: { photo: 1 }, group: n, incl: 'About 40–60 edited photos per hour · online gallery' });
+    add('short', `short.${k}.V`, 'Short events (hourly)', `Hourly videography (1 camera) · ${n}`, v, { unit: 'per hour', parts: { video: 1 }, group: n, incl: '2–3 minute highlight video' });
+    add('short', `short.${k}.PV`, 'Short events (hourly)', `Hourly photo + video · ${n}`, pv, { unit: 'per hour', parts: { photo: 1, video: 1 }, group: n, incl: 'Photos + highlight video' });
+  });
+  [['op2', 'Extra camera operator or photographer', 400, 'per hour'], ['reel', 'Social media reel (60 s)', 500, 'each'], ['full', 'Full-length event edit', 500, 'each'], ['drone', 'Drone (pilot + drone)', 700, 'per hour'], ['x48', 'Express editing, 48 hrs', 150, 'each'], ['x24', 'Express editing, 24 hrs', 300, 'each']]
+    .forEach(([k, n, p, u]) => add('short', `short.add.${k}`, 'Short events (hourly) · add-ons', n, p, { unit: u, group: 'Add-ons' }));
+  // parties
+  [['p0', 'Party photography · 2 hrs (basic)', 1000, 2, 'Birthdays, baby showers, small gatherings', { photo: 1 }, 'Photography'], ['p1', 'Party photography · 2–4 hrs (standard)', 2000, 4, 'Parties, engagements, christenings', { photo: 1 }, 'Photography'], ['p2', 'Party photography · 4–7 hrs (full day)', 4000, 7, 'Weddings, receptions, anniversaries, large events', { photo: 1 }, 'Photography'],
+    ['v0', 'Party videography · 2 hrs (1–2 cameras + audio)', 1700, 2, 'Birthdays, small events', { video: 1 }, 'Videography'], ['v1', 'Party videography · 2–4 hrs (2 cameras + full audio)', 2600, 4, 'Engagements, parties, medium events', { video: 1 }, 'Videography'], ['v2', 'Party videography · 4–7 hrs (multi-camera + highlights)', 4500, 7, 'Weddings, receptions, large events', { video: 1 }, 'Videography'],
+    ['r0', 'Reels Starter · 0–2 hrs', 900, 2, '1–2 edited vertical videos (15–45 s)', { reels: 1 }, 'Reels'], ['r1', 'Reels Standard · 2–5 hrs', 1300, 5, '3–5 reels with music, captions & clean transitions', { reels: 1 }, 'Reels'], ['r2', 'Reels Premium · 5–8 hrs', 2200, 8, '5–8 high-energy reels with creative edits', { reels: 1 }, 'Reels'],
+  ].forEach(([k, n, p, h, incl, parts, g]) => add('party', `party.${k}`, 'Parties', n, p, { hours: h, incl, parts, group: g, unit: k[0] === 'r' ? 'from' : 'per event' }));
+  add('party', 'party.drone', 'Parties · add-ons', 'Drone · event (aerial footage & photos)', 1500, { parts: { drone: 1 }, group: 'Add-ons' });
+  add('party', 'party.xphoto', 'Parties · add-ons', 'Extra hour · photography', 500, { unit: 'per hour', group: 'Add-ons' });
+  add('party', 'party.xvideo', 'Parties · add-ons', 'Extra hour · videography', 700, { unit: 'per hour', group: 'Add-ons' });
+  // drone 2026
+  [['basic', 'Drone · Basic package', 800, '10 edited aerial photos · 30–60 s highlight video · basic colour correction · online delivery. Small events, land inspections, social media'],
+    ['standard', 'Drone · Standard package', 1500, '25 edited aerial photos · 1–2 min cinematic video · professional colour grading · multiple angles & establishing shots. Weddings, corporate events, real estate'],
+    ['premium', 'Drone · Premium package', 2500, '50 edited aerial photos · 2–3 min cinematic film · advanced grading · storytelling edit · priority delivery. Large events, documentaries, commercials']]
+    .forEach(([k, n, p, incl]) => add('drone', `drone.${k}`, 'Drone', n, p, { incl, parts: { drone: 1 }, group: 'Packages' }));
+  [['photos', 'Additional edited photos (10)', 200], ['raw', 'Raw footage delivery', 500], ['express', 'Express delivery (24–48 hrs)', 400], ['reel', 'Social media reel (30–60 s)', 300]]
+    .forEach(([k, n, p]) => add('drone', `drone.add.${k}`, 'Drone · add-ons', n, p, { unit: 'each', group: 'Optional add-ons' }));
+  // printing & large format
+  [['flex', 'Standard flex banner (events, programmes, promotions)', 4.5, 'Banner printing'], ['flexP', 'Premium flex banner (high colour & durable)', 5, 'Banner printing'], ['backdrop', 'Event backdrop banner (stage, launch, church & corporate)', 5.5, 'Banner printing'], ['fabric', 'Roll-up banner fabric', 6, 'Banner printing'],
+    ['sav', 'SAV sticker, matte/gloss (branding, vehicles, shops)', 8, 'Sticker printing'], ['clear', 'Transparent sticker (glass, windows, products)', 12, 'Sticker printing'], ['cut', 'Print & cut sticker (labels, logos, shapes)', 12, 'Sticker printing'], ['oneway', 'One-way vision sticker (windows, offices, vehicles)', 15, 'Sticker printing'], ['lam', 'Laminated vinyl sticker (extra durable & weatherproof)', 18, 'Sticker printing']]
+    .forEach(([k, n, p, g]) => add('print', `print.${k}`, 'Printing', n, p, { unit: 'per sq ft', group: g, sqft: 1 }));
+  [['pull', 'Pull-up banner, print only (33″ × 80″)', 250, 'Pull-up banners'], ['pullS', 'Pull-up banner with stand (complete)', 850, 'Pull-up banners'], ['pullP', 'Premium pull-up banner (thicker material & stand)', 1100, 'Pull-up banners'],
+    ['xstand', 'X-stand banner (complete set)', 600, 'Other display prints'], ['feather', 'Feather flag with stand (single sided)', 1200, 'Other display prints'], ['teardrop', 'Teardrop flag with stand', 1300, 'Other display prints'],
+    ['design', 'Graphic design (per artwork)', 120, 'Additional services'], ['hang', 'Banner hanging / installation', 150, 'Additional services'], ['install', 'Large banner installation (high / complex setup)', 350, 'Additional services'], ['delivery', 'Delivery within Bolgatanga', 50, 'Additional services']]
+    .forEach(([k, n, p, g]) => add('print', `print.${k}`, 'Printing', n, p, { unit: g === 'Additional services' ? 'from' : 'each', group: g }));
+  // graphic design 2026: [key, kind of event, single flyer, complete bundle, bundle includes]
+  [['funeral', 'Funeral & obituary', 100, 400, 'Main funeral flyer · programme booklet (8–12 pages) · banner / backdrop · memorial / thank-you card · social media announcement'],
+    ['church', 'Church & religious events', 80, 350, 'Main event flyer · countdown series (3) · hype / teaser flyer (2) · programme booklet (12 pages) · banner / backdrop'],
+    ['wedding', 'Wedding & engagement', 100, 500, 'Invitation / flyer · programme booklet (16–20 pages) · countdown series (3) · hype flyer (2) · banner / backdrop · thank-you card'],
+    ['birthday', 'Birthday & celebration', 80, 300, 'Birthday flyer · countdown (2–3) · hype flyer (1–2) · banner · thank-you / appreciation card'],
+    ['concert', 'Concerts & entertainment', 100, 400, 'Main event flyer · countdown series (3–5) · hype flyer (2) · banner / backdrop · event-day reminder'],
+    ['corporate', 'Corporate & NGO events', 100, 400, 'Event flyer · programme / agenda (8–16 pages) · banner / backdrop · presentation cover (PPT) · social media announcement'],
+    ['business', 'Business & product promotion', 80, 350, 'Product promo flyer · hype flyers (2–3) · banner / display · social media set (3 sizes) · optional product label'],
+    ['political', 'Political & campaign', 100, 400, 'Campaign flyer · meet-the-people flyer · rally / event flyer · banner / backdrop · social media announcement'],
+    ['graduation', 'Graduation & school', 80, 300, 'Graduation flyer · valedictory flyer · programme booklet (8–12 pages) · banner / backdrop · social media announcement'],
+    ['invite', 'Digital invitation & announcements', 80, 250, 'E-invitation (WhatsApp / email) · save the date · event announcement · thank-you card · social media set (3 sizes)'],
+  ].forEach(([k, n, f, b, incl]) => {
+    add('design', `design.${k}.flyer`, 'Graphic design', `${n} · single flyer`, f, { unit: 'each', group: n });
+    add('design', `design.${k}.bundle`, 'Graphic design', `${n} · complete bundle`, b, { unit: 'each', group: n, incl });
+  });
+  [['countdown', 'Countdown design', 30, 'each'], ['hype', 'Hype / teaser flyer', 40, 'each'], ['banner', 'Banner / backdrop design', 80, 'each'], ['booklet', 'Programme booklet', 15, 'per page'], ['thanks', 'Thank-you card', 30, 'each'], ['resize', 'Social media resize', 20, 'per size']]
+    .forEach(([k, n, p, u]) => add('design', `design.add.${k}`, 'Graphic design · add-ons', n, p, { unit: u, group: 'Add-on designs' }));
+
+  [['classic', 'Classic session', 500], ['extended', 'Extended session', 800], ['premium', 'Premium experience', 1200], ['deluxe', 'Deluxe family story', 1800]]
+    .forEach(([k, n, p]) => add('family', `family.${k}`, 'Family photography', `Family photography · ${n}`, p, { unit: 'per session', parts: { photo: 1 }, group: 'Family photography' }));
+
+  [['A4', '8 × 12 (A4)', 200], ['A3', '12 × 16 (A3)', 300], ['A2', '16 × 20 (A2)', 420], ['2024', '20 × 24', 500], ['2030', '20 × 30', 600], ['2436', '24 × 36', 820], ['3648', '36 × 48', 1200]]
+    .forEach(([k, n, p]) => add('frames', `frame.${k}`, 'Frames', `Frame ${n}`, p, { unit: 'each', parts: { frames: 1 }, group: 'Sizes & prices' }));
+  return out;
+}
+export const ITEMS = build();
+export const itemByKey = Object.fromEntries(ITEMS.map(i => [i.key, i]));
+
+/** The live item: George's rate row (same key) wins, else the printed price. Rows switched off fall back too. */
+export function liveItems(rates = []) {
+  const rows = new Map(rates.filter(r => r.key && r.active !== 'No').map(r => [r.key, r]));
+  return ITEMS.map(i => { const r = rows.get(i.key); return r ? { ...i, name: r.name || i.name, price: +r.price || 0, incl: r.incl ?? i.incl, row: r.id } : i; });
+}
+const lookup = rates => { const m = Object.fromEntries(liveItems(rates).map(i => [i.key, i])); return k => m[k]; };
+export const money = n => { const v = Math.round((+n || 0) * 100) / 100; return 'GH₵' + v.toLocaleString('en-GB', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+
+/* ---------- rate card text for WhatsApp ---------- */
+/** biz: { name, momo, momoName, bank, acctName, acctNo, whatsapp, phones }. detail: include what's included. */
+export function payText(biz = {}) {
+  const L = [];
+  if (biz.momo) L.push(`📱 *Mobile Money:* ${biz.momo}${biz.momoName ? ` (${biz.momoName})` : ''}`);
+  if (biz.acctNo) L.push(`🏦 *${biz.bank || 'Bank'}:* ${biz.acctName || biz.name || 'JOSEI MEDIA HUB'} · ${biz.acctNo}`);
+  return L.length ? `💳 *Payment details*\n${L.join('\n')}` : '';
+}
+export function cardText(cardId, rates = [], biz = {}, { detail = false, groups = null } = {}) {
+  const C = CARDS[cardId]; if (!C) return '';
+  const items = liveItems(rates).filter(i => i.card === cardId && (!groups || groups.includes(i.group)));
+  const out = [`${C.emoji} *${(biz.name || 'JOSEI MEDIA HUB').toUpperCase()}*`, `*${C.title.toUpperCase()}*`, C.intro, '—'];
+  if (cardId === 'wed') {
+    for (const [ek, en, , hs] of WED) {
+      const its = items.filter(i => i.key.startsWith(`wed.${ek}.`)); if (!its.length) continue;
+      out.push(`*${en}*${hs ? ` (${hrs(hs[0])}–${hrs(hs[2])})` : ''}`);
+      LV.forEach((lv, li) => {
+        const p = ck => { const x = its.find(i => i.key === `wed.${ek}.${li}.${ck}`); return x ? money(x.price) : '–'; };
+        out.push(`🔹 ${lv}${hs ? ` (${hrs(hs[li])})` : ''}: Photo ${p('P')} · Video ${p('V')} · Photo + Video *${p('PV')}* · Reels ${p('R')}`);
+        if (detail) { const x = its.find(i => i.key === `wed.${ek}.${li}.PV`); if (x) out.push(`   _${x.incl.replace(/\n/g, ' · ')}_`); }
+      });
+      out.push('');
+    }
+    const add = items.filter(i => i.group === 'Add-ons & upgrades');
+    if (add.length) out.push('*Add-ons*', ...add.map(i => `▫️ ${i.name} – ${money(i.price)}${i.unit && i.unit !== 'each' && i.unit !== 'per event' ? ' ' + i.unit : ''}`));
+  } else {
+    const gs = [...new Set(items.map(i => i.group))];
+    for (const g of gs) {
+      if (gs.length > 1) out.push(`*${g}*`);
+      for (const i of items.filter(x => x.group === g)) {
+        out.push(`🔹 *${i.name}* – ${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${['per hour', 'per sq ft', 'per page', 'per size'].includes(i.unit) ? ' ' + i.unit : ''}${i.was ? ` ~${money(i.was)}~` : ''}`);
+        if (detail && i.incl) out.push(`   _${i.incl.replace(/\n/g, ' · ')}_`);
+      }
+      out.push('');
+    }
+  }
+  while (out[out.length - 1] === '') out.pop();
+  out.push('—', '📌 *Good to know*', ...C.terms.map(t => `• ${t}`));
+  const pay = payText(biz); if (pay) out.push('—', pay);
+  out.push('—', `📞 Book on WhatsApp: ${biz.whatsapp || biz.phones || ''}`.trim(), `*${biz.name || 'JOsei Media Hub'}*`, '_Your Precious Memories: Our Priority_');
+  return out.filter(x => x !== undefined).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/* ---------- the best rates for a job ---------- */
+/**
+ * req: { card: 'wed'|'bless'|'event'|'funeral'|'family'|'frames', parts: { photo, video, reels, drone, live }, hours,
+ *        events: ['eng','white','thanks'] (weddings), sameDay (weddings: engagement + wedding on one day), days: 1–3 (funerals),
+ *        rush (funerals: booked less than 7 days before), frames: [{ size: 'A4'…, qty }], budget }
+ * → { options: [{ title, tag, lines: [{ key, name, price, qty }], total, was, note }], notes: [] }  best first
+ */
+export function bestRates(req = {}, rates = []) {
+  const get = lookup(rates), P = req.parts || {}, h = Math.max(0, +req.hours || 0), notes = [], options = [];
+  const line = (key, qty = 1, name) => { const i = get(key); return i ? { key, name: name || i.name, price: i.price, qty } : null; };
+  const opt = (title, lines, o = {}) => { const ls = lines.filter(Boolean); options.push({ title, lines: ls, total: ls.reduce((s, l) => s + l.price * l.qty, 0), tag: o.tag || '', was: o.was || 0, note: o.note || '', level: o.level }); };
+  const wantsAny = P.photo || P.video || P.reels || P.drone || P.live;
+  // shared add-ons for non-wedding cards: drone and live streaming by hours
+  const droneLine = hh => { const H = Math.max(1, hh || 1), cand = [['event.drone.0', Math.ceil(H)], H <= 4 && ['event.drone.1', 1], ['event.drone.2', H > 8 ? 2 : 1]].filter(Boolean).map(([k, q]) => line(k, q)).filter(Boolean); return cand.sort((a, b) => a.price * a.qty - b.price * b.qty)[0]; };
+  const liveLine = hh => line(hh <= 1 ? 'event.live.0' : hh <= 2 ? 'event.live.1' : hh <= 5 ? 'event.live.2' : 'event.live.3');
+  // things sold by quantity or by size: [{ key, qty, w, h }] (w × h in feet for per-sq-ft prints)
+  const qtyLines = (list = []) => list.map(x => {
+    const i = get(x.key), q = Math.max(0, +x.qty || 0); if (!i || !q) return null;
+    if (!i.sqft) return line(x.key, q);
+    const w = +x.w || 0, hh = +x.h || 0; if (!(w > 0 && hh > 0)) return null;
+    return { key: x.key, name: `${i.name}, ${w} × ${hh} ft`, price: Math.round(i.price * w * hh * 100) / 100, qty: q };
+  }).filter(Boolean);
+  // short events by the hour (2 hours minimum, then half-hour blocks)
+  const hourly = (corp, HH) => {
+    const H = Math.max(2, Math.ceil((HH || 2) * 2) / 2), cov = P.photo && P.video ? 'PV' : P.photo ? 'P' : P.video ? 'V' : '';
+    if (!cov) return null;
+    const who = corp ? 'corporate' : 'personal';
+    return [[line(`short.${who}.${cov}`, H, `${get(`short.${who}.${cov}`).name} × ${H} hrs`), P.reels && line('short.add.reel'), P.drone && line('short.add.drone', Math.ceil(H))], H];
+  };
+
+  if (req.card === 'wed') {
+    const ev = new Set(req.events && req.events.length ? req.events : ['white']);
+    const pk = ev.has('eng') && ev.has('white') && ev.has('thanks') ? ['journey'] : ev.has('eng') && ev.has('white') ? [req.sameDay ? 'two' : 'two2'] : ev.has('white') && ev.has('thanks') ? ['blessed'] : [...ev];
+    const cov = P.photo && P.video ? 'PV' : P.photo ? 'P' : P.video ? 'V' : '';
+    if (!cov && !P.reels) { notes.push('Tick photo, video or reels.'); return { options, notes }; }
+    const main = ev.has('white') ? 'white' : ev.has('eng') ? 'eng' : 'thanks', crew = (P.photo ? 1 : 0) + (P.video ? 1 : 0) || 1;
+    LV.forEach((lv, i) => {
+      const lines = [];
+      for (const k of pk) { if (cov) lines.push(line(`wed.${k}.${i}.${cov}`)); if (P.reels) lines.push(line(`wed.${k}.${i}.R`)); }
+      const base = WED_HOURS[main][i];
+      if (h > base) lines.push(line('wed.add.xhour', Math.ceil(h - base) * crew, `Extra hour per crew member (${Math.ceil(h - base)} hr${Math.ceil(h - base) > 1 ? 's' : ''}, ${crew} crew)`));
+      const droneIn = i === 2 && P.video && (ev.has('white') || ev.has('eng'));
+      if (P.drone && !droneIn) lines.push(line('wed.add.drone'));
+      if (P.live) lines.push(line('wed.add.live'));
+      // what booking each event on its own would cost (to show the saving)
+      let was = 0;
+      if (pk.length === 1 && WED.find(w => w[0] === pk[0])[3] === null) for (const e of ev) { if (cov) was += get(`wed.${e}.${i}.${cov}`).price; if (P.reels) was += get(`wed.${e}.${i}.R`).price; }
+      const name = pk.map(k => WED.find(w => w[0] === k)[1].split(' (')[0]).join(' + ');
+      opt(`${name} · ${lv}`, lines, { tag: i === 1 ? 'Most popular' : i === 0 ? 'Lowest price' : 'Premium', level: i, was: was ? was + lines.filter(l => !l.key.startsWith(`wed.${pk[0]}.`)).reduce((s, l) => s + l.price * l.qty, 0) : 0,
+        note: `${base === 1.5 ? '1½' : base} hrs at the ${main === 'white' ? 'white wedding' : main === 'eng' ? 'engagement' : 'thanksgiving'}${droneIn && P.drone ? ' · drone included' : ''}` });
+    });
+    if (ev.has('eng') && ev.has('white') && !req.sameDay) notes.push('Engagement and wedding on the same day? Two Hearts same-day costs less.');
+  } else if (req.card === 'bless') {
+    const want = ['photo', 'video', 'reels'].filter(k => P[k]);
+    if (!want.length && !P.drone && !P.live) { notes.push('Tick photo, video or reels.'); return { options, notes }; }
+    const H = h || 1, tier = H <= 1 ? 0 : H <= 2 ? 1 : 2, extra = hh => (H > hh ? [line('bless.xhour', Math.ceil(H - hh), `Extra hours (${Math.ceil(H - hh)})`)] : []);
+    const addOns = [P.drone && droneLine(H), P.live && liveLine(H)];
+    if (want.length) opt('Separate packages', [...want.map(k => line(`bless.${k[0]}${tier}`)), ...extra(3), ...addOns], { note: `Up to ${hrs(Math.min(H, 3))}` });
+    [['c0', 2, ['photo', 'video']], ['c1', 3, ['photo', 'video', 'reels']], ['c2', 4, ['photo', 'video', 'reels']]].forEach(([k, hh, parts]) => {
+      if (want.length < 2 || !want.every(w => parts.includes(w))) return;
+      const was = parts.reduce((s, p) => s + get(`bless.${p[0]}${Math.min(2, hh - 1)}`).price, 0);
+      opt(get(`bless.${k}`).name, [line(`bless.${k}`), ...extra(hh), ...addOns], { was, note: `Up to ${hrs(hh)}${parts.length > want.length ? ` · also includes ${parts.filter(p => !want.includes(p)).join(' and ')}` : ''}` });
+    });
+  } else if (req.card === 'event') {
+    const H = h || 3, want = ['photo', 'video', 'reels', 'live', 'drone'].filter(k => P[k]);
+    if (!want.length) { notes.push('Tick what the client needs.'); return { options, notes }; }
+    const sep = [P.photo && line(`event.photo.${H <= 3 ? 0 : H <= 7 ? 1 : 2}`), P.video && line(`event.video.${H <= 3 ? 0 : 1}`), P.reels && line(`event.reels.${H <= 3 ? 0 : 1}`), P.live && liveLine(H), P.drone && droneLine(H)];
+    opt('Separate services', sep, { note: H > 7 && P.video ? 'Video over 7 hours: agree extra time with the client.' : '' });
+    [['b0', 7, ['photo', 'video', 'reels']], ['b1', 7, ['photo', 'video', 'live', 'reels']], ['b2', 9, ['photo', 'video', 'live', 'reels', 'drone']]].forEach(([k, hh, parts]) => {
+      if (want.length < 2 || !want.every(w => parts.includes(w)) || H > hh) return;
+      const it = get(`event.${k}`), more = parts.filter(p => !want.includes(p));
+      opt(it.name, [line(`event.${k}`)], { was: it.was, note: [k === 'b0' && H > 3 ? 'Video and reels cover up to 3 hours' : '', more.length ? `Also includes ${more.join(', ')}` : ''].filter(Boolean).join(' · ') });
+    });
+    if (H <= 4 && (P.photo || P.video) && !P.live) { const r = hourly(true, H); opt('Hourly rate (short event)', r[0], { note: `${r[1]} hrs at the corporate hourly rate` }); }
+  } else if (req.card === 'funeral') {
+    const d = Math.min(3, Math.max(1, +req.days || 1)), cov = P.photo && P.video ? 'PV' : P.photo ? 'P' : P.video ? 'V' : '';
+    const pack = dd => { const l = [cov && line(`funeral.d${dd}.${cov}`), P.drone && line(`funeral.d${dd}.drone`), P.live && line(`funeral.d${dd}.live`)]; return l; };
+    if (cov) {
+      opt(get(`funeral.d${d}.PV`).name.split(' · ')[0] + ` (${d} day${d > 1 ? 's' : ''})`, pack(d), { tag: 'Matches the days', note: get(`funeral.d${d}.PV`).incl });
+      if (d < 3) opt(get(`funeral.d${d + 1}.PV`).name.split(' · ')[0] + ` (${d + 1} days)`, pack(d + 1), { tag: 'More coverage', note: get(`funeral.d${d + 1}.PV`).incl });
+    } else if (P.live) {
+      opt('Live streaming only', d === 1 ? [line('funeral.legacy')] : [line('funeral.tribute'), line('funeral.legacy')], { note: d === 1 ? 'Burial service' : 'Wake keeping + burial' });
+    } else { notes.push('Tick photo, video or live streaming.'); return { options, notes }; }
+    if (req.rush) options.forEach(o => { const r = Math.round(o.total * 0.15); o.lines.push({ key: 'rush', name: 'Rush booking (+15%)', price: r, qty: 1 }); o.total += r; });
+    notes.push('Booked less than 7 days before the event: full payment at booking.');
+  } else if (req.card === 'short') {
+    const r = hourly(req.corp, h);
+    if (!r) { notes.push('Tick photo and/or video.'); return { options, notes }; }
+    opt(`Hourly rate · ${req.corp ? 'corporate / NGO' : 'personal / church'}`, r[0], { note: `${r[1]} hrs (minimum 2)` });
+    if (r[1] > 4) notes.push('Longer than 4 hours: the standard event or party packages are usually the better deal.');
+  } else if (req.card === 'party') {
+    const H = h || 2, t = H <= 2 ? 0 : H <= 4 ? 1 : 2, rt = H <= 2 ? 0 : H <= 5 ? 1 : 2, over = Math.ceil(Math.max(0, H - 7));
+    const want = ['photo', 'video', 'reels', 'drone', 'live'].filter(k => P[k]);
+    if (!want.length) { notes.push('Tick what the client needs.'); return { options, notes }; }
+    opt('Party packages', [P.photo && line(`party.p${t}`), P.photo && over && line('party.xphoto', over, `Extra hours · photography (${over})`), P.video && line(`party.v${t}`), P.video && over && line('party.xvideo', over, `Extra hours · videography (${over})`),
+      P.reels && line(`party.r${rt}`), P.drone && line('party.drone'), P.live && liveLine(H)], { note: `${H} hrs` });
+    if (H <= 4 && (P.photo || P.video) && !P.live) { const r = hourly(false, H); opt('Hourly rate (short event)', r[0], { note: `${r[1]} hrs at the hourly rate` }); }
+  } else if (req.card === 'drone') {
+    ['basic', 'standard', 'premium'].forEach((k, i) => opt(get(`drone.${k}`).name, [line(`drone.${k}`), ...qtyLines(req.items)], { level: i, tag: i === 1 ? 'Weddings & corporate' : '', note: get(`drone.${k}`).incl.split('. ')[1] || '' }));
+  } else if (req.card === 'print') {
+    const ls = qtyLines(req.items);
+    if (!ls.length) { notes.push('Add what to print, with the size in feet for banners and stickers.'); return { options, notes }; }
+    if (req.rush) { const x = Math.round(ls.filter(l => !/^print\.(design|hang|install|delivery)$/.test(l.key)).reduce((a, l) => a + l.price * l.qty, 0) * 0.3 * 100) / 100; ls.push({ key: 'rush', name: 'Express printing (+30%)', price: x, qty: 1 }); }
+    opt('Printing', ls);
+  } else if (req.card === 'design') {
+    const k = req.dcat || 'wedding', add = qtyLines(req.items);
+    if (!get(`design.${k}.flyer`)) { notes.push('Pick the kind of event.'); return { options, notes }; }
+    const rush = o => { if (req.rush) { const x = Math.round(o.reduce((a, l) => a + l.price * l.qty, 0) * 0.3); o.push({ key: 'rush', name: 'Express delivery, 24 hrs (+30%)', price: x, qty: 1 }); } return o; };
+    opt(get(`design.${k}.flyer`).name, rush([line(`design.${k}.flyer`), ...add]), { tag: 'Lowest price' });
+    opt(get(`design.${k}.bundle`).name, rush([line(`design.${k}.bundle`), ...add]), { tag: 'Complete bundle', note: get(`design.${k}.bundle`).incl });
+  } else if (req.card === 'family') {
+    ['classic', 'extended', 'premium', 'deluxe'].forEach((k, i) => opt(get(`family.${k}`).name, [line(`family.${k}`)], { level: i, tag: i === 1 ? 'Popular' : '' }));
+  } else if (req.card === 'frames') {
+    const fr = [...(req.frames || []).map(f => ({ key: `frame.${f.size}`, qty: f.qty })), ...(req.items || [])];
+    const ls = qtyLines(fr);
+    if (!ls.length) { notes.push('Pick a frame size and how many.'); return { options, notes }; }
+    opt('Frames', ls);
+  } else if (!wantsAny) notes.push('Choose the kind of job.');
+
+  // best first: the budget (highest total that fits), else by price; label the cheapest
+  const budget = +req.budget || 0;
+  if (budget) {
+    const fit = options.filter(o => o.total <= budget).sort((a, b) => b.total - a.total)[0];
+    if (fit) fit.tag = 'Best for the budget'; else if (options.length) notes.push(`Nothing fits ${money(budget)}: the lowest is ${money(Math.min(...options.map(o => o.total)))}.`);
+    options.sort((a, b) => (b === fit) - (a === fit) || a.total - b.total);
+  } else if (!['wed', 'family', 'funeral', 'drone', 'design'].includes(req.card)) {
+    options.sort((a, b) => a.total - b.total); if (options.length > 1 && !options[0].tag) options[0].tag = 'Best price';
+  }
+  return { options, notes };
+}
+
+/** One option as a WhatsApp message for the client. */
+export function quoteText(o, { first = '', what = '', biz = {}, card = '' } = {}) {
+  const C = CARDS[card] || {}, L = [`Hello${first ? ' ' + first : ''} 👋🏾`, `Here is our best price${what ? ` for your ${what}` : ''}:`, '', `*${o.title}*${o.tag ? ` (${o.tag})` : ''}`];
+  for (const l of o.lines) L.push(`▫️ ${l.name}${l.qty > 1 ? ` × ${l.qty}` : ''} – ${money(l.price * l.qty)}`);
+  L.push(`*Total: ${money(o.total)}*${o.was > o.total ? ` (you save ${money(o.was - o.total)})` : ''}`);
+  if (o.note) L.push(`_${o.note}_`);
+  if (C.dep && C.dep < 1) L.push('', `To book: ${Math.round(C.dep * 100)}% deposit (${money(o.total * C.dep)}) secures your date.`);
+  const pay = payText(biz); if (pay) L.push('', pay);
+  L.push('', `*${biz.name || 'JOsei Media Hub'}*`, '_Your Precious Memories: Our Priority_');
+  return L.join('\n');
+}
+
+/** A best guess of the rate card from a booking's event type and service. */
+export function cardFor(b = {}) {
+  const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase();
+  return /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
+    : /famil/.test(t) ? 'family' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
+    : /birthday|party|shower|anniversar|graduation|celebrat/.test(t) ? 'party' : 'event';
+}
+/** Hours between two "HH:MM" times (over midnight counts), or 0. */
+export function hoursBetween(a, z) {
+  const m = s => { const x = /^(\d\d?):(\d\d)/.exec(String(s || '')); return x ? +x[1] * 60 + +x[2] : null; }, s = m(a), e = m(z);
+  if (s === null || e === null) return 0; return Math.round(((e - s + 1440) % 1440) / 30) / 2;
+}

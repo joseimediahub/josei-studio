@@ -20,6 +20,7 @@ import { LINK_DEFAULTS, LINK_SOURCES } from './links.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 import { GREET } from './defaults.js';
 import { promoSend, driveQuota, ytPostConnect } from './drive.js';
+import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -611,7 +612,7 @@ function bookingView() {
           <dt><b>Total</b></dt><dd class="big">${fmt(m.total)}</dd><dt>Deposit (${Math.round(m.depp * 100)}%)</dt><dd>${fmt(m.depReq)}</dd><dt>Paid</dt><dd>${fmt(m.paid)}</dd><dt><b>Balance</b></dt><dd class="big" style="color:${m.balance > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(m.balance)}</dd></dl>
           <div class="bar"><i style="width:${m.total ? Math.min(100, m.paid / m.total * 100) : 0}%"></i></div>${chip(statusCls(m.pstat), m.pstat)}
           ${schedRows(b)}
-          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}${can('booking', true) && m.balance > 0 ? `<button class="btn sm" id="kitb">${ic('gift')}Group kitty${b.kitty === 'Yes' ? ' ✓' : ''}</button>` : ''}${c && can('payment', true) && M.creditOf(c.id) > 0 && m.balance > 0 ? `<button class="btn sm" id="usecr">Use client credit (${fmt(Math.min(M.creditOf(c.id), m.balance))})</button>` : ''}${can('refund', true) && m.paid > 0 ? `<button class="btn sm" data-new="refund" data-preset='${esc(JSON.stringify({ booking: b.id }))}'>Refund / credit</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
+          <div class="row" style="margin-top:12px">${can('payment', true) ? `<button class="btn pri sm" data-pay="${b.id}">${ic('money')}Record payment</button>` : ''}${can('booking', true) && m.balance > 0 ? `<button class="btn sm" id="kitb">${ic('gift')}Group kitty${b.kitty === 'Yes' ? ' ✓' : ''}</button>` : ''}${c && can('payment', true) && M.creditOf(c.id) > 0 && m.balance > 0 ? `<button class="btn sm" id="usecr">Use client credit (${fmt(Math.min(M.creditOf(c.id), m.balance))})</button>` : ''}${can('refund', true) && m.paid > 0 ? `<button class="btn sm" data-new="refund" data-preset='${esc(JSON.stringify({ booking: b.id }))}'>Refund / credit</button>` : ''}${can('booking', true) ? `<button class="btn sm" id="bestp">🧮 Best price</button>` : ''}<button class="btn sm" data-doc="quotation:${b.id}">${ic('inv')}Quotation</button><button class="btn sm" data-doc="invoice:${b.id}">${ic('inv')}Invoice</button>${can('booking') ? `<button class="btn sm" id="schb">${ic('cal')}Payment schedule</button>` : ''}
           ${m.balance > 0 && c ? `<a class="btn sm wa" href="${M.wa(c, M.reminderText(b))}" target="_blank" rel="noopener">Remind to pay</a>` : ''}</div>`) : ''}
     </div>
     <div class="grid g2 mb">
@@ -642,6 +643,7 @@ function kittySheet(bid) {
 }
 bookingView.after = () => {
   const kb = $('kitb'); if (kb) kb.onclick = () => kittySheet(arg);
+  const bp = $('bestp'); if (bp) bp.onclick = () => { const b = M.booking(arg); priceSheet({ M, open, close, toast, booking: b, client: M.clientOf(b), onUse: f => { M.save('booking', b.id, { ...f, depp: f.depp ? Math.round(f.depp * 100) : b.depp }); close(); toast('Price saved on the booking', 'ok'); render(); } }); };
   const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
   const sb = $('schb'); if (sb) sb.onclick = () => schedSheet(arg);
   const uc = $('usecr'); if (uc) uc.onclick = () => {
@@ -3222,10 +3224,17 @@ function loginSheet(s) {
 function rates() {
   const rows = M.L('rate').sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name));
   const by = {}; rows.forEach(r => (by[r.cat || 'Other'] = by[r.cat || 'Other'] || []).push(r));
-  return `<div class="ph"><div><button class="more" data-go="settings">← Settings</button><h1>Rates & packages</h1><p class="sub">The price list used for quotes and invoices</p></div>${can('rate', true) ? `<button class="btn pri" data-new="rate">${ic('plus')}Package</button>` : ''}</div>
+  return `<div class="ph"><div><button class="more" data-go="settings">← Settings</button><h1>Rates & packages</h1><p class="sub">The price list used for quotes and invoices</p></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="rsend">${ic('wa')}Send a rate card</button><button class="btn" id="rprice">🧮 Price a job</button>${can('rate', true) ? `<button class="btn pri" data-new="rate">${ic('plus')}Package</button>` : ''}</div></div>
+    ${can('rate', true) && missing(rows).length ? `<div class="card mb" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>jOsei rate cards</b><br><small class="hint">${missing(rows).length} prices from your rate cards (weddings, baptisms, events, funerals, parties, drone, printing, design, frames) are not in this list yet. Add them so you can change any price here.</small></div><button class="btn pri" id="rload">Add the rate cards</button></div>` : ''}
     ${filt('rt', 'Search packages…')}<div class="grid g2">${Object.entries(by).map(([k, rs]) => card(esc(k), `<div class="list">${rs.map(r => `<button class="li" data-open="${r.id}" data-row="rt"><div class="m"><b>${esc(r.name)}</b><small>${esc(String(r.incl || '').replace(/\n/g, ' · '))}</small></div><div class="r"><b>${fmt(r.price)}</b><small>${esc(r.unit || '')}</small></div></button>`).join('')}</div>`)).join('')}</div>`;
 }
 
+rates.after = () => {
+  const ctx = { M, open, close, toast };
+  const a = $('rsend'); if (a) a.onclick = () => sendSheet(ctx);
+  const b = $('rprice'); if (b) b.onclick = () => priceSheet(ctx);
+  const l = $('rload'); if (l) l.onclick = () => { if (importCards(M, toast)) render(); };
+};
 function settings() {
   const admin = A() === 'admin', biz = M.biz, S = M.S, theme = localStorage.getItem(THEME) || 'light';
   const BF = [['name', 'Business name', 'text', { def: 'jOsei Media Hub' }], ['tin', 'TIN'], ['phones', 'Phones (footer)'], ['email', 'Email (footer)', 'email'], ['address', 'Address (footer)', 'text', { wide: 1 }],
