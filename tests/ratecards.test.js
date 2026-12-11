@@ -41,6 +41,11 @@ describe('best rates', () => {
     expect(r.options.map(o => o.total)).toEqual([5750, 7800, 7450]); expect(r.options[1].was).toBe(9600);
     expect(bestRates({ card: 'nikah', days: 3, parts: { photo: 1, video: 1 } }).options[1].was).toBe(14250);
   });
+  it('training: course bundles', () => {
+    expect(bestRates({ card: 'train', courses: ['photo', 'video'] }).options[0].total).toBe(3800);
+    const r = bestRates({ card: 'train', courses: ['photo', 'video', 'drone', 'design'] }).options[0];
+    expect(r.total).toBe(5400 + 2000); expect(r.was).toBe(8000);
+  });
   it('rentals: per day with a multi-day discount; flat items are not multiplied', () => {
     const r = bestRates({ card: 'rent', days: 3, items: [{ key: 'rent.pack.live', qty: 1 }, { key: 'rent.delivery', qty: 1 }] });
     expect(r.options[0].total).toBe(2700 + 50 - 275);

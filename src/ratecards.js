@@ -37,6 +37,9 @@ export const CARDS = {
   design: { title: 'Graphic design · Rate card 2026', short: 'Graphic design', emoji: '🎨', dep: 0.7,
     intro: 'Flyers, event designs and complete bundles. Pick a single flyer or a complete bundle and send us your details.',
     terms: ['70% deposit to start work', '30% balance before final delivery', 'Up to 2 rounds of minor revisions', 'Express delivery (within 24 hours): +30%'] },
+  train: { title: 'Training & courses', short: 'Training (courses)', emoji: '🎓',
+    intro: 'Hands-on, industry-focused training at the GNA Building, Tanzui, Bolgatanga. Each course runs 2 months: 1 month intensive training + 1 month practical attachment, with equipment use and mentorship.',
+    terms: ['Daytime, evening and weekend classes', 'Learn from working industry professionals and build a portfolio-ready body of work', 'Train with professional tools and gear', 'Career guidance: internships, gigs and job opportunities'] },
   family: { title: 'Family photography', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Family portraits at the studio or outdoors.', terms: ['70% deposit confirms your booking'] },
   frames: { title: 'Frame price list', short: 'Frames', emoji: '🖼️', dep: 1,
     intro: 'Premium photo frames: high quality, neat finishing, durable.',
@@ -76,6 +79,7 @@ export const WED = [
 ];
 const WED_HOURS = { eng: [1, 2, 3], white: [5, 7, 8], thanks: [1, 1.5, 2] };
 
+export const COURSES = [['photo', 'Photography'], ['video', 'Videography'], ['drone', 'Drone piloting'], ['design', 'Graphic design'], ['motion', 'Motion graphics'], ['framing', 'Photo framing'], ['social', 'Social media management & content creation']];
 function build() {
   const out = [], add = (card, key, cat, name, price, o = {}) => out.push({ card, key, cat, name, price, unit: o.unit || 'per event', hours: o.hours || '', incl: o.incl || '', parts: o.parts || {}, group: o.group || cat, was: o.was || 0, sqft: o.sqft || 0 });
   for (const [ek, en, evs, hs, P, inc] of WED) {
@@ -161,6 +165,10 @@ function build() {
     ['pro', 'Event Pro Pack (operator included)', 1200, 'Sony 4K + Canon T7i · ATEM Mini Pro · monitor · HDMI 50 m + 10 m · wireless mic · 2 heavy tripods · intercom · on-site operator'],
     ['livepro', 'Live Streaming Pro Bundle (operator included)', 1550, 'Sony 4K + Canon EOS RP · ATEM Mini Pro · monitor · 2 V-mounts · HDMI 50 m + 10 m · intercom · on-site operator']]
     .forEach(([k, n, p, incl]) => add('rent', `rent.pack.${k}`, 'Equipment rental', n, p, { unit: 'per day', incl, group: 'Rental packages' }));
+  // training
+  COURSES.forEach(([k, n]) => add('train', `train.${k}`, 'Training', `${n} course (2 months)`, 2000, { unit: 'per course', group: 'Courses', incl: '1 month intensive training + 1 month practical attachment' }));
+  [['b1', '1 course · 2 months', 2000, 0], ['b2', '2 courses · 4 months', 3800, 4000], ['b3', '3 courses · 6 months', 5400, 6000]]
+    .forEach(([k, n, p, was]) => add('train', `train.${k}`, 'Training', n, p, { was, group: 'Package options', unit: 'each', incl: was ? `Save GH₵ ${was - p}` : '' }));
   // short events, by the hour (minimum 2 hours)
   [['personal', 'Personal / church / community', [500, 650, 1000]], ['corporate', 'Corporate / NGO / institutional', [750, 900, 1500]]].forEach(([k, n, [p, v, pv]]) => {
     add('short', `short.${k}.P`, 'Short events (hourly)', `Hourly photography (1 photographer) · ${n}`, p, { unit: 'per hour', parts: { photo: 1 }, group: n, incl: 'About 40–60 edited photos per hour · online gallery' });
@@ -395,6 +403,14 @@ export function bestRates(req = {}, rates = []) {
     const sub = ls.reduce((a, l) => a + l.price * l.qty, 0);
     if (d > 1) { const off = Math.round(sub * (d >= 5 ? 0.15 : 0.1)); ls.push({ key: 'disc', name: `Multi-day discount (${d >= 5 ? 15 : 10}%)`, price: -off, qty: 1 }); }
     opt(`Rental for ${d} day${d > 1 ? 's' : ''}`, ls, { note: 'Rental day = up to 12 hours on site' });
+  } else if (req.card === 'train') {
+    const cs = (req.courses || []).filter(c => get(`train.${c}`)), n = cs.length;
+    if (!n) { notes.push('Tick the courses the student wants.'); return { options, notes }; }
+    const names = cs.map(c => get(`train.${c}`).name.replace(' course (2 months)', '')).join(', ');
+    const threes = Math.floor(n / 3), rest = n % 3;
+    const ls = [threes && line('train.b3', threes), rest && line(`train.b${rest}`)];
+    opt(`${n} course${n > 1 ? 's' : ''} · ${n * 2} months`, ls, { was: n * get('train.b1').price, note: names });
+    if (n > 3) notes.push('More than 3 courses: priced as a 3-course package plus the rest.');
   } else if (req.card === 'family') {
     ['classic', 'extended', 'premium', 'deluxe'].forEach((k, i) => opt(get(`family.${k}`).name, [line(`family.${k}`)], { level: i, tag: i === 1 ? 'Popular' : '' }));
   } else if (req.card === 'frames') {
@@ -410,7 +426,7 @@ export function bestRates(req = {}, rates = []) {
     const fit = options.filter(o => o.total <= budget).sort((a, b) => b.total - a.total)[0];
     if (fit) fit.tag = 'Best for the budget'; else if (options.length) notes.push(`Nothing fits ${money(budget)}: the lowest is ${money(Math.min(...options.map(o => o.total)))}.`);
     options.sort((a, b) => (b === fit) - (a === fit) || a.total - b.total);
-  } else if (!['wed', 'family', 'funeral', 'drone', 'design', 'nikah', 'rent'].includes(req.card)) {
+  } else if (!['wed', 'family', 'funeral', 'drone', 'design', 'nikah', 'rent', 'train'].includes(req.card)) {
     options.sort((a, b) => a.total - b.total); if (options.length > 1 && !options[0].tag) options[0].tag = 'Best price';
   }
   return { options, notes };
@@ -431,7 +447,7 @@ export function quoteText(o, { first = '', what = '', biz = {}, card = '' } = {}
 /** A best guess of the rate card from a booking's event type and service. */
 export function cardFor(b = {}) {
   const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase();
-  return /nikah|walima|islamic|muslim|amarya|henna/.test(t) ? 'nikah' : /rental|rent |hire/.test(t) ? 'rent' : /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
+  return /training|course|student|\bclass(es)?\b/.test(t) ? 'train' : /nikah|walima|islamic|muslim|amarya|henna/.test(t) ? 'nikah' : /rental|rent |hire/.test(t) ? 'rent' : /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
     : /famil/.test(t) ? 'family' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
     : /birthday|party|shower|anniversar|graduation|celebrat/.test(t) ? 'party' : 'event';
 }

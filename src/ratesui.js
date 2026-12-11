@@ -1,5 +1,5 @@
 // Rates & packages: load the jOsei rate cards, send a rate card on WhatsApp, and price a job (best options first).
-import { CARDS, ITEMS, liveItems, cardText, bestRates, quoteText, cardFor, hoursBetween, money, payText } from './ratecards.js';
+import { CARDS, COURSES, ITEMS, liveItems, cardText, bestRates, quoteText, cardFor, hoursBetween, money, payText } from './ratecards.js';
 import { esc } from './ui.js';
 
 const waUrl = (phone, text) => { const d = String(phone || '').replace(/\D/g, '').replace(/^0/, '233'); return `https://wa.me/${d}?text=${encodeURIComponent(text)}`; };
@@ -66,12 +66,13 @@ export function priceSheet(ctx, pre = {}) {
     };
     const form = () => {
       const k = st.card, sv = b.service || '';
-      const parts = ['frames', 'print', 'design', 'family', 'rent'].includes(k) ? '' : checks([['photo', '📷 Photos', !b.id || !sv || /photo/i.test(sv)], ['video', '🎥 Video', /video/i.test(sv)], ['reels', '📱 Reels', /reel/i.test(b.service || '')], ['drone', '🚁 Drone', /drone/i.test(b.service || '')], ['live', '📡 Live streaming', /live/i.test(b.service || '')]].filter(([x]) => !(k === 'drone' && x !== 'drone')), 'pp');
+      const parts = ['frames', 'print', 'design', 'family', 'rent', 'train'].includes(k) ? '' : checks([['photo', '📷 Photos', !b.id || !sv || /photo/i.test(sv)], ['video', '🎥 Video', /video/i.test(sv)], ['reels', '📱 Reels', /reel/i.test(b.service || '')], ['drone', '🚁 Drone', /drone/i.test(b.service || '')], ['live', '📡 Live streaming', /live/i.test(b.service || '')]].filter(([x]) => !(k === 'drone' && x !== 'drone')), 'pp');
       let extra = '';
       if (k === 'wed') extra = checks([['eng', 'Engagement', /engag/.test(what)], ['white', 'White wedding', !/engag|thanks/.test(what)], ['thanks', 'Thanksgiving', /thanks/.test(what)]], 'pev') + `<label class="row" style="gap:6px"><input type="checkbox" id="psame"> Engagement and wedding on the same day</label>`;
       if (k === 'funeral') extra = `<div class="row" style="gap:8px;flex-wrap:wrap"><label class="fld" style="width:220px"><span>Days</span>${sel('pdays', [['1', '1 day: burial'], ['2', '2 days: wake + burial'], ['3', '3 days: wake + burial + thanksgiving']], '1')}</label><label class="row" style="gap:6px"><input type="checkbox" id="prush"> Booked less than 7 days before</label></div>`;
       if (k === 'nikah') extra = `<label class="fld" style="width:280px"><span>Days</span>${sel('pdays', [['1', '1 day: Nikah or Walima'], ['2', '2 days: Nikah + Walima'], ['3', '3 days: + henna night or pre-wedding']], /walima/i.test(what) && /nikah/i.test(what) ? '2' : '1')}</label>`;
       if (k === 'rent') extra = `<label class="fld" style="width:140px"><span>Days</span><input id="pdays" type="number" min="1" step="1" value="1"></label>`;
+      if (k === 'train') extra = `<h3 style="margin-top:6px">Courses</h3>` + checks(COURSES.map(([c, n]) => [c, n, false]), 'pcourse');
       if (k === 'short') extra = `<label class="row" style="gap:6px"><input type="checkbox" id="pcorp"${/corporate|ngo|conference|workshop|meeting/i.test(what) ? ' checked' : ''}> Corporate / NGO / institutional rate</label>`;
       if (k === 'design') extra = `<label class="fld"><span>Kind of event</span>${sel('pdcat', [...new Set(ITEMS.filter(i => i.key.endsWith('.flyer')).map(i => i.key.split('.')[1]))].map(x => [x, ITEMS.find(i => i.key === `design.${x}.flyer`).group]), 'wedding')}</label>`;
       if (['print', 'design'].includes(k)) extra += `<label class="row" style="gap:6px"><input type="checkbox" id="prush"> Express (+30%)</label>`;
@@ -87,7 +88,7 @@ export function priceSheet(ctx, pre = {}) {
       const k = st.card, v = n => [...sh.querySelectorAll(`input[name="${n}"]:checked`)].map(x => x.value);
       sh.querySelectorAll('.prow').forEach(r => { const i = +r.dataset.i; st.items[i] = { key: r.querySelector('select').value, qty: +r.querySelector('.pq').value || 0, w: +(r.querySelector('.pw') || {}).value || 0, h: +(r.querySelector('.ph') || {}).value || 0 }; });
       return { card: k, hours: +$s('#phrs').value || 0, budget: +$s('#pbud').value || 0, parts: Object.fromEntries(v('pp').map(x => [x, 1])), events: v('pev'), sameDay: !!($s('#psame') || {}).checked,
-        days: +($s('#pdays') || {}).value || 1, rush: !!($s('#prush') || {}).checked, corp: !!($s('#pcorp') || {}).checked, dcat: ($s('#pdcat') || {}).value, items: st.items };
+        days: +($s('#pdays') || {}).value || 1, rush: !!($s('#prush') || {}).checked, corp: !!($s('#pcorp') || {}).checked, dcat: ($s('#pdcat') || {}).value, items: st.items, courses: v('pcourse') };
     };
     let last = [];
     function run() {
