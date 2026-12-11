@@ -1963,3 +1963,13 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .byli b{display:block}.byli small{color:#6b6170}.bycv{width:56px;height:56px;border-radius:10px;flex:none;background:#f3eaf5 center/cover;display:grid;place-items:center;font-size:24px}
 .bycover{height:170px;margin:-4px -4px 12px;border-radius:12px;background:#f3eaf5 center/cover}.bypr{font-size:24px;font-weight:700;color:var(--brand,#6d1f7c);margin:2px 0 8px}.bypr small{font-size:14px;color:#6b6170;font-weight:400}
 .byq{display:flex;align-items:center;gap:10px;justify-content:space-between}.byq input{max-width:90px}
+/* Post a video */
+.sopost{margin-top:10px;padding:10px;border-radius:10px;background:var(--bg,#f6f3f8)}.sopost .hint{margin:4px 0 6px}
+.pvfiles{max-height:320px;overflow:auto;margin-top:6px}
+.pvtop{display:grid;grid-template-columns:minmax(140px,240px) 1fr;gap:14px;align-items:start}.pvvid{width:100%;max-height:420px;background:#000;border-radius:10px}
+@media (max-width:640px){.pvtop{grid-template-columns:1fr}.pvvid.tall{max-height:360px}}
+.pvchk{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;font-size:14px}.pvchk li.warn{color:#8a5a00}.pvchk li.bad{color:#b10303}
+.pvframes{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.pvframes button{border:3px solid transparent;border-radius:8px;padding:0;background:none;cursor:pointer;flex:0 0 auto}.pvframes button.on{border-color:var(--gold,#c9a24a)}.pvframes img{display:block;height:90px;border-radius:5px}
+.pvsug{display:grid;gap:6px;margin:8px 0}.pvcapo{text-align:left;white-space:pre-wrap;font-size:13px;padding:8px 10px;border:1px solid var(--line,#e5e0ea);border-radius:8px;background:var(--card,#fff);cursor:pointer;max-height:96px;overflow:hidden}.pvcapo:hover{border-color:var(--plum,#5b2a6e)}
+.pvts{display:grid;gap:8px}.pvt{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line,#e5e0ea);border-radius:10px;cursor:pointer}.pvt.off{opacity:.6;cursor:default}.pvt span{display:grid;gap:2px}.pvt small{color:var(--mute,#6b6372)}
+.pvp{margin-top:10px;font-size:14px}.pvp i{display:block;height:6px;border-radius:3px;background:var(--line,#eee);margin-top:4px;overflow:hidden}.pvp u{display:block;height:100%;background:var(--plum,#5b2a6e);transition:width .3s}.pvp.ok u{background:#2e8b57}.pvp.bad span{color:#b10303}

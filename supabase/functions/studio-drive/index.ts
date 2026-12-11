@@ -14,6 +14,9 @@
 //   tt { clientKey, secret }      admin only: TikTok developer app;  ttconnect { code, redirect } finishes the login;  off-tt
 //   ttsync                      → TikTok followers and video numbers
 //   fb { token } / off-fb         admin only: a Facebook user token (EAA…) → keeps the jOsei Page's own token;  fbsync → Page followers and post numbers
+//   ytconnect { code } / off-ytpost  admin only: Google "upload to YouTube" access, for posting videos
+//   post { to: fb|tt|yt, size, mime, caption, title, reel, privacy }  admin only → { up, next: [start, end] }
+//   chunk (binary body; ?action=chunk&up=…&start=…)  admin only: one piece of the video → { next } or { done: { id, link } }
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -129,6 +132,25 @@ async function ttApi(path: string, access: string, body?: unknown) {
   const r = await fetch(`${TT}${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok || (j.error && j.error.code && j.error.code !== 'ok')) throw new Error(j.error?.message || `TikTok answered ${r.status}`); return j.data || {};
 }
+/* ---------- posting a finished video: the browser sends the file in pieces, this passes each piece on ---------- */
+const FBV = 'https://graph-video.facebook.com/v22.0';
+async function ytPostToken() {
+  const cfg = await getPrivate('google'), s = await getPrivate('ytpost');
+  if (!cfg?.clientId || !s?.refresh) throw new Error('YouTube posting is not connected yet (Social media → Profile check → YouTube → Allow posting).');
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cfg.clientId, client_secret: cfg.secret, refresh_token: s.refresh, grant_type: 'refresh_token' }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error === 'invalid_grant' ? 'YouTube posting access ended. Press “Allow posting” under YouTube again.' : 'Google said: ' + (j.error_description || j.error));
+  return j.access_token as string;
+}
+async function fbForm(url: string, form: Record<string, string> | FormData) {
+  const r = await fetch(url, { method: 'POST', body: form instanceof FormData ? form : new URLSearchParams(form) }); const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error('Facebook said: ' + (j.error?.error_user_msg || j.error?.message || r.status)); return j;
+}
+/** The next piece the browser should send: Facebook videos say it themselves; otherwise fixed pieces, the last one takes the rest. */
+function nextRange(u: Record<string, any>): [number, number] | null {
+  if (u.mode === 'video') return u.at >= u.fbE ? null : [u.at, u.fbE];
+  return u.at >= u.size ? null : [u.at, u.at + 2 * u.chunk > u.size ? u.size : u.at + u.chunk];
+}
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
@@ -138,13 +160,16 @@ Deno.serve(async req => {
   const { data: me } = await db.from('studio_staff').select('access,active').eq('user_id', who.user.id).maybeSingle();
   if (!me?.active) return reply(403, { error: 'You are not on the team.' });
   const admin = me.access === 'admin';
-  let b: Record<string, any>;
-  try { b = await req.json(); } catch { return reply(400, { error: 'Bad request' }); }
+  let b: Record<string, any>, bin: Uint8Array | null = null;
+  if ((req.headers.get('content-type') || '').startsWith('application/octet-stream')) { b = Object.fromEntries(new URL(req.url).searchParams); bin = new Uint8Array(await req.arrayBuffer()); }
+  else try { b = await req.json(); } catch { return reply(400, { error: 'Bad request' }); }
 
   try {
     if (b.action === 'status') {
       const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack'), ig = await getPrivate('ig'), yt = await getPrivate('yt'), tt = await getPrivate('tt'), fb = await getPrivate('fb');
-      return reply(200, { fb: { on: !!fb?.token, name: fb?.name || '', expires: fb?.expires || null }, yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null, via: ig?.via || 'ig', page: ig?.page || '' }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
+      const yp = await getPrivate('ytpost');
+      return reply(200, { post: { fb: !!fb?.token, fbPosting: Array.isArray(fb?.scopes) ? fb.scopes.includes('pages_manage_posts') : null, tt: String(tt?.scope || '').includes('video.upload'), yt: !!yp?.refresh, ytTitle: yp?.title || '' },
+        fb: { on: !!fb?.token, name: fb?.name || '', expires: fb?.expires || null }, yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null, via: ig?.via || 'ig', page: ig?.page || '' }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -259,6 +284,79 @@ Deno.serve(async req => {
     }
     if (!admin) return reply(403, { error: 'Only an admin can change the Google Drive connection.' });
 
+    if (b.action === 'off-ytpost') { if (!admin) return reply(403, { error: 'Only an admin can do this.' }); await setPrivate('ytpost', {}); return reply(200, { ok: true }); }
+    if (b.action === 'ytconnect') {
+      if (!admin) return reply(403, { error: 'Only an admin can connect YouTube.' });
+      const cfg = await getPrivate('google'); if (!cfg?.clientId) return reply(400, { error: 'Set up Google (Settings → Google Drive) first.' });
+      const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ code: String(b.code || ''), client_id: cfg.clientId, client_secret: cfg.secret, redirect_uri: 'postmessage', grant_type: 'authorization_code' }) });
+      const j = await r.json(); if (!r.ok) return reply(400, { error: 'Google said: ' + (j.error_description || j.error) });
+      if (!String(j.scope || '').includes('youtube.upload')) return reply(400, { error: 'Please tick “Manage your YouTube videos” in the Google window, then try again.' });
+      const refresh = j.refresh_token || (await getPrivate('ytpost'))?.refresh;
+      if (!refresh) return reply(400, { error: 'Google did not give long-term access. Open myaccount.google.com/permissions, remove "jOsei Studio", then try again.' });
+      let title = ''; try { const c = await (await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', { headers: { authorization: 'Bearer ' + j.access_token } })).json(); title = c.items?.[0]?.snippet?.title || ''; } catch { /* the upload scope may not read the channel */ }
+      await setPrivate('ytpost', { refresh, title }); return reply(200, { ok: true, title });
+    }
+    if (b.action === 'post') {
+      if (!admin) return reply(403, { error: 'Only an admin can post to the studio accounts.' });
+      const to = String(b.to || ''), size = Math.round(+b.size), mime = /^video\/(mp4|quicktime|webm)$/.test(String(b.mime)) ? String(b.mime) : 'video/mp4';
+      if (!(size > 0) || size > 4 * 1024 ** 3) return reply(400, { error: 'The video must be smaller than 4 GB.' });
+      const caption = String(b.caption || '').slice(0, 2200), title = String(b.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
+      const u: Record<string, any> = { to, size, mime, at: 0, chunk: 5 * 1024 * 1024, caption, title, made: Date.now() };
+      if (to === 'fb') {
+        const s = await getPrivate('fb'); if (!s?.token) throw new Error('Facebook is not connected yet.');
+        u.page = s.page;
+        if (b.reel) { const j = await fbForm(`${FB}/${s.page}/video_reels`, { upload_phase: 'start', access_token: s.token }); u.mode = 'reel'; u.vid = j.video_id; }
+        else { const j = await fbForm(`${FBV}/${s.page}/videos`, { upload_phase: 'start', file_size: String(size), access_token: s.token }); u.mode = 'video'; u.vid = j.video_id; u.sess = j.upload_session_id; u.at = +j.start_offset; u.fbE = +j.end_offset; }
+      } else if (to === 'tt') {
+        const s = await ttAccess();
+        if (!String(s.scope || '').includes('video.upload')) throw new Error('TikTok posting is not allowed yet. Under Profile check → TikTok, press “Allow posting”.');
+        const cs = size < 6_000_000 ? size : 6_000_000;
+        const d = await ttApi('/post/publish/inbox/video/init/', s.access, { source_info: { source: 'FILE_UPLOAD', video_size: size, chunk_size: cs, total_chunk_count: Math.max(1, Math.floor(size / cs)) } });
+        u.chunk = cs; u.url = d.upload_url; u.vid = d.publish_id;
+      } else if (to === 'yt') {
+        const tok = await ytPostToken(), privacy = ['public', 'unlisted', 'private'].includes(b.privacy) ? b.privacy : 'public';
+        const r = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { method: 'POST',
+          headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': mime },
+          body: JSON.stringify({ snippet: { title: title || caption.split('\n')[0].replace(/[<>]/g, '').slice(0, 100) || 'New video', description: caption.replace(/[<>]/g, ''), categoryId: '22' }, status: { privacyStatus: privacy, selfDeclaredMadeForKids: false } }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('YouTube said: ' + (j.error?.message || r.status)); }
+        u.url = r.headers.get('location');
+      } else return reply(400, { error: 'Unknown platform.' });
+      const id = crypto.randomUUID(); await setPrivate('up:' + id, u);
+      return reply(200, { up: id, next: nextRange(u) });
+    }
+    if (b.action === 'chunk') {
+      if (!admin) return reply(403, { error: 'Only an admin can post to the studio accounts.' });
+      const id = String(b.up || ''), u = /^[\w-]{36}$/.test(id) ? await getPrivate('up:' + id) : null;
+      if (!u?.to || !bin) return reply(400, { error: 'This upload has ended. Please start again.' });
+      const want = nextRange(u);
+      if (!want || +b.start !== want[0] || bin.length !== want[1] - want[0]) return reply(409, { error: 'A piece of the video arrived out of order. Please start again.' });
+      const [s0, s1] = want; let done: Record<string, any> | null = null;
+      if (u.to === 'fb') {
+        const f = await getPrivate('fb'); if (!f?.token) throw new Error('Facebook is not connected yet.');
+        if (u.mode === 'reel') {
+          const r = await fetch(`https://rupload.facebook.com/video-upload/v22.0/${u.vid}`, { method: 'POST', headers: { authorization: 'OAuth ' + f.token, offset: String(s0), file_size: String(u.size) }, body: bin });
+          const j = await r.json().catch(() => ({})); if (!r.ok || j.error || j.success === false) throw new Error('Facebook said: ' + (j.error?.message || j.debug_info?.message || r.status));
+          u.at = s1;
+          if (u.at >= u.size) { await fbForm(`${FB}/${u.page}/video_reels`, { upload_phase: 'finish', video_id: u.vid, video_state: 'PUBLISHED', description: u.caption, access_token: f.token }); done = { id: u.vid, link: `https://www.facebook.com/reel/${u.vid}` }; }
+        } else {
+          const fd = new FormData(); fd.set('upload_phase', 'transfer'); fd.set('upload_session_id', u.sess); fd.set('start_offset', String(s0)); fd.set('access_token', f.token); fd.set('video_file_chunk', new Blob([bin], { type: u.mime }), 'chunk');
+          const j = await fbForm(`${FBV}/${u.page}/videos`, fd); u.at = +j.start_offset; u.fbE = +j.end_offset;
+          if (u.at >= u.fbE) { await fbForm(`${FBV}/${u.page}/videos`, { upload_phase: 'finish', upload_session_id: u.sess, description: u.caption, ...(u.title ? { title: u.title } : {}), access_token: f.token }); done = { id: u.vid, link: `https://www.facebook.com/${u.page}/videos/${u.vid}` }; }
+        }
+      } else if (u.to === 'tt') {
+        const r = await fetch(u.url, { method: 'PUT', headers: { 'content-type': u.mime, 'content-range': `bytes ${s0}-${s1 - 1}/${u.size}` }, body: bin });
+        if (!r.ok) throw new Error(`TikTok said: ${r.status} ${(await r.text()).slice(0, 200)}`);
+        u.at = s1; if (u.at >= u.size) done = { id: u.vid, inbox: true };
+      } else {
+        const r = await fetch(u.url, { method: 'PUT', headers: { 'content-range': `bytes ${s0}-${s1 - 1}/${u.size}` }, body: bin });
+        if (r.status === 308) { const m = /bytes=0-(\d+)/.exec(r.headers.get('range') || ''); u.at = m ? +m[1] + 1 : s1; }
+        else if (r.ok) { const j = await r.json(); done = { id: j.id, link: `https://youtu.be/${j.id}`, privacy: j.status?.privacyStatus || '' }; }
+        else throw new Error(`YouTube said: ${r.status} ${(await r.text()).slice(0, 200)}`);
+      }
+      if (done) { await db.from('studio_private').delete().eq('key', 'up:' + id); return reply(200, { done }); }
+      await setPrivate('up:' + id, u); return reply(200, { next: nextRange(u) });
+    }
     if (b.action === 'config') {
       const clientId = String(b.clientId || '').trim(), secret = String(b.secret || '').trim();
       if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) return reply(400, { error: 'That Client ID does not look right. It ends in .apps.googleusercontent.com' });
@@ -366,8 +464,9 @@ Deno.serve(async req => {
       const want = String(b.page || '').trim().toLowerCase();
       const pg = pages.find(p => want && (String(p.name).toLowerCase() === want || p.id === want)) || pages.find(p => /josei/i.test(p.name)) || pages[0];
       let expires: number | null = null;
-      try { const d = (await igGet(`/debug_token?input_token=${encodeURIComponent(pg.access_token)}`, token, FB)).data || {}; expires = +d.expires_at ? +d.expires_at * 1000 : null; } catch { /* unknown */ }
-      await setPrivate('fb', { token: pg.access_token, page: pg.id, name: pg.name, saved: Date.now(), expires });
+      let scopes: string[] = [];
+      try { const d = (await igGet(`/debug_token?input_token=${encodeURIComponent(pg.access_token)}`, token, FB)).data || {}; expires = +d.expires_at ? +d.expires_at * 1000 : null; scopes = d.scopes || []; } catch { /* unknown */ }
+      await setPrivate('fb', { token: pg.access_token, page: pg.id, name: pg.name, saved: Date.now(), expires, scopes });
       return reply(200, { ok: true, name: pg.name, followers: +(pg.followers_count ?? pg.fan_count) || 0, expires });
     }
     if (b.action === 'off-fb') { await setPrivate('fb', {}); return reply(200, { ok: true }); }

@@ -1,3 +1,4 @@
+import { getConfig } from './store.js';
 // Google Drive from the browser: connect once (admin), then upload photos straight into George's Drive.
 // Each gallery is a folder inside "jOsei Studio Galleries", shared as "anyone with the link can view",
 // so clients' phones load the photos directly from Google.
@@ -43,6 +44,30 @@ export const socialFn = (store, action, body = {}) => fn(store, { action, ...bod
 export const calSync = (store, b) => fn(store, { action: 'cal', b });
 export const paySave = (store, secret) => fn(store, { action: 'paystack', secret });
 export const payOff = store => fn(store, { action: 'off-paystack' });
+
+/* ---------- posting a finished video (Social media → Post a video) ---------- */
+export const postStart = (store, body) => fn(store, { action: 'post', ...body });
+/** One piece of the video, sent as raw bytes; the server passes it on to Facebook, TikTok or YouTube. */
+export async function postChunk(store, up, start, blob) {
+  const { url, anonKey } = getConfig(), { data: { session } } = await store.sb.auth.getSession();
+  const r = await fetch(`${url}/functions/v1/studio-drive?action=chunk&up=${encodeURIComponent(up)}&start=${start}`, {
+    method: 'POST', headers: { apikey: anonKey, authorization: 'Bearer ' + (session ? session.access_token : ''), 'content-type': 'application/octet-stream' }, body: blob });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `The upload stopped (${r.status}).`), { status: r.status });
+  return j;
+}
+/** Admin: Google's pop-up asking to upload to YouTube; the server keeps that access apart from Drive's. */
+export async function ytPostConnect(store, clientId) {
+  const google = await loadGIS();
+  const code = await new Promise((res, rej) => {
+    google.accounts.oauth2.initCodeClient({
+      client_id: clientId, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly', ux_mode: 'popup',
+      callback: r => (r.error ? rej(new Error(r.error_description || r.error)) : res(r.code)),
+      error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'The Google window was closed.' : (e && e.message) || 'Google sign-in failed')),
+    }).requestCode();
+  });
+  return fn(store, { action: 'ytconnect', code });
+}
 
 /** Admin: open Google's consent pop-up and hand the code to the server, which keeps long-term access. */
 export async function driveConnect(store, clientId) {
