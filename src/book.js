@@ -16,6 +16,7 @@ import { payButton, wirePay, payReturn, startPay } from './pay.js';
 import { framesPage } from './frames.js';
 import { shirtsPage, teeSVG } from './shirts.js';
 import { photobookPage } from './photobook.js';
+import { pricesPage } from './pricespage.js';
 import { LINK_DEFAULTS, linkHref } from './links.js';
 
 export async function api(body) {
@@ -52,7 +53,7 @@ export function publicPage(root) {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' || p === 'buy' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' || p === 'buy' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}${p === 'prices' ? ' prbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
     const el = document.getElementById('pub');
     if (p === 'links') return linksPage(el, id);
     if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
@@ -72,6 +73,7 @@ export function publicPage(root) {
     if (p === 'up') return uploadPage(el, id);
     if (p === 'kit') return kitPage(el, id);
     if (p === 'portfolio') return portfolio(el, id);
+    if (p === 'prices') return pricesPage(el, id);
     if (p === 'frames') return framesPage(el, id);
     if (p === 'photobook') return photobookPage(el, id);
     if (p === 'shirts') return shirtsPage(el, id, sub);

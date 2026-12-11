@@ -21,6 +21,7 @@ import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './m
 import { GREET } from './defaults.js';
 import { promoSend, driveQuota, ytPostConnect } from './drive.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
+import { PRICE_LINKS } from './pricespage.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -108,7 +109,7 @@ async function boot() {
 
 /* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
 function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
+  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|prices|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
   introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
 }
 function signInScreen(msg) {
@@ -1074,12 +1075,18 @@ function share() {
     ['Gift vouchers', '#gift', 'People buy a session as a gift.'], ['Mini sessions', '#mini', 'All open mini sessions.'], ['Photobooks', '#photobook', 'Design and order a photobook.'], ['Frames & prints', '#frames', 'Order frames and prints.'],
     ...M.L('mini').filter(m => m.on !== 'No' && m.date >= today()).map(m => [m.title, '#mini/' + m.id, 'Mini session booking page.']),
     ...M.L('lform').filter(f => f.on !== 'No').map(f => [f.title, '#form/' + f.id, 'Contact form.']),
-  ];
+  ], P = PRICE_LINKS;
+  const row = ([t, h, s], price) => `<div class="li" style="cursor:auto"><span class="actv">${price ? '🏷️' : ic('link')}</span><div class="m"><b>${esc(t)}</b><small>${esc(s)}</small></div>
+      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm wa" data-shw="${esc(here + h)}" data-t="${esc(t)}" data-p="${price ? 1 : ''}">WhatsApp</button><button class="btn sm" data-shc="${esc(here + h)}">Copy</button><a class="btn sm" href="${esc(here + h)}" target="_blank" rel="noopener">Open</a><button class="btn sm" data-shq="${esc(here + h)}" data-t="${esc(t)}">QR poster</button><button class="btn sm" data-she="${esc(here + h)}" data-t="${esc(t)}">Website code</button></div></div>`;
   return `<div class="ph"><div><h1>Links & QR</h1><p class="sub">Every page clients can open, with a QR poster to print and a code to put it inside your own website</p></div></div>
-    <section class="card"><div class="list">${L.map(([t, h, s]) => `<div class="li" style="cursor:auto"><span class="actv">${ic('link')}</span><div class="m"><b>${esc(t)}</b><small>${esc(s)}</small></div>
-      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" data-shc="${esc(here + h)}">Copy</button><a class="btn sm" href="${esc(here + h)}" target="_blank" rel="noopener">Open</a><button class="btn sm" data-shq="${esc(here + h)}" data-t="${esc(t)}">QR poster</button><button class="btn sm" data-she="${esc(here + h)}" data-t="${esc(t)}">Website code</button></div></div>`).join('')}</div></section>`;
+    <section class="card mb"><h2 style="margin-top:0">🏷️ Price lists</h2><p class="sub" style="margin-top:-4px">Send a client the prices for one service, or every service. Prices follow Settings → Rates.</p><div class="list">${P.map(x => row(x, 1)).join('')}</div></section>
+    <section class="card"><h2 style="margin-top:0">Pages</h2><div class="list">${L.map(x => row(x)).join('')}</div></section>`;
 }
 share.after = () => {
+  document.querySelectorAll('[data-shw]').forEach(b => b.onclick = () => {
+    const t = b.dataset.t.replace(/^\S+\s/, '').replace(/ prices$/, ''), msg = b.dataset.p ? (b.dataset.shw.endsWith('#prices') ? `Hello 👋🏾 Here are all our services and prices at ${M.biz.name || 'jOsei Media Hub'}:` : `Hello 👋🏾 Here are our ${t.toLowerCase()} packages and prices:`) : `Hello 👋🏾 ${b.dataset.t}:`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${b.dataset.shw}\n\nTap the link to see everything, then reply here to book.`)}`, '_blank', 'noopener');
+  });
   document.querySelectorAll('[data-shc]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.shc).then(() => toast('Link copied', 'ok'), () => prompt('Copy this link', b.dataset.shc)));
   document.querySelectorAll('[data-shq]').forEach(b => b.onclick = () => linkQR(b.dataset.shq, b.dataset.t, 'Scan with your phone camera'));
   document.querySelectorAll('[data-she]').forEach(b => b.onclick = () => {
@@ -3941,7 +3948,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (/^#(book|prices|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

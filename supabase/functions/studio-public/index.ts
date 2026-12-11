@@ -903,6 +903,13 @@ Deno.serve(async req => {
       });
       return reply(200, { biz: { name: biz.name || 'jOsei Media Hub' }, list });
     }
+    /* ----- price lists: #prices and #prices/<card>. Only the rate rows that come from the rate cards (they have a key). ----- */
+    if (b.a === 'rates') {
+      const s = await settings(), biz = s.business || {};
+      const rates = (await rows('rate')).map(r => r.data).filter(r => r.key).map(r => ({ key: clean(r.key, 40), name: clean(r.name, 160), price: +r.price || 0, unit: clean(r.unit, 30), incl: String(r.incl ?? '').slice(0, 1200), active: r.active === 'No' ? 'No' : 'Yes' }));
+      return reply(200, { rates, biz: { name: clean(biz.name || 'jOsei Media Hub', 80), whatsapp: clean(biz.whatsapp, 30), phones: clean(biz.phones, 80), email: clean(biz.email, 80), address: clean(biz.address, 200),
+        momo: clean(biz.momo, 30), momoName: clean(biz.momoName, 80), bank: clean(biz.bank, 80), acctName: clean(biz.acctName, 80), acctNo: clean(biz.acctNo, 40) } });
+    }
     /* ----- link in bio: #links/<source> (like CloudSpot's social site). Counts views and taps per button and per source. ----- */
     if (b.a === 'links' || b.a === 'lhit') {
       const s = await settings(), biz = s.business || {}, L = (s.system || {}).links || {};
