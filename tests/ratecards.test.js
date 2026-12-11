@@ -79,6 +79,13 @@ describe('messages', () => {
     const q = quoteText(o, { first: 'Ama', what: 'naming ceremony', biz, card: 'bless' });
     expect(q).toMatch(/Hello Ama/); expect(q).toMatch(/Total: GH₵2,750/); expect(q).toMatch(/70% deposit \(GH₵1,925\)/);
   });
+  it('prices a photobook basket and a design basket', () => {
+    expect(bestRates({ card: 'books', items: [{ key: 'book.A4', qty: 2 }, { key: 'book.print', qty: 20 }] }).options[0].total).toBe(3300);
+    const d = bestRates({ card: 'design', items: [{ key: 'design.wedding.bundle', qty: 1 }, { key: 'design.add.thanks', qty: 2 }], rush: true }).options;
+    expect(d.length).toBe(1); expect(d[0].total).toBe(728);
+    expect(bestRates({ card: 'design', dcat: 'birthday' }).options.length).toBe(2);
+    expect(cardFor({ service: 'Photobook' })).toBe('books');
+  });
   it('guesses the card and the hours from a booking', () => {
     expect(cardFor({ etype: 'Naming Ceremony' })).toBe('bless'); expect(cardFor({ etype: 'Nikah' })).toBe('nikah'); expect(cardFor({ etype: 'Funeral / Memorial' })).toBe('funeral'); expect(cardFor({ etype: 'Birthday' })).toBe('party'); expect(cardFor({ etype: 'Conference / Workshop' })).toBe('event');
     expect(hoursBetween('09:00', '13:30')).toBe(4.5); expect(hoursBetween('22:00', '01:00')).toBe(3);

@@ -44,6 +44,9 @@ export const CARDS = {
   frames: { title: 'Frame price list', short: 'Frames', emoji: '🖼️', dep: 1,
     intro: 'Premium photo frames: high quality, neat finishing, durable.',
     terms: ['Prices include standard framing', 'Custom sizes on request', 'Certificates, canvas, artwork, mirrors, jerseys and repairs: ask for a quote'] },
+  books: { title: 'Photobooks & prints', short: 'Photobooks', emoji: '📖', dep: 1,
+    intro: 'Printed photobooks, photo prints and canvas from your photos. Send us your photos and we design the book for you.',
+    terms: ['Full payment confirms the order', 'Design of the book is included', 'Ready in about 2 weeks', 'Other sizes and covers: ask for a quote'] },
 };
 
 /* ---------- the catalogue ---------- */
@@ -225,6 +228,10 @@ function build() {
 
   [['A4', '8 × 12 (A4)', 200], ['A3', '12 × 16 (A3)', 300], ['A2', '16 × 20 (A2)', 420], ['2024', '20 × 24', 500], ['2030', '20 × 30', 600], ['2436', '24 × 36', 820], ['3648', '36 × 48', 1200]]
     .forEach(([k, n, p]) => add('frames', `frame.${k}`, 'Frames', `Frame ${n}`, p, { unit: 'each', parts: { frames: 1 }, group: 'Sizes & prices' }));
+  // photobooks & prints (prices as on the wedding, blessings and Islamic wedding cards)
+  [['A4', 'A4 photobook · 20 pages', 1500, 'Photobooks'], ['A3', 'A3 hardcover photobook · 30 pages', 2400, 'Photobooks'],
+    ['print', 'Printed photos, 4R (min. 20)', 15, 'Prints & canvas'], ['canvas', 'Canvas print 20×30', 600, 'Prints & canvas'], ['frame', 'Framed portrait 16×20', 400, 'Prints & canvas']]
+    .forEach(([k, n, p, g]) => add('books', `book.${k}`, 'Photobooks', n, p, { unit: 'each', group: g }));
   return out;
 }
 export const ITEMS = build();
@@ -385,8 +392,10 @@ export function bestRates(req = {}, rates = []) {
     opt('Printing', ls);
   } else if (req.card === 'design') {
     const k = req.dcat || 'wedding', add = qtyLines(req.items);
-    if (!get(`design.${k}.flyer`)) { notes.push('Pick the kind of event.'); return { options, notes }; }
     const rush = o => { if (req.rush) { const x = Math.round(o.reduce((a, l) => a + l.price * l.qty, 0) * 0.3); o.push({ key: 'rush', name: 'Express delivery, 24 hrs (+30%)', price: x, qty: 1 }); } return o; };
+    // a basket of designs (the price page): just the items, no kind of event
+    if (!req.dcat && (req.items || []).some(i => /^design\.(?!add\.)/.test(i.key))) { opt('Graphic design', rush(add)); return { options, notes }; }
+    if (!get(`design.${k}.flyer`)) { notes.push('Pick the kind of event.'); return { options, notes }; }
     opt(get(`design.${k}.flyer`).name, rush([line(`design.${k}.flyer`), ...add]), { tag: 'Lowest price' });
     opt(get(`design.${k}.bundle`).name, rush([line(`design.${k}.bundle`), ...add]), { tag: 'Complete bundle', note: get(`design.${k}.bundle`).incl });
   } else if (req.card === 'nikah') {
@@ -420,6 +429,10 @@ export function bestRates(req = {}, rates = []) {
     const ls = qtyLines(fr);
     if (!ls.length) { notes.push('Pick a frame size and how many.'); return { options, notes }; }
     opt('Frames', ls);
+  } else if (req.card === 'books') {
+    const ls = qtyLines(req.items);
+    if (!ls.length) { notes.push('Pick a photobook or prints and how many.'); return { options, notes }; }
+    opt('Photobooks & prints', ls);
   } else if (!wantsAny) notes.push('Choose the kind of job.');
 
   // best first: the budget (highest total that fits), else by price; label the cheapest
@@ -450,7 +463,7 @@ export function quoteText(o, { first = '', what = '', biz = {}, card = '' } = {}
 export function cardFor(b = {}) {
   const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase();
   return /training|course|student|\bclass(es)?\b/.test(t) ? 'train' : /nikah|walima|islamic|muslim|amarya|henna/.test(t) ? 'nikah' : /rental|rent |hire/.test(t) ? 'rent' : /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
-    : /famil/.test(t) ? 'family' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
+    : /famil/.test(t) ? 'family' : /photo ?book|album/.test(t) ? 'books' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
     : /birthday|party|shower|anniversar|graduation|celebrat/.test(t) ? 'party' : 'event';
 }
 /** Hours between two "HH:MM" times (over midnight counts), or 0. */

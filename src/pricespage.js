@@ -34,7 +34,7 @@ export async function pricesPage(el, card) {
   const C = CARDS[card], its = items.filter(i => i.card === card);
   document.title = `${name} · ${C.short}`;
   const ask = i => `<a class="prask" href="${waLink(biz, `Hello ${name}, I'm interested in: ${i.name} (${money(i.price)}${unitTxt(i.unit)}).`)}" target="_blank" rel="noopener">Ask / book</a>`;
-  const BASKET = ['rent', 'frames', 'print'].includes(card), step = i => `${i.sqft ? `<span class="prsz" data-k="${esc(i.key)}"><input type="number" min="0.5" step="0.5" value="4" aria-label="Width in feet" data-w> × <input type="number" min="0.5" step="0.5" value="6" aria-label="Height in feet" data-h> ft</span>` : ''}<div class="prq" data-k="${esc(i.key)}"><button type="button" data-d="-1" aria-label="One less">−</button><b>0</b><button type="button" data-d="1" aria-label="One more">+</button></div>`;
+  const BASKET = ['rent', 'frames', 'print', 'books', 'design'].includes(card), step = i => `${i.sqft ? `<span class="prsz" data-k="${esc(i.key)}"><input type="number" min="0.5" step="0.5" value="4" aria-label="Width in feet" data-w> × <input type="number" min="0.5" step="0.5" value="6" aria-label="Height in feet" data-h> ft</span>` : ''}<div class="prq" data-k="${esc(i.key)}"><button type="button" data-d="-1" aria-label="One less">−</button><b>0</b><button type="button" data-d="1" aria-label="One more">+</button></div>`;
   let body = '';
   if (card === 'wed') {
     for (const [ek, en, , hs] of WED) {
@@ -54,14 +54,15 @@ export async function pricesPage(el, card) {
         : `<div class="prpk${pics ? ' prpics' : ''}">${gi.map(i => `<article>${pics ? pic(i) : ''}<div class="prpkh"><b>${esc(i.name)}</b><span>${i.unit === 'from' ? '<small>from</small> ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</span></div>${i.incl ? `<p>${esc(i.incl).replace(/\n/g, '<br>')}</p>` : ''}${BASKET ? step(i) : ask(i)}</article>`).join('')}</div>`}</section>`;
     }
   }
+  if (card === 'books') body += `<section class="prbox"><h2>✨ Design it yourself</h2><p>Pick the size and cover, add your photos and lay out the pages online, then send it to us.</p><p><a class="pfcta" href="#photobook">Open the photobook maker</a></p></section>`;
   el.innerHTML = head(C.title, C.intro) + body + `<section class="prbox"><h2>📌 Good to know</h2><ul class="prterms">${C.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` + foot()
     + (BASKET ? `<div class="prbasket" id="prbk" hidden><div class="prbkin"><div class="prbkt"><b id="prbkn"></b><span id="prbktot"></span><small id="prbknote"></small></div>
-      ${card === 'rent' ? '<label>Days <input id="prbkd" type="number" min="1" step="1" value="1"></label>' : ''}<label>${card === 'rent' ? 'Pickup' : 'Needed by'} <input id="prbkdate" type="date"></label>${card === 'print' ? '<label class="prbkc"><input id="prbkx" type="checkbox"> Express (+30%)</label>' : ''}
+      ${card === 'rent' ? '<label>Days <input id="prbkd" type="number" min="1" step="1" value="1"></label>' : ''}<label>${card === 'rent' ? 'Pickup' : 'Needed by'} <input id="prbkdate" type="date"></label>${card === 'print' || card === 'design' ? `<label class="prbkc"><input id="prbkx" type="checkbox"> Express${card === 'design' ? ', 24 hrs' : ''} (+30%)</label>` : ''}
       <button type="button" class="pfcta" id="prbksend">Send ${card === 'rent' ? 'booking' : 'order'} on WhatsApp</button><button type="button" class="prbkx" id="prbkclr">Clear</button></div></div>` : '');
   if (BASKET) wireBasket(el, its, rates, biz, name, card);
 }
 
-/** Basket on the rental, frames and printing pages: quantities (and sizes in feet for prints), the total, sent to the studio on WhatsApp. */
+/** Basket on the rental, frames, printing, photobook and design pages: quantities (and sizes in feet for prints), the total, sent to the studio on WhatsApp. */
 function wireBasket(el, its, rates, biz, name, card) {
   const KEY = 'jsbasket-' + card, $ = id => el.querySelector('#' + id), rent = card === 'rent';
   let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch {}
