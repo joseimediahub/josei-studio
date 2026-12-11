@@ -225,19 +225,30 @@ Deno.serve(async req => {
       const pg = await igGet(`/${s.page}?fields=name,followers_count,fan_count`, s.token, FB);
       const since = Date.now() - Math.min(365, Math.max(7, +b.days || 120)) * 864e5, posts: Record<string, any>[] = [];
       // Comments (and on some Pages reactions) need pages_read_user_content; fall back to what the token may read.
-      const base = 'id,created_time,message,permalink_url,full_picture,attachments{media_type},shares', R = ',reactions.summary(total_count).limit(0)', C = ',comments.summary(total_count).limit(0)';
-      let first: Record<string, any> | null = null, next = '', lastErr: unknown = null;
-      for (const [edge, f] of [['posts', base + R + C], ['posts', base + R], ['published_posts', base + R], ['posts', base], ['published_posts', base]]) {
-        try { next = `/${s.page}/${edge}?fields=${f}&limit=50`; first = await igGet(next, s.token, FB); break; } catch (e) { lastErr = e; }
+      const base = 'id,created_time,message,permalink_url,full_picture,attachments{media_type,target{id}},shares', R = ',reactions.summary(total_count).limit(0)', C = ',comments.summary(total_count).limit(0)';
+      const tries = [['posts', base + R + C], ['posts', base + R], ['published_posts', base + R], ['posts', base], ['published_posts', base]];
+      let first: Record<string, any> | null = null, next = '', lastErr: unknown = null, used = -1; const refused: string[] = [];
+      for (let t = 0; t < tries.length; t++) {
+        try { next = `/${s.page}/${tries[t][0]}?fields=${tries[t][1]}&limit=50`; first = await igGet(next, s.token, FB); used = t; break; } catch (e) { lastErr = e; refused.push((e as Error).message.slice(0, 160)); }
       }
       if (!first) throw lastErr;
+      // Reels and videos: Facebook often keeps their likes and comments on the video, not the post.
+      const fromVideo = async (p: Record<string, any>) => {
+        const vid = p.attachments?.data?.[0]?.target?.id; if (!vid || fbType(p) === 'IMAGE' || fbType(p) === 'CAROUSEL_ALBUM') return null;
+        try { const v = await igGet(`/${vid}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)`, s.token, FB); return { likes: +v.likes?.summary?.total_count || 0, comments: +v.comments?.summary?.total_count || 0 }; }
+        catch (e) { if (refused.length < 8) refused.push('video: ' + (e as Error).message.slice(0, 160)); return null; }
+      };
       while (next && posts.length < 150) { const j: Record<string, any> = first || await igGet(next, s.token, FB); first = null; for (const p of j.data || []) { if (Date.parse(p.created_time) < since) { next = ''; break; } posts.push(p); } if (next) next = j.paging?.next || ''; }
       const media: Record<string, any>[] = [];
       for (let i = 0; i < posts.length; i += 6) {
-        media.push(...await Promise.all(posts.slice(i, i + 6).map(async p => ({ id: p.id, ts: p.created_time, type: fbType(p), product: fbType(p) === 'REELS' ? 'REELS' : '', caption: String(p.message || '').slice(0, 2200), link: p.permalink_url || '', thumb: p.full_picture || '', likes: +p.reactions?.summary?.total_count || 0, comments: +p.comments?.summary?.total_count || 0, shares: +p.shares?.count || 0, views: await fbViews(p.id, s.token) }))));
+        media.push(...await Promise.all(posts.slice(i, i + 6).map(async p => {
+          let likes = +p.reactions?.summary?.total_count || 0, comments = +p.comments?.summary?.total_count || 0;
+          if (!likes && !comments) { const v = await fromVideo(p); if (v) { likes = v.likes; comments = v.comments; } }
+          return { id: p.id, ts: p.created_time, type: fbType(p), product: fbType(p) === 'REELS' ? 'REELS' : '', caption: String(p.message || '').slice(0, 2200), link: p.permalink_url || '', thumb: p.full_picture || '', likes, comments, shares: +p.shares?.count || 0, views: await fbViews(p.id, s.token) };
+        })));
       }
       s.synced = Date.now(); await setPrivate('fb', s);
-      return reply(200, { username: pg.name || s.name, followers: +(pg.followers_count ?? pg.fan_count) || 0, count: posts.length, media });
+      return reply(200, { username: pg.name || s.name, followers: +(pg.followers_count ?? pg.fan_count) || 0, count: posts.length, media, fields: used, refused });
     }
     if (!admin) return reply(403, { error: 'Only an admin can change the Google Drive connection.' });
 
