@@ -1,6 +1,6 @@
 ﻿// Offline support: the app opens without internet; what you add is saved on the
 // device and syncs when you're back online. Bump VERSION to force an update.
-const VERSION = 'js-v88';
+const VERSION = 'js-v89';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png', './letterhead.png', './logo-192.png'];
 
 self.addEventListener('install', e => {

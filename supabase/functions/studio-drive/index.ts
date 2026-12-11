@@ -62,24 +62,24 @@ async function ensureRoot(token: string): Promise<string> {
 
 
 /* ---------- Instagram (Instagram API with Instagram Login): the token stays here, the app gets only numbers ---------- */
-const IG = 'https://graph.instagram.com/v22.0';
-async function igGet(path: string, token: string) {
-  const r = await fetch(`${path.startsWith('http') ? path : IG + path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`);
+const IG = 'https://graph.instagram.com/v22.0', FB = 'https://graph.facebook.com/v22.0';
+async function igGet(path: string, token: string, base = IG) {
+  const r = await fetch(`${path.startsWith('http') ? path : base + path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error?.message || `Instagram answered ${r.status}`);
   return j;
 }
 async function igToken() {
   const s = await getPrivate('ig'); if (!s?.token) throw new Error('Instagram is not connected yet.');
-  // a long-lived token lasts 60 days; refresh it once a week so it never runs out
-  if (Date.now() - (+s.refreshed || 0) > 7 * 864e5) {
+  // a long-lived token lasts 60 days; refresh it once a week so it never runs out (the Facebook route uses a Page token that does not expire)
+  if (s.via !== 'fb' && Date.now() - (+s.refreshed || 0) > 7 * 864e5) {
     try { const j = await igGet('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token', s.token); if (j.access_token) { s.token = j.access_token; s.expires = Date.now() + (+j.expires_in || 0) * 1000; } s.refreshed = Date.now(); await setPrivate('ig', s); } catch { /* too new to refresh, or expired: keep */ }
   }
   return s;
 }
-async function igInsights(id: string, token: string) {
+async function igInsights(id: string, token: string, base = IG) {
   for (const m of ['reach,saved,shares,views,follows', 'reach,saved,shares,views', 'reach,saved,shares', 'reach,saved', 'reach']) {
-    try { const j = await igGet(`/${id}/insights?metric=${m}`, token); const o: Record<string, number> = {}; for (const x of j.data || []) o[x.name] = +(x.values?.[0]?.value ?? x.total_value?.value ?? 0) || 0; return o; } catch { /* try fewer metrics */ }
+    try { const j = await igGet(`/${id}/insights?metric=${m}`, token, base); const o: Record<string, number> = {}; for (const x of j.data || []) o[x.name] = +(x.values?.[0]?.value ?? x.total_value?.value ?? 0) || 0; return o; } catch { /* try fewer metrics */ }
   }
   return {};
 }
@@ -128,7 +128,7 @@ Deno.serve(async req => {
   try {
     if (b.action === 'status') {
       const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack'), ig = await getPrivate('ig'), yt = await getPrivate('yt'), tt = await getPrivate('tt');
-      return reply(200, { yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
+      return reply(200, { yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null, via: ig?.via || 'ig', page: ig?.page || '' }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -166,14 +166,15 @@ Deno.serve(async req => {
     }
     // Instagram numbers: any team member who opens the Social media page may sync; only the admin connects.
     if (b.action === 'igsync') {
-      const s = await igToken(), tok = s.token;
-      const me = await igGet('/me?fields=user_id,username,account_type,followers_count,media_count', tok);
-      const media: Record<string, any>[] = []; let next = `/me/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count&limit=50`;
+      const s = await igToken(), tok = s.token, fb = s.via === 'fb', base = fb ? FB : IG, who = fb ? '/' + s.user : '/me';
+      const me = await igGet(fb ? `${who}?fields=username,followers_count,media_count` : '/me?fields=user_id,username,account_type,followers_count,media_count', tok, base);
+      if (fb) me.account_type = 'BUSINESS';
+      const media: Record<string, any>[] = []; let next = `${who}/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count&limit=50`;
       const since = Date.now() - Math.min(365, Math.max(7, +b.days || 120)) * 864e5;
-      while (next && media.length < 150) { const j = await igGet(next, tok); for (const m of j.data || []) { if (Date.parse(m.timestamp) < since) { next = ''; break; } media.push(m); } if (next) next = j.paging?.next || ''; }
+      while (next && media.length < 150) { const j = await igGet(next, tok, base); for (const m of j.data || []) { if (Date.parse(m.timestamp) < since) { next = ''; break; } media.push(m); } if (next) next = j.paging?.next || ''; }
       const out: Record<string, any>[] = [];
       for (let i = 0; i < media.length; i += 6) {
-        const part = await Promise.all(media.slice(i, i + 6).map(async m => { const n = await igInsights(m.id, tok); return { id: m.id, ts: m.timestamp, type: m.media_type, product: m.media_product_type, caption: String(m.caption || '').slice(0, 2200), link: m.permalink, thumb: m.thumbnail_url || (m.media_type === 'IMAGE' || m.media_type === 'CAROUSEL_ALBUM' ? m.media_url : ''), likes: +m.like_count || 0, comments: +m.comments_count || 0, reach: n.reach ?? null, views: n.views ?? null, saves: n.saved ?? null, shares: n.shares ?? null, follows: n.follows ?? null }; }));
+        const part = await Promise.all(media.slice(i, i + 6).map(async m => { const n = await igInsights(m.id, tok, base); return { id: m.id, ts: m.timestamp, type: m.media_type, product: m.media_product_type, caption: String(m.caption || '').slice(0, 2200), link: m.permalink, thumb: m.thumbnail_url || (m.media_type === 'IMAGE' || m.media_type === 'CAROUSEL_ALBUM' ? m.media_url : ''), likes: +m.like_count || 0, comments: +m.comments_count || 0, reach: n.reach ?? null, views: n.views ?? null, saves: n.saved ?? null, shares: n.shares ?? null, follows: n.follows ?? null }; }));
         out.push(...part);
       }
       s.synced = Date.now(); s.username = me.username; await setPrivate('ig', s);
@@ -280,6 +281,21 @@ Deno.serve(async req => {
     if (b.action === 'ig') {
       const token = String(b.token || '').trim().replace(/\s+/g, '');
       if (token.length < 40) return reply(400, { error: 'Paste the whole access token from the Meta app dashboard.' });
+      if (/^EAA/.test(token)) {
+        // Facebook login route (no business portfolio needed): a user token with pages_show_list, instagram_basic and
+        // instagram_manage_insights. Find the Page that has an Instagram professional account and keep its Page token.
+        let pages: Record<string, any>[] = [];
+        try { pages = (await igGet('/me/accounts?fields=name,access_token,instagram_business_account{id,username,followers_count}&limit=100', token, FB)).data || []; }
+        catch (e) { return reply(400, { error: 'Facebook did not accept that token: ' + (e as Error).message }); }
+        const withIg = pages.filter(p => p.instagram_business_account?.id);
+        if (!withIg.length) return reply(400, { error: pages.length ? `None of your ${pages.length} Facebook Pages has an Instagram account linked (or the token is missing instagram_basic). Link Instagram to the JOsei Media Hub Page first, then make a new token.` : 'The token sees no Facebook Pages. In Graph API Explorer, add pages_show_list and pick your JOsei Media Hub Page when Facebook asks.' });
+        const want = String(b.handle || '').replace(/^@/, '').toLowerCase();
+        const pg = withIg.find(p => want && String(p.instagram_business_account.username).toLowerCase() === want) || withIg.find(p => /josei/i.test(p.name)) || withIg[0], acc = pg.instagram_business_account;
+        let expires: number | null = null;
+        try { const d = (await igGet(`/debug_token?input_token=${encodeURIComponent(pg.access_token)}`, token, FB)).data || {}; expires = +d.expires_at ? +d.expires_at * 1000 : null; } catch { /* unknown */ }
+        await setPrivate('ig', { via: 'fb', token: pg.access_token, user: acc.id, username: acc.username, page: pg.name, saved: Date.now(), expires });
+        return reply(200, { ok: true, username: acc.username, type: 'BUSINESS', followers: +acc.followers_count || 0, page: pg.name, expires });
+      }
       let me: Record<string, any>;
       try { me = await igGet('/me?fields=user_id,username,account_type,followers_count', token); } catch (e) { return reply(400, { error: 'Instagram did not accept that token: ' + (e as Error).message }); }
       const s: Record<string, any> = { token, username: me.username, user: me.user_id, saved: Date.now(), refreshed: 0 };
