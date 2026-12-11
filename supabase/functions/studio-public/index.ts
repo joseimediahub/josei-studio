@@ -115,7 +115,10 @@ async function payable(b: Record<string, any>) {
   }
   if (what === 'order') {
     const { data: o } = await db.from('studio_rows').select('id,data').eq('id', clean(b.id, 40)).eq('kind', 'order').eq('deleted', false).maybeSingle();
-    if (!o || o.data.vid !== clean(b.v, 40)) throw new Error('This order was not found.');
+    // from checkout (the visitor id) or later from the tracking page (the random tracking code in the client's SMS)
+    const tc = clean(b.t, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!o || !((o.data.vid && o.data.vid === clean(b.v, 40)) || (tc.length >= 6 && o.data.track === tc))) throw new Error('This order was not found.');
+    if (o.data.status === 'Cancelled') throw new Error('This order was cancelled. Please WhatsApp us.');
     const amount = Math.round(((+o.data.total || 0) - (+o.data.paid || 0)) * 100) / 100;
     if (!(amount > 0)) throw new Error('This order is already paid. Thank you!');
     return { amount, label: `${o.data.book || o.data.pbook ? "Photobook" : o.data.frame || o.data.frames ? "Frame order" : "Print order"} ${o.data.code}`, meta: { for: 'order', id: o.id }, email: o.data.email || '' };
@@ -398,6 +401,15 @@ Deno.serve(async req => {
       // Greetings on the day (birthdays, anniversaries, Important dates) and the birthday-month shoot offer.
       // Only to clients who said Yes to greetings ("Important only" too for wishes, if the studio turned that on).
       if (b.dry && b.dryAuto) Object.assign(auto, b.dryAuto);
+      // Orders not paid (like Pixieset's abandoned-cart reminder): the day after, and 3 days after, with the tracking page's Pay button.
+      if (auto.cart && await psKey()) {
+        for (const or of await rows('order')) {
+          const o = or.data, owe = Math.round(((+o.total || 0) - (+o.paid || 0)) * 100) / 100, dt = String(o.date || '').slice(0, 10);
+          if (!(owe > 0) || !o.track || !o.phone || !['New', 'Confirmed'].includes(o.status) || !/^\d{4}-\d\d-\d\d$/.test(dt)) continue;
+          const d = days(dt, t); if (d !== 1 && d !== 3) continue;
+          await once(`cart:${or.id}:${d}`, String(o.phone), `Hello ${String(o.name || '').trim().split(' ')[0] || 'there'}, your order ${o.code || ''} from ${name} is waiting for payment of GH₵ ${owe}. Pay by MoMo or card here: ${PUB}#frames/track/${o.track} Or WhatsApp us if you changed your mind.`, `Unpaid order ${o.code || ''}`);
+        }
+      }
       if (auto.greet || auto.bmonth) {
         const G: Record<string, string> = { ...GREET, ...((s.system || {}).greet || {}) };
         const md = t.slice(5), y = +t.slice(0, 4), leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -806,10 +818,10 @@ Deno.serve(async req => {
         // Track your order: the random tracking code from the SMS (never the OR- number, which is easy to guess).
         const tc = clean(b.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (tc.length < 6) return reply(400, { error: 'Please type the order code from your SMS.' });
-        const { data: o } = await db.from('studio_rows').select('data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
+        const { data: o } = await db.from('studio_rows').select('id,data').eq('kind', 'order').eq('deleted', false).eq('data->>track', tc).limit(1).maybeSingle();
         if (!o) return reply(404, { error: 'We could not find that order code. Please check it, or WhatsApp us.' });
-        const d = o.data as Record<string, any>;
-        return reply(200, { status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: d.pbook ? [{ name: `Photobook: ${clean(d.pbook.album?.name, 60)}`, size: `${(d.pbook.pages || []).length} pages`, qty: +d.pbook.qty || 1 }] : d.shirts ? (d.shirts as any[]).map((x: any) => ({ name: `T-shirt: ${clean(x.design?.name || 'Personalised', 60)}`, size: Object.entries(x.sizes || {}).map(([k, n]) => `${k}×${n}`).join(' '), qty: +x.qty || 1 })) : (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
+        const d = o.data as Record<string, any>, owe = d.status === 'Cancelled' ? 0 : Math.max(0, Math.round(((+d.total || 0) - (+d.paid || 0)) * 100) / 100);
+        return reply(200, { id: o.id, code: tc, owe, total: +d.total || 0, payOn: owe > 0 && !!(await psKey()), status: clean(d.status, 20), date: clean(d.date, 10), ready: d.ready || null, first: clean(String(d.name || '').split(' ')[0], 40), loc: clean(d.loc?.name, 80), delivery: d.delivery === 'Delivery', items: d.pbook ? [{ name: `Photobook: ${clean(d.pbook.album?.name, 60)}`, size: `${(d.pbook.pages || []).length} pages`, qty: +d.pbook.qty || 1 }] : d.shirts ? (d.shirts as any[]).map((x: any) => ({ name: `T-shirt: ${clean(x.design?.name || 'Personalised', 60)}`, size: Object.entries(x.sizes || {}).map(([k, n]) => `${k}×${n}`).join(' '), qty: +x.qty || 1 })) : (d.frames || []).map((f: any) => ({ name: clean(f.name, 80), size: clean(f.size, 30), qty: +f.qty || 1 })) });
       }
       if (!frames.length) return reply(400, { error: 'Frames are not on sale yet. Please WhatsApp us.' });
       if (b.a === 'fup') {

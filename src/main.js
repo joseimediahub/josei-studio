@@ -3282,6 +3282,7 @@ function autoCard() {
   const el = $('autob'); if (!el) return;
   const a = (store.settings.system || {}).auto || {};
   const K = [['pay', 'Payments due', 'Two days before an instalment is due, on the day, and once if it is late (with the online pay link). Uses the payment plan on each booking.'], ['quote', 'Quotes not answered', 'Three days after you send a quote link, if the client has not accepted it.'], ['gallery', 'Galleries about to close', 'Three days before a gallery link stops working.'], ['sel', 'Photo selection deadline', 'Two days before the “choose by” date, if nothing was sent yet.'],
+    ['cart', 'Unpaid print, frame and photobook orders', 'The day after an order is placed and 3 days after, if it is still not paid, with a link to pay by MoMo or card. Needs online payment switched on.'],
     ['questA', 'Questionnaire not answered', '7 and 3 days before the shoot, if the client has not filled in the questionnaire you sent.'],
     ['shoot', 'Shoot reminder', 'The day before the shoot, with the time and place from the booking.'],
     ['thanks', 'Thank-you after the shoot', 'The day after the shoot: a short thank-you, and that the photos are coming.'],

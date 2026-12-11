@@ -304,7 +304,9 @@ function track(code) {
           const pc = ORDER_PROGRESS[r.status] ?? 20;
           out.innerHTML = `<div class="phstat${r.status === 'Cancelled' ? ' x' : ''}"><span>${r.status === 'Delivered' ? '✓' : r.status === 'Ready' ? '📦' : '🛠'}</span><b>STATUS: ${esc(String(r.status).toUpperCase())}</b><i><u style="width:${pc}%"></u></i><small>${pc}%</small></div>
             <p class="phsm">${r.first ? `Hello ${esc(r.first)}. ` : ''}Order placed ${esc(day(r.date))}${r.ready && r.status !== 'Delivered' ? `, ready between ${esc(day(r.ready.from))} and ${esc(day(r.ready.to))}` : ''}${r.loc ? `. ${r.delivery ? 'Delivery to' : 'Pick up at'} ${esc(r.loc)}` : ''}.</p>
-            <ul class="phtl">${(r.items || []).map(i => `<li>${esc(i.name)} · ${esc(i.size)} · ${i.qty}×</li>`).join('')}</ul>`;
+            <ul class="phtl">${(r.items || []).map(i => `<li>${esc(i.name)} · ${esc(i.size)} · ${i.qty}×</li>`).join('')}</ul>
+            ${r.owe > 0 ? `<p class="phsm"><b>Still to pay: GH₵ ${esc(String(r.owe))}</b></p>${r.payOn ? payButton('', r.owe) : ''}` : ''}`;
+          if (r.payOn && r.owe > 0) wirePay(out, api, { for: 'order', id: r.id, t: r.code });
         } catch (e) { out.innerHTML = `<p class="cgerr">${esc(e.message)}</p>`; }
       };
       fm.onsubmit = e => { e.preventDefault(); go(); };
