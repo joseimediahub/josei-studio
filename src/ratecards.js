@@ -79,9 +79,11 @@ export const WED = [
 ];
 const WED_HOURS = { eng: [1, 2, 3], white: [5, 7, 8], thanks: [1, 1.5, 2] };
 
+// photos of the rental gear (public/rent/<key>.jpg)
+const RENT_IMG = new Set(['sony4k', 'sonyhd', 'eosrp', 't7i', '6d', '50mm', '2470', '70200', '28300', 'mic', 'intercom', 'walkie', 'walkie6', 'atem', 'monitor', 'hdmi50', 'hdmi10', 'vmount', 'tripodHD', 'operator', 'setup']);
 export const COURSES = [['photo', 'Photography'], ['video', 'Videography'], ['drone', 'Drone piloting'], ['design', 'Graphic design'], ['motion', 'Motion graphics'], ['framing', 'Photo framing'], ['social', 'Social media management & content creation']];
 function build() {
-  const out = [], add = (card, key, cat, name, price, o = {}) => out.push({ card, key, cat, name, price, unit: o.unit || 'per event', hours: o.hours || '', incl: o.incl || '', parts: o.parts || {}, group: o.group || cat, was: o.was || 0, sqft: o.sqft || 0 });
+  const out = [], add = (card, key, cat, name, price, o = {}) => out.push({ card, key, cat, name, price, unit: o.unit || 'per event', hours: o.hours || '', incl: o.incl || '', parts: o.parts || {}, group: o.group || cat, was: o.was || 0, sqft: o.sqft || 0, img: o.img || '' });
   for (const [ek, en, evs, hs, P, inc] of WED) {
     const incl0 = inc || WED.find(w => w[0] === 'two')[5];
     LV.forEach((lv, i) => COV.forEach(([ck, cn, parts]) => {
@@ -159,12 +161,12 @@ function build() {
     ['atem', 'ATEM Mini Pro switcher', 300, 'Streaming & switching'], ['monitor', 'External monitor (2 batteries)', 150, 'Streaming & switching'], ['hdmi50', 'HDMI cable 50 m', 120, 'Streaming & switching'], ['hdmi10', 'HDMI cable 10 m', 50, 'Streaming & switching'],
     ['vmount', 'V-mount battery', 100, 'Power & support'], ['tripod', 'Standard tripod', 50, 'Power & support'], ['tripodHD', 'Heavy-duty tripod', 120, 'Power & support'],
     ['operator', 'On-site technical operator (full day)', 1000, 'Technical support'], ['setup', 'Setup & configuration only', 400, 'Technical support', 'per session'], ['remote', 'Remote technical advice (up to 1 hr)', 250, 'Technical support', 'per session'], ['callout', 'Emergency / after-hours callout', 500, 'Technical support', 'per callout'], ['delivery', 'Delivery within Bolgatanga', 50, 'Technical support', 'flat']]
-    .forEach(([k, n, p, g, u]) => add('rent', `rent.${k}`, 'Equipment rental', n, p, { unit: u || 'per day', group: g }));
+    .forEach(([k, n, p, g, u]) => add('rent', `rent.${k}`, 'Equipment rental', n, p, { unit: u || 'per day', group: g, img: RENT_IMG.has(k) ? `./rent/${k}.jpg` : '' }));
   [['starter', 'Starter Pack', 450, 'Sony HD camcorder · standard tripod · HDMI 10 m · wireless mic · remote phone support'],
     ['live', 'Live Stream Bundle (operator included)', 900, 'Sony 4K camcorder · ATEM Mini Pro · monitor · V-mount · HDMI 50 m · wireless mic · on-site operator'],
     ['pro', 'Event Pro Pack (operator included)', 1200, 'Sony 4K + Canon T7i · ATEM Mini Pro · monitor · HDMI 50 m + 10 m · wireless mic · 2 heavy tripods · intercom · on-site operator'],
     ['livepro', 'Live Streaming Pro Bundle (operator included)', 1550, 'Sony 4K + Canon EOS RP · ATEM Mini Pro · monitor · 2 V-mounts · HDMI 50 m + 10 m · intercom · on-site operator']]
-    .forEach(([k, n, p, incl]) => add('rent', `rent.pack.${k}`, 'Equipment rental', n, p, { unit: 'per day', incl, group: 'Rental packages' }));
+    .forEach(([k, n, p, incl]) => add('rent', `rent.pack.${k}`, 'Equipment rental', n, p, { unit: 'per day', incl, group: 'Rental packages', img: `./rent/${{ starter: 'starter', live: 'operator', pro: 'operator', livepro: 'setup' }[k]}.jpg` }));
   // training
   COURSES.forEach(([k, n]) => add('train', `train.${k}`, 'Training', `${n} course (2 months)`, 2000, { unit: 'per course', group: 'Courses', incl: '1 month intensive training + 1 month practical attachment' }));
   [['b1', '1 course · 2 months', 2000, 0], ['b2', '2 courses · 4 months', 3800, 4000], ['b3', '3 courses · 6 months', 5400, 6000]]
@@ -231,7 +233,7 @@ export const itemByKey = Object.fromEntries(ITEMS.map(i => [i.key, i]));
 /** The live item: George's rate row (same key) wins, else the printed price. Rows switched off fall back too. */
 export function liveItems(rates = []) {
   const rows = new Map(rates.filter(r => r.key && r.active !== 'No').map(r => [r.key, r]));
-  return ITEMS.map(i => { const r = rows.get(i.key); return r ? { ...i, name: r.name || i.name, price: +r.price || 0, incl: r.incl ?? i.incl, row: r.id } : i; });
+  return ITEMS.map(i => { const r = rows.get(i.key); return r ? { ...i, name: r.name || i.name, price: +r.price || 0, incl: r.incl ?? i.incl, img: r.photo || i.img, row: r.id } : i; });
 }
 const lookup = rates => { const m = Object.fromEntries(liveItems(rates).map(i => [i.key, i])); return k => m[k]; };
 export const money = n => { const v = Math.round((+n || 0) * 100) / 100; return (v < 0 ? '−' : '') + 'GH₵' + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };

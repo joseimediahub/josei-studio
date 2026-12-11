@@ -47,9 +47,10 @@ export async function pricesPage(el, card) {
     if (add.length) body += `<section class="prbox"><h2>Add-ons</h2><ul class="prl">${add.map(i => `<li><span>${esc(i.name)}</span><b>${money(i.price)}${unitTxt(i.unit)}</b></li>`).join('')}</ul></section>`;
   } else {
     for (const g of [...new Set(its.map(i => i.group))]) {
-      const gi = its.filter(i => i.group === g), small = gi.every(i => !i.incl);
+      const gi = its.filter(i => i.group === g), pics = gi.some(i => i.img), small = !pics && gi.every(i => !i.incl);
+      const pic = i => `<div class="primg">${i.img ? `<img src="${esc(i.img)}" alt="${esc(i.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${C.emoji}'}))">` : `<span>${C.emoji}</span>`}</div>`;
       body += `<section class="prbox"><h2>${esc(g)}</h2>${small ? `<ul class="prl">${gi.map(i => `<li><span>${esc(i.name)}</span><b>${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</b></li>`).join('')}</ul>`
-        : `<div class="prpk">${gi.map(i => `<article><div class="prpkh"><b>${esc(i.name)}</b><span>${i.unit === 'from' ? '<small>from</small> ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</span></div>${i.incl ? `<p>${esc(i.incl).replace(/\n/g, '<br>')}</p>` : ''}${ask(i)}</article>`).join('')}</div>`}</section>`;
+        : `<div class="prpk${pics ? ' prpics' : ''}">${gi.map(i => `<article>${pics ? pic(i) : ''}<div class="prpkh"><b>${esc(i.name)}</b><span>${i.unit === 'from' ? '<small>from</small> ' : ''}${money(i.price)}${unitTxt(i.unit)}${i.was > i.price ? ` <s>${money(i.was)}</s>` : ''}</span></div>${i.incl ? `<p>${esc(i.incl).replace(/\n/g, '<br>')}</p>` : ''}${ask(i)}</article>`).join('')}</div>`}</section>`;
     }
   }
   el.innerHTML = head(C.title, C.intro) + body + `<section class="prbox"><h2>📌 Good to know</h2><ul class="prterms">${C.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` + foot();

@@ -405,7 +405,7 @@ export const FORMS = {
   ],
   rate: [
     ['cat', 'Category', 'text', { req: 1 }], ['name', 'Package name (shown in the list)', 'text', { req: 1 }], ['price', 'Price (GH₵)', 'money', { req: 1 }], ['unit', 'Unit', 'text', { def: 'per session' }],
-    ['incl', "What's included", 'area', { wide: 1 }], ['active', 'Use on rate cards and price suggestions', 'yesno', { def: 'Yes' }], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['incl', "What's included", 'area', { wide: 1 }], ['active', 'Use on rate cards and price suggestions', 'yesno', { def: 'Yes' }], ['photo', 'Photo link for the price page (optional)', 'url', { wide: 1 }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
 };
 export const isDate = okDate;

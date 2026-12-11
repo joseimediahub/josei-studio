@@ -1994,3 +1994,6 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .prpkh{display:flex;justify-content:space-between;gap:10px;align-items:start}.prpkh span{font-weight:700;color:#3b0f47;white-space:nowrap}.prpk p{font-size:13px;color:#5a4a60;flex:1}
 .prask{align-self:flex-start;font-size:13px;font-weight:600;color:#1f8f4e;text-decoration:none}
 .prterms{margin:0;padding-left:18px;font-size:14px;color:#4a3b50}.prcta{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:18px 0 8px}.prfoot{text-align:center;color:#7a6a80;font-size:13px}
+.prpics{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.prpics article{padding:0;overflow:hidden}.prpics article>:not(.primg){margin-left:12px;margin-right:12px}.prpics article>:last-child{margin-bottom:12px}
+.primg{aspect-ratio:4/3;background:#f4eef6;display:flex;align-items:center;justify-content:center;overflow:hidden}.primg img{width:100%;height:100%;object-fit:contain;background:#fff}.primg span{font-size:40px}
+.prpics .prpkh{flex-direction:column;gap:2px;margin-top:10px}.prpics .prpkh span{white-space:normal;font-size:15px}
