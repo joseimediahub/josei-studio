@@ -48,7 +48,7 @@ describe('best rates', () => {
   });
   it('rentals: per day with a multi-day discount; flat items are not multiplied', () => {
     const r = bestRates({ card: 'rent', days: 3, items: [{ key: 'rent.pack.live', qty: 1 }, { key: 'rent.delivery', qty: 1 }] });
-    expect(r.options[0].total).toBe(2700 + 50 - 275);
+    expect(r.options[0].total).toBe(2700 + 50 - 270); // the discount is on the daily gear only
   });
   it('corporate: 7 hours photo + video + reels → Essential bundle; short events get the hourly rate too', () => {
     expect(bestRates({ card: 'event', hours: 7, parts: { photo: 1, video: 1, reels: 1 } }).options[0].total).toBe(7200);

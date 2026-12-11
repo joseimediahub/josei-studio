@@ -402,7 +402,7 @@ export function bestRates(req = {}, rates = []) {
   } else if (req.card === 'rent') {
     const d = Math.max(1, Math.round(+req.days || 1)), ls = qtyLines((req.items || []).map(x => ({ ...x, qty: (+x.qty || 0) * (/^rent\.(setup|remote|callout|delivery)$/.test(x.key) ? 1 : d) })));
     if (!ls.length) { notes.push('Add the equipment or a package.'); return { options, notes }; }
-    const sub = ls.reduce((a, l) => a + l.price * l.qty, 0);
+    const sub = ls.filter(l => !/^rent\.(setup|remote|callout|delivery)$/.test(l.key)).reduce((a, l) => a + l.price * l.qty, 0);
     if (d > 1) { const off = Math.round(sub * (d >= 5 ? 0.15 : 0.1)); ls.push({ key: 'disc', name: `Multi-day discount (${d >= 5 ? 15 : 10}%)`, price: -off, qty: 1 }); }
     opt(`Rental for ${d} day${d > 1 ? 's' : ''}`, ls, { note: 'Rental day = up to 12 hours on site' });
   } else if (req.card === 'train') {
