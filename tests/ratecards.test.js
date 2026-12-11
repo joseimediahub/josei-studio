@@ -8,7 +8,7 @@ describe('rate cards', () => {
     Object.keys(CARDS).forEach(c => expect(ITEMS.some(i => i.card === c)).toBe(true));
     const k = Object.fromEntries(ITEMS.map(i => [i.key, i.price]));
     expect(k['wed.white.1.PV']).toBe(5900); expect(k['wed.journey.2.PV']).toBe(14550); expect(k['wed.two2.0.R']).toBe(1500);
-    expect(k['bless.c1']).toBe(3500); expect(k['funeral.d2.PV']).toBe(8300); expect(k['frame.A2']).toBe(420); expect(k['print.flex']).toBe(4.5); expect(k['design.wedding.bundle']).toBe(500);
+    expect(k['bless.all1']).toBe(3350); expect(k['bless.pv2']).toBe(4200); expect(k['nikah.3.royale']).toBe(11500); expect(k['rent.pack.pro']).toBe(1200); expect(k['funeral.d2.PV']).toBe(8300); expect(k['frame.A2']).toBe(420); expect(k['print.flex']).toBe(4.5); expect(k['design.wedding.bundle']).toBe(500);
   });
   it('a George-edited rate row wins over the printed price; a switched-off row falls back', () => {
     const it1 = liveItems([{ key: 'frame.A4', price: 250, name: 'Frame A4', id: 'x' }]).find(i => i.key === 'frame.A4');
@@ -31,10 +31,19 @@ describe('best rates', () => {
     const r = bestRates({ card: 'wed', events: ['white'], parts: { photo: 1, video: 1 }, budget: 6000 });
     expect(r.options[0].total).toBe(5900); expect(r.options[0].tag).toBe('Best for the budget');
   });
-  it('baptism: photo + video + reels for 3 hours → the Complete Story combo beats separate packages', () => {
+  it('baptism: photo + video + reels for 3 hours → the Signature Legacy complete package is cheapest', () => {
     const r = bestRates({ card: 'bless', hours: 3, parts: { photo: 1, video: 1, reels: 1 } });
-    expect(r.options[0].total).toBe(3500); expect(r.options[0].tag).toBe('Best price');
-    expect(r.options.find(o => o.title === 'Separate packages').total).toBe(1850 + 2800 + 1500);
+    expect(r.options.map(o => o.total)).toEqual([5100, 5700, 6150]); expect(r.options[0].tag).toBe('Best price'); expect(r.options[0].was).toBe(6150);
+    expect(bestRates({ card: 'bless', hours: 2, parts: { photo: 1, video: 1 } }).options[0].total).toBe(2750);
+  });
+  it('Islamic weddings: 2 days Sakinah, Royale with its worth, and 3 days', () => {
+    const r = bestRates({ card: 'nikah', days: 2, parts: { photo: 1, video: 1 } });
+    expect(r.options.map(o => o.total)).toEqual([5750, 7800, 7450]); expect(r.options[1].was).toBe(9600);
+    expect(bestRates({ card: 'nikah', days: 3, parts: { photo: 1, video: 1 } }).options[1].was).toBe(14250);
+  });
+  it('rentals: per day with a multi-day discount; flat items are not multiplied', () => {
+    const r = bestRates({ card: 'rent', days: 3, items: [{ key: 'rent.pack.live', qty: 1 }, { key: 'rent.delivery', qty: 1 }] });
+    expect(r.options[0].total).toBe(2700 + 50 - 275);
   });
   it('corporate: 7 hours photo + video + reels → Essential bundle; short events get the hourly rate too', () => {
     expect(bestRates({ card: 'event', hours: 7, parts: { photo: 1, video: 1, reels: 1 } }).options[0].total).toBe(7200);
@@ -63,10 +72,10 @@ describe('messages', () => {
     expect(cardText('print', [], biz)).toMatch(/GH₵4.50 per sq ft/);
     const o = bestRates({ card: 'bless', hours: 2, parts: { photo: 1, video: 1 } }).options[0];
     const q = quoteText(o, { first: 'Ama', what: 'naming ceremony', biz, card: 'bless' });
-    expect(q).toMatch(/Hello Ama/); expect(q).toMatch(/Total: GH₵2,300/); expect(q).toMatch(/70% deposit \(GH₵1,610\)/);
+    expect(q).toMatch(/Hello Ama/); expect(q).toMatch(/Total: GH₵2,750/); expect(q).toMatch(/70% deposit \(GH₵1,925\)/);
   });
   it('guesses the card and the hours from a booking', () => {
-    expect(cardFor({ etype: 'Naming Ceremony' })).toBe('bless'); expect(cardFor({ etype: 'Funeral / Memorial' })).toBe('funeral'); expect(cardFor({ etype: 'Birthday' })).toBe('party'); expect(cardFor({ etype: 'Conference / Workshop' })).toBe('event');
+    expect(cardFor({ etype: 'Naming Ceremony' })).toBe('bless'); expect(cardFor({ etype: 'Nikah' })).toBe('nikah'); expect(cardFor({ etype: 'Funeral / Memorial' })).toBe('funeral'); expect(cardFor({ etype: 'Birthday' })).toBe('party'); expect(cardFor({ etype: 'Conference / Workshop' })).toBe('event');
     expect(hoursBetween('09:00', '13:30')).toBe(4.5); expect(hoursBetween('22:00', '01:00')).toBe(3);
   });
 });

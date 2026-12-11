@@ -66,16 +66,18 @@ export function priceSheet(ctx, pre = {}) {
     };
     const form = () => {
       const k = st.card, sv = b.service || '';
-      const parts = k === 'frames' || k === 'print' || k === 'design' || k === 'family' ? '' : checks([['photo', '📷 Photos', !b.id || !sv || /photo/i.test(sv)], ['video', '🎥 Video', /video/i.test(sv)], ['reels', '📱 Reels', /reel/i.test(b.service || '')], ['drone', '🚁 Drone', /drone/i.test(b.service || '')], ['live', '📡 Live streaming', /live/i.test(b.service || '')]].filter(([x]) => !(k === 'drone' && x !== 'drone')), 'pp');
+      const parts = ['frames', 'print', 'design', 'family', 'rent'].includes(k) ? '' : checks([['photo', '📷 Photos', !b.id || !sv || /photo/i.test(sv)], ['video', '🎥 Video', /video/i.test(sv)], ['reels', '📱 Reels', /reel/i.test(b.service || '')], ['drone', '🚁 Drone', /drone/i.test(b.service || '')], ['live', '📡 Live streaming', /live/i.test(b.service || '')]].filter(([x]) => !(k === 'drone' && x !== 'drone')), 'pp');
       let extra = '';
       if (k === 'wed') extra = checks([['eng', 'Engagement', /engag/.test(what)], ['white', 'White wedding', !/engag|thanks/.test(what)], ['thanks', 'Thanksgiving', /thanks/.test(what)]], 'pev') + `<label class="row" style="gap:6px"><input type="checkbox" id="psame"> Engagement and wedding on the same day</label>`;
       if (k === 'funeral') extra = `<div class="row" style="gap:8px;flex-wrap:wrap"><label class="fld" style="width:220px"><span>Days</span>${sel('pdays', [['1', '1 day: burial'], ['2', '2 days: wake + burial'], ['3', '3 days: wake + burial + thanksgiving']], '1')}</label><label class="row" style="gap:6px"><input type="checkbox" id="prush"> Booked less than 7 days before</label></div>`;
+      if (k === 'nikah') extra = `<label class="fld" style="width:280px"><span>Days</span>${sel('pdays', [['1', '1 day: Nikah or Walima'], ['2', '2 days: Nikah + Walima'], ['3', '3 days: + henna night or pre-wedding']], /walima/i.test(what) && /nikah/i.test(what) ? '2' : '1')}</label>`;
+      if (k === 'rent') extra = `<label class="fld" style="width:140px"><span>Days</span><input id="pdays" type="number" min="1" step="1" value="1"></label>`;
       if (k === 'short') extra = `<label class="row" style="gap:6px"><input type="checkbox" id="pcorp"${/corporate|ngo|conference|workshop|meeting/i.test(what) ? ' checked' : ''}> Corporate / NGO / institutional rate</label>`;
       if (k === 'design') extra = `<label class="fld"><span>Kind of event</span>${sel('pdcat', [...new Set(ITEMS.filter(i => i.key.endsWith('.flyer')).map(i => i.key.split('.')[1]))].map(x => [x, ITEMS.find(i => i.key === `design.${x}.flyer`).group]), 'wedding')}</label>`;
       if (['print', 'design'].includes(k)) extra += `<label class="row" style="gap:6px"><input type="checkbox" id="prush"> Express (+30%)</label>`;
-      const rows = ['frames', 'print', 'design', 'drone'].includes(k);
-      if (rows && !st.items.length && ['frames', 'print'].includes(k)) st.items.push({ key: k === 'frames' ? 'frame.A3' : 'print.flex', qty: 1 });
-      $s('#pform').innerHTML = parts + extra + (rows ? `<h3 style="margin-top:10px">${k === 'frames' ? 'Frames' : k === 'print' ? 'What to print' : 'Add-ons'}</h3><div id="prows">${st.items.map((_, i) => itemRow(k, i)).join('')}</div><button class="btn sm" id="padd">+ Add ${k === 'frames' ? 'a frame' : k === 'print' ? 'an item' : 'an add-on'}</button>` : '');
+      const rows = ['frames', 'print', 'design', 'drone', 'rent'].includes(k);
+      if (rows && !st.items.length && ['frames', 'print', 'rent'].includes(k)) st.items.push({ key: k === 'frames' ? 'frame.A3' : k === 'rent' ? 'rent.pack.live' : 'print.flex', qty: 1 });
+      $s('#pform').innerHTML = parts + extra + (rows ? `<h3 style="margin-top:10px">${k === 'frames' ? 'Frames' : k === 'print' ? 'What to print' : k === 'rent' ? 'Equipment' : 'Add-ons'}</h3><div id="prows">${st.items.map((_, i) => itemRow(k, i)).join('')}</div><button class="btn sm" id="padd">+ Add ${k === 'frames' ? 'a frame' : k === 'print' || k === 'rent' ? 'an item' : 'an add-on'}</button>` : '');
       sh.querySelectorAll('#pform input, #pform select').forEach(x => x.oninput = x.onchange = run);
       const pa = $s('#padd'); if (pa) pa.onclick = () => { const its = ITEMS.filter(y => y.card === k && (k !== 'design' || y.key.startsWith('design.add.')) && (k !== 'drone' || y.key.startsWith('drone.add.'))); st.items.push({ key: its[0].key, qty: 1 }); form(); };
       sh.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { st.items.splice(+x.dataset.del, 1); form(); });
