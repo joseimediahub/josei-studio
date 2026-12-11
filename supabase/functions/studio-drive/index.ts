@@ -13,6 +13,7 @@
 //   yt { key, handle } / off-yt   admin only: YouTube Data API key + channel handle;  ytsync → channel and video numbers
 //   tt { clientKey, secret }      admin only: TikTok developer app;  ttconnect { code, redirect } finishes the login;  off-tt
 //   ttsync                      → TikTok followers and video numbers
+//   fb { token } / off-fb         admin only: a Facebook user token (EAA…) → keeps the jOsei Page's own token;  fbsync → Page followers and post numbers
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -84,6 +85,21 @@ async function igInsights(id: string, token: string, base = IG) {
   return {};
 }
 
+/* ---------- Facebook Page (Graph API with the Page's own token; no business portfolio needed) ---------- */
+async function fbViews(id: string, token: string) {
+  for (const m of ['post_media_view', 'post_impressions_unique', 'post_impressions']) {
+    try { const j = await igGet(`/${id}/insights?metric=${m}`, token, FB); const v = j.data?.[0]?.values?.[0]?.value; if (v !== undefined && v !== null) return +v || 0; } catch { /* metric retired or no permission: try the next */ }
+  }
+  return null;
+}
+function fbType(p: Record<string, any>) {
+  const t = String(p.attachments?.data?.[0]?.media_type || '').toLowerCase(), link = String(p.permalink_url || '');
+  if (/\/reel\//.test(link)) return 'REELS';
+  if (t === 'album') return 'CAROUSEL_ALBUM';
+  if (t === 'video') return 'VIDEO';
+  return 'IMAGE';
+}
+
 /* ---------- YouTube (Data API v3 with an API key: public numbers of the studio's channel) ---------- */
 async function ytGet(path: string, key: string) {
   const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}&key=${encodeURIComponent(key)}`); const j = await r.json().catch(() => ({}));
@@ -127,8 +143,8 @@ Deno.serve(async req => {
 
   try {
     if (b.action === 'status') {
-      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack'), ig = await getPrivate('ig'), yt = await getPrivate('yt'), tt = await getPrivate('tt');
-      return reply(200, { yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null, via: ig?.via || 'ig', page: ig?.page || '' }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
+      const cfg = await getPrivate('google'), conn = await getPrivate('drive'), s = await settings(), sms = await getPrivate('sms'), pk = await getPrivate('paystack'), ig = await getPrivate('ig'), yt = await getPrivate('yt'), tt = await getPrivate('tt'), fb = await getPrivate('fb');
+      return reply(200, { fb: { on: !!fb?.token, name: fb?.name || '', expires: fb?.expires || null }, yt: { on: !!yt?.key, title: yt?.title || '', handle: yt?.handle || '' }, tt: { set: !!tt?.clientKey, clientKey: tt?.clientKey || '', on: !!tt?.refresh, username: tt?.username || '' }, ig: { on: !!ig?.token, username: ig?.username || '', synced: ig?.synced || null, expires: ig?.expires || null, via: ig?.via || 'ig', page: ig?.page || '' }, pay: { on: !!pk?.secret, live: !!pk?.live, name: pk?.name || '' }, sms: { on: !!(sms?.key && sms?.sender), sender: sms?.sender || '' }, configured: !!(cfg?.clientId && cfg?.secret), connected: !!conn?.refresh, email: conn?.email || '', root: s.drive?.root || '', clientId: cfg?.clientId || '', calendar: !!s.drive?.calendar });
     }
     if (b.action === 'token') {
       const token = await accessToken();
@@ -203,6 +219,19 @@ Deno.serve(async req => {
         more = !!d.has_more && (d.videos || []).length > 0; cursor = d.cursor;
       }
       return reply(200, { username: u.username || u.display_name || '', followers: +u.follower_count || 0, count: +u.video_count || 0, media });
+    }
+    if (b.action === 'fbsync') {
+      const s = await getPrivate('fb'); if (!s?.token) throw new Error('Facebook is not connected yet.');
+      const pg = await igGet(`/${s.page}?fields=name,followers_count,fan_count`, s.token, FB);
+      const since = Date.now() - Math.min(365, Math.max(7, +b.days || 120)) * 864e5, posts: Record<string, any>[] = [];
+      let next = `/${s.page}/posts?fields=id,created_time,message,permalink_url,full_picture,attachments{media_type},shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)&limit=50`;
+      while (next && posts.length < 150) { const j = await igGet(next, s.token, FB); for (const p of j.data || []) { if (Date.parse(p.created_time) < since) { next = ''; break; } posts.push(p); } if (next) next = j.paging?.next || ''; }
+      const media: Record<string, any>[] = [];
+      for (let i = 0; i < posts.length; i += 6) {
+        media.push(...await Promise.all(posts.slice(i, i + 6).map(async p => ({ id: p.id, ts: p.created_time, type: fbType(p), product: fbType(p) === 'REELS' ? 'REELS' : '', caption: String(p.message || '').slice(0, 2200), link: p.permalink_url || '', thumb: p.full_picture || '', likes: +p.reactions?.summary?.total_count || 0, comments: +p.comments?.summary?.total_count || 0, shares: +p.shares?.count || 0, views: await fbViews(p.id, s.token) }))));
+      }
+      s.synced = Date.now(); await setPrivate('fb', s);
+      return reply(200, { username: pg.name || s.name, followers: +(pg.followers_count ?? pg.fan_count) || 0, count: posts.length, media });
     }
     if (!admin) return reply(403, { error: 'Only an admin can change the Google Drive connection.' });
 
@@ -303,6 +332,21 @@ Deno.serve(async req => {
       await setPrivate('ig', s);
       return reply(200, { ok: true, username: me.username, type: me.account_type, followers: +me.followers_count || 0 });
     }
+    if (b.action === 'fb') {
+      const token = String(b.token || '').trim().replace(/\s+/g, '');
+      if (!/^EAA/.test(token) || token.length < 40) return reply(400, { error: 'Paste the whole Facebook access token (it starts with EAA).' });
+      let pages: Record<string, any>[] = [];
+      try { pages = (await igGet('/me/accounts?fields=id,name,access_token,followers_count,fan_count&limit=100', token, FB)).data || []; }
+      catch (e) { return reply(400, { error: 'Facebook did not accept that token: ' + (e as Error).message }); }
+      if (!pages.length) return reply(400, { error: 'The token sees no Facebook Pages. In Graph API Explorer, add pages_show_list and tick your JOsei Media Hub Page when Facebook asks.' });
+      const want = String(b.page || '').trim().toLowerCase();
+      const pg = pages.find(p => want && (String(p.name).toLowerCase() === want || p.id === want)) || pages.find(p => /josei/i.test(p.name)) || pages[0];
+      let expires: number | null = null;
+      try { const d = (await igGet(`/debug_token?input_token=${encodeURIComponent(pg.access_token)}`, token, FB)).data || {}; expires = +d.expires_at ? +d.expires_at * 1000 : null; } catch { /* unknown */ }
+      await setPrivate('fb', { token: pg.access_token, page: pg.id, name: pg.name, saved: Date.now(), expires });
+      return reply(200, { ok: true, name: pg.name, followers: +(pg.followers_count ?? pg.fan_count) || 0, expires });
+    }
+    if (b.action === 'off-fb') { await setPrivate('fb', {}); return reply(200, { ok: true }); }
     if (b.action === 'off-ig') { await setPrivate('ig', {}); return reply(200, { ok: true }); }
     if (b.action === 'yt') {
       const key = String(b.key || '').trim() || (await getPrivate('yt'))?.key || '', handle = String(b.handle || '').trim();

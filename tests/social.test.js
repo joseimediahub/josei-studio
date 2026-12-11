@@ -53,6 +53,11 @@ describe('automatic numbers', () => {
     expect(mergeMedia('TikTok', [], [{ id: 'x', ts: '2026-12-01T00:00:00Z', views: 5 }])[0].d.type).toBe('Video');
     expect(mergeMedia('YouTube', [], [{ id: 'y', ts: '2026-12-01T00:00:00Z', type: 'SHORT' }])[0].d.type).toBe('Reel');
   });
+  it('Facebook reels and posts keep views empty when Facebook gives none', () => {
+    const [r, p] = mergeMedia('Facebook', [], [{ id: '1_2', ts: '2026-12-02T09:30:00Z', type: 'REELS', product: 'REELS', views: 120, likes: 4 }, { id: '1_3', ts: '2026-12-02T09:18:00Z', type: 'IMAGE', views: null, likes: 2 }]);
+    expect(r.d).toMatchObject({ ext: 'Facebook:1_2', type: 'Reel', views: 120, likes: 4 });
+    expect(p.d).toMatchObject({ type: 'Photo', views: '', likes: 2 });
+  });
   it('logs followers once a day', () => {
     let a = logFollowers({}, 100, '2026-12-09', '@josei'); a = logFollowers(a, 105, '2026-12-10'); a = logFollowers(a, 107, '2026-12-10');
     expect(a).toEqual({ handle: 'josei', log: [{ date: '2026-12-09', n: 100 }, { date: '2026-12-10', n: 107 }] });
