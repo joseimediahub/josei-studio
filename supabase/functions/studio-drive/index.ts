@@ -232,11 +232,18 @@ Deno.serve(async req => {
         try { next = `/${s.page}/${tries[t][0]}?fields=${tries[t][1]}&limit=50`; first = await igGet(next, s.token, FB); used = t; break; } catch (e) { lastErr = e; refused.push((e as Error).message.slice(0, 160)); }
       }
       if (!first) throw lastErr;
-      // Reels and videos: Facebook often keeps their likes and comments on the video, not the post.
+      // Facebook often keeps likes and comments on the reel's video or the photo itself, not the post. If that is refused,
+      // the post's reaction insights (read_insights) still give the likes.
       const fromVideo = async (p: Record<string, any>) => {
-        const vid = p.attachments?.data?.[0]?.target?.id; if (!vid || fbType(p) === 'IMAGE' || fbType(p) === 'CAROUSEL_ALBUM') return null;
-        try { const v = await igGet(`/${vid}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)`, s.token, FB); return { likes: +v.likes?.summary?.total_count || 0, comments: +v.comments?.summary?.total_count || 0 }; }
-        catch (e) { if (refused.length < 8) refused.push('video: ' + (e as Error).message.slice(0, 160)); return null; }
+        const vid = p.attachments?.data?.[0]?.target?.id;
+        if (vid) {
+          try { const v = await igGet(`/${vid}?fields=likes.summary(true).limit(0),comments.summary(true).limit(0)`, s.token, FB); return { likes: +v.likes?.summary?.total_count || 0, comments: +v.comments?.summary?.total_count || 0 }; }
+          catch (e) { if (refused.length < 8) refused.push('object: ' + (e as Error).message.slice(0, 160)); }
+        }
+        try {
+          const j = await igGet(`/${p.id}/insights?metric=post_reactions_by_type_total`, s.token, FB), v = j.data?.[0]?.values?.[0]?.value || {};
+          return { likes: Object.values(v as Record<string, number>).reduce((a, n) => a + (+n || 0), 0), comments: 0 };
+        } catch (e) { if (refused.length < 8) refused.push('reactions: ' + (e as Error).message.slice(0, 160)); return null; }
       };
       while (next && posts.length < 150) { const j: Record<string, any> = first || await igGet(next, s.token, FB); first = null; for (const p of j.data || []) { if (Date.parse(p.created_time) < since) { next = ''; break; } posts.push(p); } if (next) next = j.paging?.next || ''; }
       const media: Record<string, any>[] = [];
