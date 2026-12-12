@@ -9,6 +9,7 @@ import { esc, fmt, imgSrc } from './ui.js';
 import { FRAME_STYLES, sizeInches, framePrice, printDpi, cropFromBox, boxFromCrop, ORDER_PROGRESS } from './logic.js';
 import { framed, printSize, swatch } from './framekit.js';
 import { payButton, wirePay } from './pay.js';
+import { tell } from './ask.js';
 
 export async function api(body) {
   const c = getConfig();
@@ -316,10 +317,10 @@ function track(code) {
 }
 
 function usePhoto(file, then) {
-  if (/heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) { alert('iPhone HEIC photos cannot be shown here. Please choose “Most Compatible” in Settings → Camera → Formats, or send a JPG.'); return; }
+  if (/heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) { tell('iPhone HEIC photos cannot be shown here. Please choose “Most Compatible” in Settings → Camera → Formats, or send a JPG.'); return; }
   if (st.url) URL.revokeObjectURL(st.url);
   const url = URL.createObjectURL(file), im = new Image();
   im.onload = () => { st.file = file; st.url = url; st.px = im.naturalWidth; st.py = im.naturalHeight; st.orient = im.naturalWidth > im.naturalHeight ? 'land' : 'port'; st.crop = { x: 50, y: 50, z: 1 }; then(); };
-  im.onerror = () => { URL.revokeObjectURL(url); alert('That file could not be opened as a photo. Please choose a JPG or PNG.'); };
+  im.onerror = () => { URL.revokeObjectURL(url); tell('That file could not be opened as a photo. Please choose a JPG or PNG.'); };
   im.src = url;
 }

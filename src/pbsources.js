@@ -5,6 +5,7 @@
 // so the rest of the maker treats them exactly like photos from the device.
 import { esc } from './ui.js';
 import { api, visitor as galVisitor } from './frames.js';
+import { tell } from './ask.js';
 
 const IMG = /\.(jpe?g|png|webp)$/i;
 const LH = id => `https://lh3.googleusercontent.com/d/${id}=s3600`; // big enough to print, not the full original
@@ -111,12 +112,12 @@ export function newAlbumDialog(onFiles, start = '') {
   m.onclick = e => { if (e.target === m) close(); };
   m.querySelector('.pbnx').onclick = close;
   const give = (files, title) => { const l = [...files].filter(f => /^image\/(jpeg|png|webp)$/.test(f.type) || IMG.test(f.name)); if (!l.length) return false; close(); onFiles(l, title || ''); return true; };
-  m.querySelector('#pbndir').onchange = e => { const f = e.target.files; if (!give(f, ((f[0] && f[0].webkitRelativePath) || '').split('/')[0])) alert('No JPG or PNG photos in that folder. (iPhone HEIC photos: send them as JPG.)'); };
-  m.querySelector('#pbnfls').onchange = e => { if (!give(e.target.files, '')) alert('No JPG or PNG photos chosen.'); };
+  m.querySelector('#pbndir').onchange = e => { const f = e.target.files; if (!give(f, ((f[0] && f[0].webkitRelativePath) || '').split('/')[0])) tell('No JPG or PNG photos in that folder. (iPhone HEIC photos: send them as JPG.)'); };
+  m.querySelector('#pbnfls').onchange = e => { if (!give(e.target.files, '')) tell('No JPG or PNG photos chosen.'); };
   const drop = m.querySelector('#pbndrop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
   drop.ondragleave = () => drop.classList.remove('on');
-  drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('on'); const d = await droppedFiles(e.dataTransfer); if (!give(d.files, d.title)) alert('No JPG or PNG photos in what you dropped.'); };
+  drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('on'); const d = await droppedFiles(e.dataTransfer); if (!give(d.files, d.title)) tell('No JPG or PNG photos in what you dropped.'); };
 
   const main = m.querySelector('.pbnmain'), pan = m.querySelector('#pbnpan');
   const back = () => { if (ctl) ctl.abort(); pan.hidden = true; main.hidden = false; };
@@ -191,7 +192,7 @@ export function newAlbumDialog(onFiles, start = '') {
       if (ctl.signal.aborted) return;
       go.disabled = false; inp.disabled = false; bar.hidden = true;
       if (!r.files.length) return say(found.items.length === 1 || !found.title ? 'Those photos could not be opened. If they are on Google Drive, share them with “Anyone with the link”. Other websites may not let their photos be taken: download them and choose the folder instead.' : 'The photos could not be brought in. Please check your internet and try again.', true);
-      if (r.bad) alert(`${r.bad} photo${r.bad === 1 ? '' : 's'} could not be brought in. The other ${r.files.length} are ready.`);
+      if (r.bad) tell(`${r.bad} photo${r.bad === 1 ? '' : 's'} could not be brought in. The other ${r.files.length} are ready.`);
       give(r.files, found.title);
     };
     go.onclick = async () => {

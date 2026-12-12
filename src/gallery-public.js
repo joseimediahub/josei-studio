@@ -14,6 +14,7 @@ import { FONT_CSS, mosaicCls } from './gthemes.js';
 import { wmHTML } from './gwm.js';
 import { payButton, wirePay, startPay } from './pay.js';
 import { bookPrice } from './logic.js';
+import { askText } from './ask.js';
 
 async function api(body) {
   const c = getConfig();
@@ -744,7 +745,7 @@ export async function galleryPage(el, slug) {
   if ($('sh')) $('sh').onclick = async () => {
     const u = location.href.split('?')[0];
     if (navigator.share) { try { await navigator.share({ title: d.title, url: u }); } catch { /* closed */ } return; }
-    try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { prompt('Gallery link', u); }
+    try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { askText('Gallery link', u); }
   };
   [$('da'), $('da2')].forEach(b => b && (b.onclick = () => downloadMany(all, '')));
   drawGrid();

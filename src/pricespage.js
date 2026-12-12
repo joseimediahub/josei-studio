@@ -18,7 +18,7 @@ export async function pricesPage(el, card) {
   const foot = () => {
     const pay = payText(biz).replace(/\*/g, '').split('\n').slice(1);
     return `${pay.length ? `<section class="prbox"><h2>💳 Payment</h2>${pay.map(x => `<p>${esc(x)}</p>`).join('')}</section>` : ''}
-      <section class="prcta"><a class="pfcta" href="${waLink(biz, `Hello ${name}, I would like to book.`)}" target="_blank" rel="noopener">Book on WhatsApp</a><a class="pfcta o" href="#book">Book online</a><a class="pfcta o" href="#prices">All our services</a></section>
+      <section class="prcta"><a class="pfcta" href="${waLink(biz, `Hello ${name}, I would like to book.`)}" target="_blank" rel="noopener">Book on WhatsApp</a><a class="pfcta o" href="#book">Book online</a><a class="pfcta o" href="#portfolio">Our portfolio & work</a><a class="pfcta o" href="#prices">All our services</a></section>
       <p class="prfoot">${esc([biz.phones, biz.email, biz.address].filter(Boolean).join(' · '))}</p>`;
   };
 

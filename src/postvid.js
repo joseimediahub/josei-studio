@@ -4,6 +4,7 @@
 import { CAPTION_KINDS, captionsFor } from './content.js';
 import { postStart, postChunk } from './drive.js';
 import { esc } from './ui.js';
+import { ask } from './ask.js';
 
 const VIDEO_RE = /\.(mp4|mov|m4v|webm)$/i;
 const MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
@@ -207,7 +208,7 @@ export function mount(box, ctx) {
     if (!to.length) { ctx.toast('Tick at least one place to post.', 'error'); return; }
     if (caption.length < 2) { ctx.toast('Please write a caption.', 'error'); return; }
     const names = { fb: 'Facebook', tt: 'TikTok', yt: 'YouTube' };
-    if (!confirm(`Post “${st.file.name}” to ${to.map(t => names[t]).join(', ')} now?`)) return;
+    if (!await ask(`Post “${st.file.name}” to ${to.map(t => names[t]).join(', ')} now?`)) return;
     st.busy = true; const go = box.querySelector('#pvgo'); go.disabled = true;
     const prog = box.querySelector('#pvprog'); prog.innerHTML = to.map(t => `<div class="pvp" id="pvp-${t}"><b>${names[t]}</b> <span>waiting…</span><i><u style="width:0"></u></i></div>`).join('');
     let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not available */ }

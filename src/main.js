@@ -22,6 +22,7 @@ import { GREET } from './defaults.js';
 import { promoSend, driveQuota, ytPostConnect } from './drive.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
+import { ask, askText } from './ask.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -169,7 +170,7 @@ function chrome() {
   const so = $('so'); if (so) so.onclick = signOut;
   const n = att.total; $('bcount').hidden = !n; $('bcount').textContent = n > 99 ? '99+' : n;
 }
-async function signOut() { if (!confirm('Sign out of jOsei Studio on this device?')) return; await store.signOut(); signInScreen(); }
+async function signOut() { if (!await ask('Sign out of jOsei Studio on this device?')) return; await store.signOut(); signInScreen(); }
 
 /* ==========================================================
    Render
@@ -402,11 +403,11 @@ function wireHeroPics() {
   document.querySelectorAll('[data-hpl]').forEach(b => b.onclick = () => move(+b.dataset.hpl, -1));
   document.querySelectorAll('[data-hpr]').forEach(b => b.onclick = () => move(+b.dataset.hpr, 1));
   document.querySelectorAll('[data-hpx]').forEach(b => b.onclick = async () => {
-    const l = myPics(), p = l[+b.dataset.hpx]; if (!confirm('Remove this picture from the Dashboard?')) return;
+    const l = myPics(), p = l[+b.dataset.hpx]; if (!await ask('Remove this picture from the Dashboard?')) return;
     await saveHeroPics(l.filter(x => x !== p)); if (p.path) bucket().remove([p.path]).catch(() => {});
   });
   const rs = $('hpreset'); if (rs) rs.onclick = async () => {
-    if (!confirm('Remove all your Dashboard pictures and show the camera pictures again?')) return;
+    if (!await ask('Remove all your Dashboard pictures and show the camera pictures again?')) return;
     const l = myPics(); await saveHeroPics([]); const paths = l.map(p => p.path).filter(Boolean); if (paths.length) bucket().remove(paths).catch(() => {});
   };
 }
@@ -545,13 +546,13 @@ async function fromMessage() {
       $('fmgo').disabled = !r;
     };
     $('fmt').oninput = read;
-    $('fmgo').onclick = () => {
+    $('fmgo').onclick = async () => {
       let cid = r.client ? r.client.id : '';
-      if (!cid && r.phone && r.name && confirm(`Add ${r.name} (${r.phone}) as a new client?`)) cid = M.add('client', { name: r.name, phone: r.phone, ctype: 'Individual', source: 'WhatsApp', pref: 'WhatsApp', active: 'Active', added: today() });
+      if (!cid && r.phone && r.name && await ask(`Add ${r.name} (${r.phone}) as a new client?`)) cid = M.add('client', { name: r.name, phone: r.phone, ctype: 'Individual', source: 'WhatsApp', pref: 'WhatsApp', active: 'Active', added: today() });
       const preset = { client: cid, service: r.cat ? r.cat.service : '', etype: r.cat ? r.cat.etype : '', package: r.pkg, pprice: r.price || '', sdate: r.date, stime: r.time, loc: r.place, express: r.express,
         extras: r.extras.reduce((n, x) => n + num(x[1]), 0) || '', depp: r.cat ? r.cat.dep : '', source: 'WhatsApp', status: 'New Enquiry', notes: (r.extras.length ? 'Extras: ' + r.extras.map(x => x[0]).join(', ') + '\n' : '') + 'Message: ' + $('fmt').value.trim().slice(0, 1500) };
       close();
-      setTimeout(() => edit('booking', null, preset, id => { if (id && confirm('Booking saved. Open the quotation to send it?')) docSheet('quotation', id); }), 150);
+      setTimeout(() => edit('booking', null, preset, async id => { if (id && await ask('Booking saved. Open the quotation to send it?')) docSheet('quotation', id); }), 150);
     };
   });
 }
@@ -638,7 +639,7 @@ function kittySheet(bid) {
       <div class="wide shrlk"><input readonly value="${esc(link)}" aria-label="Kitty link"><button type="button" class="btn" id="ktcp">Copy</button></div>
       <div class="fa"><button type="button" class="btn" data-close>Close</button><button class="btn pri">Save</button></div></form>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
-    $('ktcp').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Kitty link copied', 'ok'), () => prompt('Copy this link', link));
+    $('ktcp').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Kitty link copied', 'ok'), () => askText('Copy this link', link));
     $('ktf').onsubmit = e => { e.preventDefault(); const f = e.target; M.save('booking', bid, Object.fromEntries(['kitty', 'kittyFor', 'kittyTitle', 'kittyNote'].map(k => [k, f[k].value.trim()]))); toast(f.kitty.value === 'Yes' ? 'Kitty open: share the link' : 'Kitty closed', 'ok'); close(); render(); };
   });
 }
@@ -647,9 +648,9 @@ bookingView.after = () => {
   const bp = $('bestp'); if (bp) bp.onclick = () => { const b = M.booking(arg); priceSheet({ M, open, close, toast, booking: b, client: M.clientOf(b), onUse: f => { M.save('booking', b.id, { ...f, depp: f.depp ? Math.round(f.depp * 100) : b.depp }); close(); toast('Price saved on the booking', 'ok'); render(); } }); };
   const s = $('bst'); if (s) s.onchange = () => quickSet(arg, 'status', s.value);
   const sb = $('schb'); if (sb) sb.onclick = () => schedSheet(arg);
-  const uc = $('usecr'); if (uc) uc.onclick = () => {
+  const uc = $('usecr'); if (uc) uc.onclick = async () => {
     const b = M.booking(arg), cr = M.creditOf(b.client), v = Math.min(cr, M.money(b).balance); if (!(v > 0)) return;
-    if (!confirm(`Use ${fmt(v)} of ${cname(b.client)}'s credit (${fmt(cr)}) to pay this booking?`)) return;
+    if (!await ask(`Use ${fmt(v)} of ${cname(b.client)}'s credit (${fmt(cr)}) to pay this booking?`)) return;
     M.add('payment', { booking: b.id, date: today(), amount: Math.round(v * 100) / 100, method: 'Client credit', notes: 'Paid from client credit' });
     toast(`${fmt(v)} credit applied`, 'ok');
   };
@@ -758,8 +759,8 @@ Please keep it private.`);
     <div class="shrlk"><input readonly value="${esc(link)}" aria-label="Portal link"><button class="btn" id="cpcopy">Copy</button></div>
     <div class="fa"><button class="btn l del" id="cpnew">New link (old one stops working)</button><a class="btn" href="${link}" target="_blank" rel="noopener">${ic('eye')}Open</a>${M.wa(c, msg) ? `<a class="btn wa" href="${M.wa(c, msg)}" target="_blank" rel="noopener">${ic('wa')}Send on WhatsApp</a>` : ''}</div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
-    $('cpcopy').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Copied', 'ok'), () => prompt('Copy this link', link));
-    $('cpnew').onclick = () => { if (!confirm('Make a new link? The old link will stop working.')) return; M.save('client', cid, { ptok: '' }); close(); setTimeout(() => portalSheet(cid), 150); };
+    $('cpcopy').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Copied', 'ok'), () => askText('Copy this link', link));
+    $('cpnew').onclick = async () => { if (!await ask('Make a new link? The old link will stop working.')) return; M.save('client', cid, { ptok: '' }); close(); setTimeout(() => portalSheet(cid), 150); };
   });
 }
 /* Loyalty points and referrals (like Fotostudio's loyalty programme). */
@@ -769,10 +770,10 @@ function loyaltyBox(c) {
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" id="lyref" data-link="${esc(link)}">${ic('link')}Referral link</button>${L.total >= 100 && can('coupon', true) ? `<button class="btn sm" id="lyuse" data-cid="${c.id}">${ic('gift')}Use ${Math.floor(L.total / 100) * 100} points</button>` : ''}</div></div>`;
 }
 function loyaltyWire() {
-  const r = $('lyref'); if (r) r.onclick = () => navigator.clipboard.writeText(r.dataset.link).then(() => toast('Referral link copied: friends who book with it earn this client points', 'ok'), () => prompt('Copy this link', r.dataset.link));
-  const u = $('lyuse'); if (u) u.onclick = () => {
+  const r = $('lyref'); if (r) r.onclick = () => navigator.clipboard.writeText(r.dataset.link).then(() => toast('Referral link copied: friends who book with it earn this client points', 'ok'), () => askText('Copy this link', r.dataset.link));
+  const u = $('lyuse'); if (u) u.onclick = async () => {
     const c = M.get(u.dataset.cid), L = loyalty(c, { payments: M.L('payment'), bookings: M.L('booking'), S: M.S }), pts = Math.floor(L.total / 100) * 100, val = pts / 100 * L.val;
-    if (!pts || !confirm(`Turn ${pts} points into a ${fmt(val)} discount code for ${c.name}?`)) return;
+    if (!pts || !await ask(`Turn ${pts} points into a ${fmt(val)} discount code for ${c.name}?`)) return;
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', code = 'PTS-' + [...crypto.getRandomValues(new Uint8Array(5))].map(x => A[x % A.length]).join('');
     M.add('coupon', { ccode: code, type: 'amt', value: val, where: 'all', max: 1, uses: 0, active: 'Yes', notes: `${pts} loyalty points of ${c.name}` });
     M.save('client', c.id, { ptsUsed: num(c.ptsUsed) + pts });
@@ -784,7 +785,7 @@ clientView.after = () => {
   const cp = $('cportal'); if (cp) cp.onclick = () => portalSheet(cp.dataset.cid);
   document.querySelectorAll('[data-gpick]').forEach(b => b.hidden = true);
   document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
-  document.querySelectorAll('.gcard [data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
+  document.querySelectorAll('.gcard [data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => askText('Gallery link', b.dataset.copy)); });
 };
 
 /* ==========================================================
@@ -838,7 +839,7 @@ const ctLi = k => `<button class="li" data-open="${k.id}"><span class="actv">${i
 const qnLi = q => `<button class="li" data-open="${q.id}"><span class="actv">${ic('task')}</span><div class="m"><b>${esc(q.title || 'Questionnaire')}</b><small>${esc(q.code)} · ${(q.fields || []).length} questions</small></div><div class="r">${chip(q.status === 'Answered' ? 'c-green' : 'c-blue', q.status || 'Sent')}</div></button>`;
 const qaList = q => `<dl class="qa">${(q.fields || []).map((f, i) => `<dt>${esc(f.q)}</dt><dd>${esc((q.answers || {})[i] || '—')}</dd>`).join('')}</dl>`;
 const jobClient = jobId => { const j = M.job(jobId), b = j && M.booking(j.booking); return { j, b, c: M.clientOf(b) }; };
-function copyLink(u, what) { navigator.clipboard.writeText(u).then(() => toast(what + ' link copied', 'ok'), () => prompt(what + ' link', u)); }
+function copyLink(u, what) { navigator.clipboard.writeText(u).then(() => toast(what + ' link copied', 'ok'), () => askText(what + ' link', u)); }
 
 function newContract(jobId) {
   const { j, b, c } = jobClient(jobId), T = M.contractTemplates, vars = M.contractVars(j);
@@ -877,8 +878,8 @@ function contractSheet(id) {
     on('ctwa', sent); on('ctem', sent);
     on('ctcp', () => { sent(); copyLink(link, 'Contract'); });
     on('ctpr', () => printDoc(html, `${k.code} ${k.cname || ''}`.trim()));
-    on('ctvo', () => { if (confirm('Cancel this contract? The link stops working.')) { M.save('contract', id, { status: 'Void' }); close(); } });
-    on('ctdl', () => { if (confirm('Delete this contract?')) { M.remove(id); close(); toast('Deleted'); } });
+    on('ctvo', async () => { if (await ask('Cancel this contract? The link stops working.')) { M.save('contract', id, { status: 'Void' }); close(); } });
+    on('ctdl', async () => { if (await ask('Delete this contract?')) { M.remove(id); close(); toast('Deleted'); } });
     on('cted', () => {
       open(`<div class="sh"><h2>Edit ${esc(k.code)}</h2><button class="x" data-close aria-label="Close">×</button></div>
         <form class="form" id="cef"><label class="fld wide"><span>Title</span><input name="title" value="${esc(k.title || '')}"></label><label class="fld wide"><span>Contract text</span><textarea name="body" rows="18">${esc(k.body || '')}</textarea></label></form>
@@ -915,7 +916,7 @@ function questSheet(id) {
     <div class="fa"><button class="btn pri" data-close>Done</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
     $('qcp').onclick = () => copyLink(link, 'Questionnaire');
-    const d = $('qdl'); if (d) d.onclick = () => { if (confirm('Delete this questionnaire and its answers?')) { M.remove(id); close(); toast('Deleted'); } };
+    const d = $('qdl'); if (d) d.onclick = async () => { if (await ask('Delete this questionnaire and its answers?')) { M.remove(id); close(); toast('Deleted'); } };
   });
 }
 
@@ -1022,7 +1023,7 @@ function venueSheet(id) {
     <div class="fa">${id ? '<button type="button" class="btn l del" id="vndel">Delete</button>' : ''}<button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('vnf').onsubmit = e => { e.preventDefault(); const f = e.target, d = { name: f.name.value.trim(), area: f.area.value.trim(), map: f.map.value.trim(), fee: num(f.fee.value) || '', contact: f.contact.value.trim(), notes: f.notes.value.trim() }; if (id) M.save('venue', id, d); else M.add('venue', d); close(); toast('Saved', 'ok'); render(); };
-    const del = $('vndel'); if (del) del.onclick = () => { if (confirm('Delete this venue? Bookings keep their location text.')) { M.remove(id); close(); render(); } };
+    const del = $('vndel'); if (del) del.onclick = async () => { if (await ask('Delete this venue? Bookings keep their location text.')) { M.remove(id); close(); render(); } };
   });
 }
 /* ---------- Contact forms: public #form/<id>; each answer becomes a client + follow-up ---------- */
@@ -1047,7 +1048,7 @@ function forms() {
 forms.after = () => {
   const n = $('lfnew'); if (n) n.onclick = () => formSheet();
   document.querySelectorAll('[data-lfed]').forEach(b => b.onclick = () => formSheet(b.dataset.lfed));
-  document.querySelectorAll('[data-lfcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lfcopy).then(() => toast('Form link copied', 'ok'), () => prompt('Copy this link', b.dataset.lfcopy)));
+  document.querySelectorAll('[data-lfcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lfcopy).then(() => toast('Form link copied', 'ok'), () => askText('Copy this link', b.dataset.lfcopy)));
   document.querySelectorAll('[data-lfqr]').forEach(b => b.onclick = () => linkQR(b.dataset.lfqr, b.dataset.t, 'Scan to fill in the form'));
 };
 function formSheet(id) {
@@ -1065,7 +1066,7 @@ function formSheet(id) {
     const f = $('lfm');
     sh.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { const T = FORM_TPL[b.dataset.tpl]; f.title.value = b.dataset.tpl; f.intro.value = T.intro; f.qs.value = T.qs; });
     f.onsubmit = e => { e.preventDefault(); const d = { title: f.title.value.trim(), intro: f.intro.value.trim(), qs: formQs(f.qs.value), thanks: f.thanks.value.trim(), on: f.on.value }; if (id) M.save('lform', id, d); else M.add('lform', d); close(); toast('Saved', 'ok'); render(); };
-    const del = $('lfdel'); if (del) del.onclick = () => { if (confirm('Delete this form? Answers already received stay in Follow-ups.')) { M.remove(id); close(); render(); } };
+    const del = $('lfdel'); if (del) del.onclick = async () => { if (await ask('Delete this form? Answers already received stay in Follow-ups.')) { M.remove(id); close(); render(); } };
   });
 }
 /* ---------- Links & QR: every public page in one place, with QR posters and website embed codes ---------- */
@@ -1085,9 +1086,11 @@ function share() {
 share.after = () => {
   document.querySelectorAll('[data-shw]').forEach(b => b.onclick = () => {
     const t = b.dataset.t.replace(/^\S+\s/, '').replace(/ prices$/, ''), msg = b.dataset.p ? (b.dataset.shw.endsWith('#prices') ? `Hello 👋🏾 Here are all our services and prices at ${M.biz.name || 'jOsei Media Hub'}:` : `Hello 👋🏾 Here are our ${t.toLowerCase()} packages and prices:`) : `Hello 👋🏾 ${b.dataset.t}:`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${b.dataset.shw}\n\nTap the link to see everything, then reply here to book.`)}`, '_blank', 'noopener');
+    // every link sent also points to our portfolio, so the client can see our work (unless it is the portfolio)
+    const pf = /#portfolio$/.test(b.dataset.shw) ? '' : `\n\n📸 See our portfolio and recent work:\n${location.origin + location.pathname}#portfolio`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${b.dataset.shw}${pf}\n\nTap the link to see everything, then reply here to book.`)}`, '_blank', 'noopener');
   });
-  document.querySelectorAll('[data-shc]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.shc).then(() => toast('Link copied', 'ok'), () => prompt('Copy this link', b.dataset.shc)));
+  document.querySelectorAll('[data-shc]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.shc).then(() => toast('Link copied', 'ok'), () => askText('Copy this link', b.dataset.shc)));
   document.querySelectorAll('[data-shq]').forEach(b => b.onclick = () => linkQR(b.dataset.shq, b.dataset.t, 'Scan with your phone camera'));
   document.querySelectorAll('[data-she]').forEach(b => b.onclick = () => {
     const code = `<iframe src="${b.dataset.she}" title="${esc(b.dataset.t)}" style="width:100%;min-height:900px;border:0;border-radius:12px" loading="lazy" allow="payment"></iframe>`;
@@ -1171,9 +1174,9 @@ function wireReel(box, L) {
     CT.clips.push({ kind: 'photo', pid: id, bm, thumb: thumb(id, 240), dur: CT.secs, motion: L.MOODS[CT.mood].motion }); again();
   });
   $('ctaddcard').onclick = () => { CT.clips.push({ kind: 'card', text: 'Your Precious Memories', sub: 'Our Priority', dur: 2.5 }); again(); };
-  $('ctaddcount').onclick = () => {
-    const d = prompt('Date of the wedding or event (YYYY-MM-DD)', ''); if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
-    const n = Math.round((new Date(d + 'T12:00') - new Date(today() + 'T12:00')) / 864e5), who = prompt('Whose day? (e.g. Ama & Kofi)', '') || '';
+  $('ctaddcount').onclick = async () => {
+    const d = await askText('Date of the wedding or event (YYYY-MM-DD)', ''); if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const n = Math.round((new Date(d + 'T12:00') - new Date(today() + 'T12:00')) / 864e5), who = await askText('Whose day? (e.g. Ama & Kofi)', '') || '';
     CT.clips.push({ kind: 'card', text: n > 1 ? `${n} days to go` : n === 1 ? 'Tomorrow!' : n === 0 ? 'Today is the day!' : 'Save the date', sub: [who, new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · '), dur: 3 }); again();
   };
   $('ctba').onchange = async e => {
@@ -1353,18 +1356,18 @@ async function soConnCard() {
   const act = (id, fn) => { const b = $(id); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 'error'); } b.disabled = false; }; };
   act('igsave', async () => { const r = await socialFn(store, 'ig', { token: $('igtok').value }); toast(`Instagram connected: @${r.username} (${r.followers} followers)`, 'ok'); await soSync(true); soConnCard(); });
   act('fbsave', async () => { const r = await socialFn(store, 'fb', { token: $('fbtok').value }); toast(`Facebook connected: ${r.name} (${r.followers} followers)`, 'ok'); await soSync(true); soConnCard(); });
-  act('fboff', async () => { if (!confirm('Disconnect Facebook? Numbers already saved stay.')) return; await socialFn(store, 'off-fb'); soConnCard(); });
-  act('igoff', async () => { if (!confirm('Disconnect Instagram? Numbers already saved stay.')) return; await socialFn(store, 'off-ig'); soConnCard(); });
+  act('fboff', async () => { if (!await ask('Disconnect Facebook? Numbers already saved stay.')) return; await socialFn(store, 'off-fb'); soConnCard(); });
+  act('igoff', async () => { if (!await ask('Disconnect Instagram? Numbers already saved stay.')) return; await socialFn(store, 'off-ig'); soConnCard(); });
   act('ytsave', async () => { const r = await socialFn(store, 'yt', { key: $('ytkey').value, handle: $('ythandle').value }); toast(`YouTube connected: ${r.title} (${r.followers} subscribers)`, 'ok'); await soSync(true); soConnCard(); });
-  act('ytoff', async () => { if (!confirm('Disconnect YouTube?')) return; await socialFn(store, 'off-yt'); soConnCard(); });
+  act('ytoff', async () => { if (!await ask('Disconnect YouTube?')) return; await socialFn(store, 'off-yt'); soConnCard(); });
   act('ttsave', async () => { await socialFn(store, 'tt', { clientKey: $('ttkey').value, secret: $('ttsec').value }); toast('Saved. Now press “Log in with TikTok”.', 'ok'); soConnCard(); });
   act('ytpostgo', async () => { const r = await ytPostConnect(store, st.clientId); toast(`YouTube posting allowed${r.title ? ': ' + r.title : ''}`, 'ok'); soConnCard(); });
-  act('ytpostoff', async () => { if (!confirm('Stop posting to YouTube from jOsei?')) return; await socialFn(store, 'off-ytpost'); soConnCard(); });
+  act('ytpostoff', async () => { if (!await ask('Stop posting to YouTube from jOsei?')) return; await socialFn(store, 'off-ytpost'); soConnCard(); });
   act('ttpostgo', async () => {
     const state = 'tt' + Math.random().toString(36).slice(2, 12); sessionStorage.setItem('jsttstate', state);
     location.href = `https://www.tiktok.com/v2/auth/authorize/?client_key=${encodeURIComponent(tt.clientKey)}&scope=${encodeURIComponent(TT_SCOPES + ',video.upload')}&response_type=code&redirect_uri=${encodeURIComponent(ttRedirect())}&state=${state}`;
   });
-  act('ttoff', async () => { if (!confirm('Disconnect TikTok?')) return; await socialFn(store, 'off-tt'); soConnCard(); });
+  act('ttoff', async () => { if (!await ask('Disconnect TikTok?')) return; await socialFn(store, 'off-tt'); soConnCard(); });
   act('ttgo', async () => {
     const state = 'tt' + Math.random().toString(36).slice(2, 12); sessionStorage.setItem('jsttstate', state);
     location.href = `https://www.tiktok.com/v2/auth/authorize/?client_key=${encodeURIComponent(tt.clientKey)}&scope=${encodeURIComponent(TT_SCOPES)}&response_type=code&redirect_uri=${encodeURIComponent(ttRedirect())}&state=${state}`;
@@ -1472,7 +1475,7 @@ function spostSheet(id, L, pre = {}) {
       ['title', 'date', 'time', 'platform', 'type', 'topic', 'status', 'caption', 'link'].forEach(k => d[k] = f[k].value.trim());
       ['views', 'likes', 'comments', 'shares', 'saves', 'follows', 'leads'].forEach(k => { const v = f[k].value.replace(/[, ]/g, ''); d[k] = v === '' ? '' : Math.max(0, +v || 0); });
       if (id) M.save('spost', id, d); else M.add('spost', d); close(); toast('Saved', 'ok'); render(); };
-    const del = $('spdel'); if (del) del.onclick = () => { if (confirm('Delete this post from the log?')) { M.remove(id); close(); render(); } };
+    const del = $('spdel'); if (del) del.onclick = async () => { if (await ask('Delete this post from the log?')) { M.remove(id); close(); render(); } };
   });
 }
 function minis() {
@@ -1486,7 +1489,7 @@ function minis() {
     : `<div class="card"><p class="empty">No mini sessions yet. Make one, share its link on WhatsApp and Instagram, and clients pick their own times.</p></div>`}`;
 }
 minis.after = () => {
-  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => prompt('Copy this link', l));
+  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => askText('Copy this link', l));
   const c = $('mncopy'); if (c) c.onclick = () => cp(c.dataset.link, 'Link copied');
   document.querySelectorAll('[data-mnlink]').forEach(b => b.onclick = () => cp(b.dataset.mnlink, 'Booking link copied'));
   const n = $('mnnew'); if (n) n.onclick = () => miniSheet();
@@ -1508,7 +1511,7 @@ function miniSheet(id) {
     f.oninput = info; info();
     f.onsubmit = e => { e.preventDefault(); const d = Object.fromEntries(['title', 'date', 'from', 'to', 'loc', 'incl', 'cover', 'on', 'desc'].map(k => [k, f[k].value.trim()]));
       ['len', 'gap', 'price', 'dep'].forEach(k => d[k] = num(f[k].value)); if (id) M.save('mini', id, d); else M.add('mini', d); close(); toast('Saved', 'ok'); render(); };
-    const del = $('mndel'); if (del) del.onclick = () => { if (!confirm('Delete this mini session? Its bookings stay.')) return; M.remove(id); close(); render(); };
+    const del = $('mndel'); if (del) del.onclick = async () => { if (!await ask('Delete this mini session? Its bookings stay.')) return; M.remove(id); close(); render(); };
   });
 }
 const calDays = () => document.querySelectorAll('[data-day]').forEach(d => d.onclick = () => {
@@ -1618,7 +1621,7 @@ function plinkSheet(id, start) {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     const f = $('plf'), show = () => sh.querySelectorAll('[data-pf]').forEach(x => { x.hidden = x.dataset.pf !== f.ptype.value; }); f.ptype.onchange = show; show();
     const st = $('plst'); if (st) st.onchange = () => { const p = PL_STARTERS[+st.value]; if (!st.value || !p) return; close(); plinkSheet(null, { title: p[0], ...p[1] }); };
-    const dl = $('pldel'); if (dl) dl.onclick = () => { if (confirm('Delete this payment link? Payments already made stay in Payments.')) { M.remove(id); close(); render(); } };
+    const dl = $('pldel'); if (dl) dl.onclick = async () => { if (await ask('Delete this payment link? Payments already made stay in Payments.')) { M.remove(id); close(); render(); } };
     f.onsubmit = e => { e.preventDefault();
       const d = Object.fromEntries(['title', 'about', 'ptype', 'qty', 'sugg', 'btn', 'ask', 'cover', 'active', 'list'].map(k => [k, f[k].value.trim()]));
       ['amount', 'maxQty', 'min', 'max', 'limit'].forEach(k => { d[k] = f[k].value === '' ? '' : num(f[k].value); });
@@ -1628,7 +1631,7 @@ function plinkSheet(id, start) {
   });
 }
 function plinkWire() {
-  document.querySelectorAll('[data-plcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.plcopy).then(() => toast('Link copied', 'ok'), () => prompt('Copy this link', b.dataset.plcopy)));
+  document.querySelectorAll('[data-plcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.plcopy).then(() => toast('Link copied', 'ok'), () => askText('Copy this link', b.dataset.plcopy)));
   document.querySelectorAll('[data-pledit]').forEach(b => b.onclick = () => plinkSheet(b.dataset.pledit));
   document.querySelectorAll('[data-plstart]').forEach(b => b.onclick = () => { const p = PL_STARTERS[+b.dataset.plstart]; plinkSheet(null, { title: p[0], ...p[1] }); });
   const a = $('pladd'); if (a) a.onclick = () => plinkSheet(null);
@@ -1689,7 +1692,7 @@ function reminders() {
     <section class="card">${filt('rem', 'Search…')}${g === 'due' ? listOr(due, instLi, 'Nothing late or due soon. 🎉') : g === 'next' ? listOr(upcoming, instLi, 'No instalments coming up. Add a payment schedule from a booking.') : listOr(other, otherLi, 'No balances to chase.')}</section>
     <p class="hint">Add instalments from a booking: Money → Payment schedule. Reminders count every payment recorded against the booking, oldest instalment first.</p>`;
 }
-reminders.after = () => document.querySelectorAll('[data-copytext]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copytext).then(() => toast('Message copied', 'ok'), () => prompt('Message', b.dataset.copytext)); });
+reminders.after = () => document.querySelectorAll('[data-copytext]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copytext).then(() => toast('Message copied', 'ok'), () => askText('Message', b.dataset.copytext)); });
 function schedSheet(bid) {
   const b = M.booking(bid); if (!b) return;
   const m = M.money(b);
@@ -1714,11 +1717,11 @@ function schedSheet(bid) {
     $('sgo').onclick = () => { const f = $('sgf'); rows = makeSchedule({ total: m.total, depp: num(f.dep.value) / 100, count: num(f.n.value), first: f.first.value, gap: num(f.gap.value), today: today() }); draw(); };
     $('sadd').onclick = () => { rows.push({ label: `Instalment ${rows.length + 1}`, due: addDays(today(), 30), amount: 0 }); draw(); };
     const cl = $('sclr'); if (cl) cl.onclick = () => { M.save('booking', bid, { sched: [] }); close(); toast('Schedule removed'); };
-    $('ssv').onclick = () => {
+    $('ssv').onclick = async () => {
       const clean = rows.filter(r => num(r.amount) > 0).map(r => ({ label: r.label || 'Instalment', due: r.due, amount: num(r.amount) }));
       if (clean.some(r => !okDate(r.due))) return toast('Every line needs a due date.', 'error');
       const tot = sum(clean, r => r.amount);
-      if (Math.abs(tot - m.total) > 0.01 && !confirm(`The schedule adds up to ${fmt(tot)} but the booking total is ${fmt(m.total)}. Save anyway?`)) return;
+      if (Math.abs(tot - m.total) > 0.01 && !await ask(`The schedule adds up to ${fmt(tot)} but the booking total is ${fmt(m.total)}. Save anyway?`)) return;
       M.save('booking', bid, { sched: clean.sort((x, y) => x.due.localeCompare(y.due)) }); close(); toast('Payment schedule saved', 'ok');
     };
   });
@@ -1752,10 +1755,10 @@ function giftPaid(id, method = 'MoMo') {
   M.save('gift', id, { status: 'Paid', paidAt: new Date().toISOString(), method, coupon: cp });
 }
 function giftWire() {
-  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => prompt('Copy this link', l));
+  const cp = (l, m) => navigator.clipboard.writeText(l).then(() => toast(m, 'ok'), () => askText('Copy this link', l));
   const c = $('gfcopy'); if (c) c.onclick = () => cp(c.dataset.link, 'Gift page link copied');
   document.querySelectorAll('[data-gfcard]').forEach(b => b.onclick = () => cp(b.dataset.gfcard, 'Voucher card link copied'));
-  document.querySelectorAll('[data-gfpaid]').forEach(b => b.onclick = () => { const m = prompt('How was it paid? (MoMo, Cash, Bank…)', 'MoMo'); if (m === null) return; giftPaid(b.dataset.gfpaid, m.trim() || 'MoMo'); toast('Paid: the code now works', 'ok'); render(); });
+  document.querySelectorAll('[data-gfpaid]').forEach(b => b.onclick = async () => { const m = await askText('How was it paid? (MoMo, Cash, Bank…)', 'MoMo'); if (m === null) return; giftPaid(b.dataset.gfpaid, m.trim() || 'MoMo'); toast('Paid: the code now works', 'ok'); render(); });
   const s = $('gfset'); if (s) s.onclick = () => {
     const G = M.S.gift || {};
     open(`<div class="sh"><h2>Gift voucher settings</h2><button class="x" data-close aria-label="Close">×</button></div><form class="form" id="gsf">
@@ -1819,7 +1822,7 @@ function quoteState(b) {
 function payFor(bookingId) {
   const b = M.booking(bookingId), m = M.money(b);
   edit('payment', null, { booking: b.id, amount: m.paid < m.depReq ? m.depReq - m.paid : Math.max(0, m.balance), recv: store.me.name }, id => {
-    setTimeout(() => { if (confirm('Payment saved. Open the receipt?')) docSheet('receipt', b.id, id); }, 200);
+    setTimeout(async () => { if (await ask('Payment saved. Open the receipt?')) docSheet('receipt', b.id, id); }, 200);
   });
 }
 
@@ -2041,7 +2044,7 @@ function presetPick(then, g) {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     sh.querySelectorAll('[data-pp]').forEach(b => b.onclick = ev => { if (ev.target.closest('[data-pd]')) return; const p = gPresets()[+b.dataset.pp]; close(); then(p); });
     sh.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { const p = STARTER_PRESETS.find(x => x.id === b.dataset.ps); close(); then(p); });
-    sh.querySelectorAll('[data-pd]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const p = gPresets()[+b.dataset.pd]; if (!confirm(`Delete the preset “${p.name}”?`)) return; await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: gPresets().filter(x => x !== p) } }); close(); toast('Preset deleted'); });
+    sh.querySelectorAll('[data-pd]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const p = gPresets()[+b.dataset.pd]; if (!await ask(`Delete the preset “${p.name}”?`)) return; await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: gPresets().filter(x => x !== p) } }); close(); toast('Preset deleted'); });
   });
 }
 function galCard(g, i) {
@@ -2128,7 +2131,7 @@ async function dqPaint() {
   try { dqCache = { ...(await driveQuota(store)), at: Date.now() }; if ($('dq')) show(dqCache); } catch { /* not connected or offline: no meter */ }
 }
 gallery.after = () => { dqPaint(); galAfter(); };
-const galAfter = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => prompt('Gallery link', b.dataset.copy)); });
+const galAfter = () => document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Gallery link copied', 'ok'), () => askText('Gallery link', b.dataset.copy)); });
 
 { const ga = gallery.after; gallery.after = () => { ga(); const b = $('gnewp'); if (b) b.onclick = () => presetPick(p => edit('gallery', null, { ...p.values })); document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); }); const n = $('gnew'); if (n) n.onclick = newGallery;
   document.querySelectorAll('[data-gpick]').forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.gpick; if (galSel.has(id)) galSel.delete(id); else galSel.add(id); render(); });
@@ -2138,10 +2141,10 @@ const galAfter = () => document.querySelectorAll('[data-copy]').forEach(b => b.o
   on('gbsall', () => { document.querySelectorAll('[data-gpick]').forEach(b => galSel.add(b.dataset.gpick)); render(); });
   on('gbmove', () => galMoveTo(picked()));
   on('gbarch', () => { const l = picked(); l.forEach(g => M.save('gallery', g.id, { arch: 'Yes' })); galSel.clear(); toast(`Archived ${l.length} galler${l.length === 1 ? 'y' : 'ies'}`, 'ok'); });
-  on('gbdel', () => { const l = picked(); if (!confirm(`Move ${l.length} galler${l.length === 1 ? 'y' : 'ies'} to the trash? Client links stop working and the photos go to your Google Drive bin (you can restore them there for 30 days).`)) return; l.forEach(g => { M.remove(g.id); if (g.folder) trashFile(store, g.folder).catch(() => {}); }); galSel.clear(); toast('Moved to trash', 'ok'); });
+  on('gbdel', async () => { const l = picked(); if (!await ask(`Move ${l.length} galler${l.length === 1 ? 'y' : 'ies'} to the trash? Client links stop working and the photos go to your Google Drive bin (you can restore them there for 30 days).`)) return; l.forEach(g => { M.remove(g.id); if (g.folder) trashFile(store, g.folder).catch(() => {}); }); galSel.clear(); toast('Moved to trash', 'ok'); });
   const cur = tabs.gf ? decodeURIComponent(tabs.gf) : '';
-  on('gfren', () => { const nn = (prompt('New name for the folder', cur) || '').trim().slice(0, 40); if (!nn || nn === cur) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: nn })); tabs.gf = encodeURIComponent(nn); toast('Folder renamed', 'ok'); });
-  on('gfdel', () => { if (!confirm(`Remove the folder “${cur}”? The galleries in it stay, they just won't be in a folder.`)) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: '' })); tabs.gf = ''; toast('Folder removed', 'ok'); });
+  on('gfren', async () => { const nn = (await askText('New name for the folder', cur) || '').trim().slice(0, 40); if (!nn || nn === cur) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: nn })); tabs.gf = encodeURIComponent(nn); toast('Folder renamed', 'ok'); });
+  on('gfdel', async () => { if (!await ask(`Remove the folder “${cur}”? The galleries in it stay, they just won't be in a folder.`)) return; M.L('gallery').filter(g => g.gfold === cur).forEach(g => M.save('gallery', g.id, { gfold: '' })); tabs.gf = ''; toast('Folder removed', 'ok'); });
 }; }
 /* Pixieset-style selection and folders */
 function galFolders() { const m = new Map(); M.L('gallery').filter(g => g.arch !== 'Yes' && g.gfold).forEach(g => m.set(g.gfold, (m.get(g.gfold) || 0) + 1)); return [...m].sort((a, b) => a[0].localeCompare(b[0])); }
@@ -2178,8 +2181,8 @@ function popMenu(anchor, items) {
   setTimeout(() => { document.addEventListener('click', out, true); document.addEventListener('keydown', key); }, 0);
   m.querySelector('button')?.focus();
 }
-function galDelete(g) {
-  if (!confirm('Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).')) return false;
+async function galDelete(g) {
+  if (!await ask('Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).')) return false;
   M.remove(g.id); toast('Deleted'); if (g.folder) trashFile(store, g.folder).catch(() => {}); return true;
 }
 function galMenu(anchor, id) {
@@ -2246,7 +2249,7 @@ function galShareSheet(g) {
     sh.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { st.tpl = b.dataset.tpl; sh.querySelectorAll('[data-tpl]').forEach(x => x.classList.toggle('on', x === b)); redo(); });
     const p = $('gshp'); if (p) p.onchange = () => { st.pin = p.checked; redo(); };
     const d = $('gshd'); if (d) d.onchange = () => { st.dpin = d.checked; redo(); };
-    const copy = (t, what) => navigator.clipboard.writeText(t).then(() => toast(what + ' copied', 'ok'), () => prompt(what, t));
+    const copy = (t, what) => navigator.clipboard.writeText(t).then(() => toast(what + ' copied', 'ok'), () => askText(what, t));
     $('gshl').onfocus = e => e.target.select();
     $('gshc').onclick = () => copy(link, 'Gallery link');
     sh.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copy(b.dataset.cp, 'Code'));
@@ -2431,11 +2434,11 @@ async function photosDownload(gid, ids, bid = 'pbdl') {
   } catch (e) { toast('Download failed: ' + e.message, 'error'); }
   finally { dlBusy = false; const b = btn(); if (b) { b.disabled = false; b.innerHTML = bid === 'gdlall' ? `${ic('up')}Download all <small>(${ids.length})</small>` : `${ic('up')}Download${ids.length > 1 ? ' (zip)' : ''}`; } }
 }
-function galDownloadAll(g, bid) {
+async function galDownloadAll(g, bid) {
   const ids = photoFiles(g).map(f => f.id);
   if (!driveOn()) { toast('Connect Google Drive first (Settings)', 'error'); return; }
   if (dlBusy) { toast('A download is already running', 'error'); return; }
-  if (ids.length > 150 && !confirm(`${ids.length} photos is a big zip to build in the browser and may be slow. For very large galleries, “Open in Drive” and downloading from there is faster. Download here anyway?`)) return;
+  if (ids.length > 150 && !await ask(`${ids.length} photos is a big zip to build in the browser and may be slow. For very large galleries, “Open in Drive” and downloading from there is faster. Download here anyway?`)) return;
   toast(`Getting ${ids.length} photos ready…`);
   photosDownload(g.id, ids, bid);
 }
@@ -2443,7 +2446,7 @@ function photoCover(gid, fid) { const f = galleryFiles(M.get(gid)).find(x => x.i
 async function photoRemove(gid, fid) {
   const g = M.get(gid), ss = (g.sets || []).map(s => ({ ...s, files: [...(s.files || [])] }));
   const f = ss.flatMap(s => s.files).find(x => x.id === fid); if (!f) return false;
-  if (!confirm(`Remove ${f.n} from this gallery? ${f.v ? 'The video, its still and its preview go' : 'It goes'} to your Google Drive bin (you can restore it there for 30 days).`)) return false;
+  if (!await ask(`Remove ${f.n} from this gallery? ${f.v ? 'The video, its still and its preview go' : 'It goes'} to your Google Drive bin (you can restore it there for 30 days).`)) return false;
   ss.forEach(s => { s.files = s.files.filter(x => x.id !== fid); });
   M.save('gallery', gid, { sets: ss, ...(g.cover === fid || (f.po && g.cover === f.po) ? { cover: (ss.flatMap(s => s.files).find(x => !x.v) || {}).id || '' } : {}) });
   try { await trashFile(store, fid); for (const x of [f.po, f.pv]) if (x) await trashFile(store, x).catch(() => {}); toast('Removed', 'ok'); } catch (e) { toast('Removed from the gallery. Drive said: ' + e.message, 'error'); }
@@ -2508,7 +2511,7 @@ function galView() {
 }
 galView.after = () => {
   const g = M.get(arg); if (!g) return;
-  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => prompt('Copy this', b.dataset.copy)); });
+  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => askText('Copy this', b.dataset.copy)); });
   const gda = $('gdlall'); if (gda) gda.onclick = () => galDownloadAll(M.get(g.id), 'gdlall');
   document.querySelectorAll('[data-gset]').forEach(b => b.onclick = () => { galSet = +b.dataset.gset; tabs.gpick = ''; render(); });
   const dfl = $('gdef'); if (dfl) dfl.onclick = async () => { const keys = ['cstyle', 'font', 'theme', 'grid', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'dl', 'sizes', 'favs', 'fnotes', 'ask', 'shop', 'book', 'slide', 'social', 'creel']; const gdef = {}; keys.forEach(k => { if (g[k] !== undefined && g[k] !== '') gdef[k] = g[k]; }); try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gdef } }); toast('New galleries will start with these settings', 'ok'); } catch (e) { toast(e.message, 'error'); } };
@@ -2517,14 +2520,14 @@ galView.after = () => {
   document.querySelectorAll('[data-gsz]').forEach(b => b.onclick = () => { tabs.gsz = b.dataset.gsz; render(); });
   const gfn = document.querySelector('[data-gfn]'); if (gfn) gfn.onclick = () => { tabs.gfn = tabs.gfn === 'off' ? '' : 'off'; render(); };
   const gps = $('gpsave'); if (gps) gps.onclick = async () => {
-    const name = (prompt('Name this preset (e.g. Wedding, NGO field trip, Graduation):') || '').trim(); if (!name) return;
+    const name = (await askText('Name this preset (e.g. Wedding, NGO field trip, Graduation):') || '').trim(); if (!name) return;
     const values = {}; PRESET_KEYS.forEach(k => { if (g[k] !== undefined && g[k] !== '') values[k] = g[k]; });
     const list = gPresets().filter(p => p.name.toLowerCase() !== name.toLowerCase()).concat([{ name, values }]);
     try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), gpresets: list } }); toast(`Preset “${name}” saved`, 'ok'); render(); } catch (e) { toast(e.message, 'error'); }
   };
   const gpa = $('gpapply'); if (gpa) gpa.onclick = () => presetPick(p => { M.save('gallery', g.id, { ...p.values }); toast(`“${p.name}” applied`, 'ok'); }, g);
   document.querySelectorAll('[data-seldone]').forEach(b => b.onclick = () => { const g2 = M.get(g.id); M.save('gallery', g.id, { selDone: { ...(g2.selDone || {}), [b.dataset.seldone]: new Date().toISOString() } }); });
-  document.querySelectorAll('[data-reopen]').forEach(b => b.onclick = () => { if (!confirm('Let this client change their selection again?')) return; const g2 = M.get(g.id); M.save('gallery', g.id, { reopen: { ...(g2.reopen || {}), [b.dataset.reopen]: new Date().toISOString() } }); });
+  document.querySelectorAll('[data-reopen]').forEach(b => b.onclick = async () => { if (!await ask('Let this client change their selection again?')) return; const g2 = M.get(g.id); M.save('gallery', g.id, { reopen: { ...(g2.reopen || {}), [b.dataset.reopen]: new Date().toISOString() } }); });
   const gpt = document.querySelector('[data-gpt]'); if (gpt) gpt.onclick = () => { tabs.gpick = 'pt'; render(); };
   const gac = document.querySelector('[data-gact]'); if (gac) gac.onclick = () => { tabs.gpick = 'act'; render(); };
   const gfc = document.querySelector('[data-gface]'); if (gfc) gfc.onclick = () => { tabs.gpick = 'face'; render(); };
@@ -2539,12 +2542,12 @@ galView.after = () => {
   if (!can('gallery')) return;
   const sets = () => (M.get(g.id).sets || [{ name: 'Highlights', files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
   const saveSets = (ss, extra = {}) => M.save('gallery', g.id, { sets: ss, ...extra });
-  const as = document.querySelector('[data-gaddset]'); if (as) as.onclick = () => { const n = (prompt('Name of the new set (e.g. Ceremony, Reception, Family)') || '').trim(); if (!n) return; const ss = sets(); ss.push({ name: n, files: [] }); galSet = ss.length - 1; tabs.gpick = ''; saveSets(ss); };
+  const as = document.querySelector('[data-gaddset]'); if (as) as.onclick = async () => { const n = (await askText('Name of the new set (e.g. Ceremony, Reception, Family)') || '').trim(); if (!n) return; const ss = sets(); ss.push({ name: n, files: [] }); galSet = ss.length - 1; tabs.gpick = ''; saveSets(ss); };
   const cv = $('gcvb'); if (cv && !cv.disabled) cv.onclick = () => coverPicker(arg);
   const rl = $('greel'); if (rl) rl.onclick = () => reelSheet(arg);
   const sd = document.querySelector('[data-gsetd]'); if (sd) sd.onclick = () => setDescSheet(sets(), galSet, saveSets);
-  const rn = document.querySelector('[data-grenset]'); if (rn) rn.onclick = () => { const ss = sets(), n = (prompt('Rename this set', ss[galSet].name) || '').trim(); if (!n) return; ss[galSet].name = n; saveSets(ss); };
-  const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = () => { const ss = sets(); if (ss[galSet].files.length && !confirm(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };
+  const rn = document.querySelector('[data-grenset]'); if (rn) rn.onclick = async () => { const ss = sets(), n = (await askText('Rename this set', ss[galSet].name) || '').trim(); if (!n) return; ss[galSet].name = n; saveSets(ss); };
+  const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = async () => { const ss = sets(); if (ss[galSet].files.length && !await ask(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };
   if (phSel.g !== g.id) { phSel.g = g.id; phSel.ids.clear(); }
   const togglePh = id => { if (phSel.ids.has(id)) phSel.ids.delete(id); else phSel.ids.add(id); render(); };
   document.querySelectorAll('[data-ph]').forEach(f => f.onclick = () => (phSel.ids.size ? togglePh(f.dataset.ph) : photoSheet(g.id, f.dataset.ph)));
@@ -2558,7 +2561,7 @@ galView.after = () => {
   const mv = $('pbmv'); if (mv) mv.onchange = () => { if (mv.value === '') return; const to = +mv.value, ss = sets(), moving = ss[galSet].files.filter(x => phSel.ids.has(x.id)); ss[galSet].files = ss[galSet].files.filter(x => !phSel.ids.has(x.id)); ss[to].files.push(...moving); ss[to].files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })); phSel.ids.clear(); saveSets(ss); toast(`Moved ${moving.length} to ${ss[to].name}`, 'ok'); };
   pon('pbdel', async () => {
     const ids = [...phSel.ids], n = ids.length;
-    if (!confirm(`Remove ${n} photo${n === 1 ? '' : 's'} from this gallery? ${n === 1 ? 'It goes' : 'They go'} to your Google Drive bin (you can restore them there for 30 days).`)) return;
+    if (!await ask(`Remove ${n} photo${n === 1 ? '' : 's'} from this gallery? ${n === 1 ? 'It goes' : 'They go'} to your Google Drive bin (you can restore them there for 30 days).`)) return;
     const cur = M.get(g.id), ss = sets(); ss.forEach(x => { x.files = x.files.filter(f => !phSel.ids.has(f.id)); });
     phSel.ids.clear(); saveSets(ss, ids.includes(cur.cover) || galleryFiles(cur).some(f => ids.includes(f.id) && f.po === cur.cover) ? { cover: (ss.flatMap(x => x.files).find(x => !x.v) || {}).id || '' } : {});
     const extra = galleryFiles(cur).filter(f => ids.includes(f.id)).flatMap(f => [f.po, f.pv]).filter(Boolean);
@@ -2632,7 +2635,7 @@ async function galUpload(gid, fileList) {
   const have = new Set(galleryFiles(M.get(gid)).map(f => String(f.n).toLowerCase())), seen = new Set();
   const dupes = files.filter(f => { const k = f.name.toLowerCase(), d = have.has(k) || seen.has(k); seen.add(k); return d; });
   if (dupes.length) {
-    const skip = confirm(`${dupes.length} of these ${dupes.length === 1 ? 'photo is' : 'photos are'} already in this gallery:\n${dupes.slice(0, 8).map(f => f.name).join('\n')}${dupes.length > 8 ? `\n…and ${dupes.length - 8} more` : ''}\n\nOK = skip them (recommended). Cancel = upload them again anyway.`);
+    const skip = await ask(`${dupes.length} of these ${dupes.length === 1 ? 'photo is' : 'photos are'} already in this gallery:\n${dupes.slice(0, 8).map(f => f.name).join('\n')}${dupes.length > 8 ? `\n…and ${dupes.length - 8} more` : ''}\n\nOK = skip them (recommended). Cancel = upload them again anyway.`);
     if (skip) { files = files.filter(f => !dupes.includes(f)); if (!files.length) return toast('Nothing new to add — all of those are already here.'); }
   }
   const setName = ((M.get(gid).sets || [])[galSet] || { name: 'Highlights' }).name;
@@ -3287,7 +3290,7 @@ settings.after = () => {
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => { localStorage.setItem(THEME, b.dataset.themeSet); applyTheme(); render(); });
   wireSkins($('main')); wireHeroPics();
   $('cpw').onclick = passwordSheet; $('rsy').onclick = () => { store.resync(); toast('Reloading…'); }; $('so3').onclick = signOut;
-  $('bklink').onclick = () => { const u = location.origin + location.pathname + '#book'; navigator.clipboard.writeText(u).then(() => toast('Booking link copied: ' + u, 'ok'), () => prompt('Booking link', u)); };
+  $('bklink').onclick = () => { const u = location.origin + location.pathname + '#book'; navigator.clipboard.writeText(u).then(() => toast('Booking link copied: ' + u, 'ok'), () => askText('Booking link', u)); };
   const save = async (patch, msg) => { try { await store.saveSettings({ ...store.settings, ...patch }); toast(msg, 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const bs = $('bs'); if (bs) bs.onclick = () => save({ business: readForm($('bf'), BF) }, 'Business details saved');
   const ns = $('ns'); if (ns) ns.onclick = () => { const d = readForm($('nf'), SF); Object.keys(d).forEach(k => d[k] === '' && delete d[k]); save({ system: { ...(store.settings.system || {}), ...d } }, 'Numbers saved'); };
@@ -3384,13 +3387,13 @@ function promoSheet() {
     };
     f.oninput = paint; f.onchange = paint; paint();
     $('prt').onclick = async () => {
-      const to = prompt('Send a test SMS to which number?', M.biz.notifyPhone || M.biz.whatsapp || ''); if (!to) return;
+      const to = await askText('Send a test SMS to which number?', M.biz.notifyPhone || M.biz.whatsapp || ''); if (!to) return;
       try { await promoSend(store, { text: f.elements.text.value, camp: 'test' + Date.now().toString(36), test: to }); toast('Test sent', 'ok'); } catch (e) { toast(e.message, 'error'); }
     };
     f.onsubmit = async e => {
       e.preventDefault();
       const l = pick(), text = f.elements.text.value.trim(); if (!l.length || text.length < 10) return;
-      if (!confirm(`Send this SMS to ${l.length} ${l.length === 1 ? 'person' : 'people'}? This uses your Arkesel credit and cannot be undone.`)) return;
+      if (!await ask(`Send this SMS to ${l.length} ${l.length === 1 ? 'person' : 'people'}? This uses your Arkesel credit and cannot be undone.`)) return;
       const camp = 'p' + Date.now().toString(36), btn = $('prs'); btn.disabled = true;
       let sent = 0, failed = 0, skipped = 0;
       try {
@@ -3476,7 +3479,7 @@ function linkCard() {
     <p class="hint">Put the Instagram link in your Instagram bio, the TikTok one in TikTok, and so on, to see which brings the most people.</p></section>`;
 }
 function linkWire() {
-  document.querySelectorAll('[data-lkcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lkcopy).then(() => toast('Copied: ' + b.dataset.lkcopy, 'ok'), () => prompt('Copy this link', b.dataset.lkcopy)));
+  document.querySelectorAll('[data-lkcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.lkcopy).then(() => toast('Copied: ' + b.dataset.lkcopy, 'ok'), () => askText('Copy this link', b.dataset.lkcopy)));
   const e = $('lkedit'); if (e) e.onclick = linkSheet;
 }
 function linkSheet() {
@@ -3563,17 +3566,17 @@ function campEdit(id) {
       clearTimeout(tm); tm = setTimeout(() => M.save('campaign', id, read()), 500);
     };
     f.oninput = paint; f.onchange = paint; paint();
-    $('cmdel').onclick = () => { if (!confirm('Move this campaign to the recycle bin?')) return; M.remove(id); close(); render(); };
+    $('cmdel').onclick = async () => { if (!await ask('Move this campaign to the recycle bin?')) return; M.remove(id); close(); render(); };
     $('cmdup').onclick = () => { const { id: _i, code: _c, _at, ...x } = { ...M.get(id), ...read() }; const nid = M.add('campaign', { ...x, name: (x.name || 'Campaign') + ' (copy)', status: 'Draft', sent: [], failN: 0, at: '' }); close(); setTimeout(() => campEdit(nid), 200); };
     $('cmgo').onclick = () => { clearTimeout(tm); M.save('campaign', id, read()); campSend(id); };
   });
 }
 /* Sending: WhatsApp one tap per person, SMS through Arkesel (server checks consent and sends each person once), email via the mail app in BCC batches. */
-function campSend(id) {
+async function campSend(id) {
   const x = M.get(id), ppl = campPeople(x), done = new Set(x.sent || []), left = ppl.filter(p => !done.has(p.id));
   const mark = ids => { const s = new Set([...(M.get(id).sent || []), ...ids]); M.save('campaign', id, { sent: [...s], status: ppl.every(p => s.has(p.id)) ? 'Sent' : 'Sending', at: new Date().toISOString() }); };
   if (x.chan === 'sms') {
-    if (!confirm(`Send this SMS to ${left.length} ${left.length === 1 ? 'client' : 'clients'}? This uses your Arkesel credit and cannot be undone.`)) return;
+    if (!await ask(`Send this SMS to ${left.length} ${left.length === 1 ? 'client' : 'clients'}? This uses your Arkesel credit and cannot be undone.`)) return;
     const camp = 'c' + String(id).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 23);
     (async () => {
       let sent = 0, failed = 0, skipped = 0; toast('Sending…');
@@ -3627,7 +3630,7 @@ async function payCard() {
     try { const r = await paySave(store, $('payf').key.value.trim()); toast(r.live ? 'Saved. Online payments are on.' : 'Saved in TEST mode.', 'ok'); payCard(); }
     catch (e) { toast(e.message, 'error'); b.disabled = false; }
   };
-  const off = $('payoff'); if (off) off.onclick = async () => { if (!confirm('Turn off online payments? The Pay buttons disappear.')) return; await payOff(store); payCard(); };
+  const off = $('payoff'); if (off) off.onclick = async () => { if (!await ask('Turn off online payments? The Pay buttons disappear.')) return; await payOff(store); payCard(); };
 }
 async function smsCard() {
   const el = $('smsb'); if (!el) return;
@@ -3645,7 +3648,7 @@ async function smsCard() {
     try { await smsSave(store, f.key.value.trim(), f.snd.value.trim(), f.tst.value.trim()); toast(f.tst.value.trim() ? 'Saved, and the test SMS was sent.' : 'Saved.', 'ok'); smsCard(); }
     catch (e) { toast(e.message, 'error'); b.disabled = false; }
   };
-  const off = $('smsoff'); if (off) off.onclick = async () => { if (!confirm('Turn off SMS codes? Galleries that need them will stop sending codes.')) return; await smsOff(store); smsCard(); };
+  const off = $('smsoff'); if (off) off.onclick = async () => { if (!await ask('Turn off SMS codes? Galleries that need them will stop sending codes.')) return; await smsOff(store); smsCard(); };
 }
 
 /* ---------- contract templates and questionnaire builder (Settings) ---------- */
@@ -3664,7 +3667,7 @@ function contractTplSheet() {
     const show = () => { sel.innerHTML = T.map((t, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join(''); f.name.value = T[cur] ? T[cur].name : ''; f.body.value = T[cur] ? T[cur].body : ''; };
     sel.onchange = () => { keep(); cur = +sel.value; show(); };
     $('ctnew').onclick = () => { keep(); T.push({ id: 'ct-' + Date.now().toString(36), name: 'New contract', body: 'This agreement is between {business} and {client} for {service} on {date}.\n\n' }); cur = T.length - 1; show(); };
-    $('ctrm').onclick = () => { if (T.length < 2) return toast('Keep at least one template.', 'error'); if (!confirm('Remove this template? Contracts already made keep their text.')) return; T.splice(cur, 1); cur = 0; show(); };
+    $('ctrm').onclick = async () => { if (T.length < 2) return toast('Keep at least one template.', 'error'); if (!await ask('Remove this template? Contracts already made keep their text.')) return; T.splice(cur, 1); cur = 0; show(); };
     $('ctsv').onclick = async () => { keep(); try { await store.saveSettings({ ...store.settings, contracts: T }); close(); toast('Contract templates saved', 'ok'); } catch (e) { toast(e.message, 'error'); } };
     show();
     return () => sh.closest('#sheet').classList.remove('wide');
@@ -3701,7 +3704,7 @@ function questTplSheet(start) {
     const show = () => { sel.innerHTML = Q.map((q, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(q.name)}</option>`).join(''); f.name.value = Q[cur].name; f.intro.value = Q[cur].intro || ''; drawQ(); };
     sel.onchange = () => { keep(); cur = +sel.value; show(); };
     $('qnew').onclick = () => { keep(); Q.push({ id: 'qn-' + Date.now().toString(36), name: 'New questionnaire', intro: '', fields: [{ q: 'Your full name', type: 'text', req: true }] }); cur = Q.length - 1; show(); };
-    $('qrm').onclick = () => { if (Q.length < 2) return toast('Keep at least one questionnaire.', 'error'); if (!confirm('Remove this questionnaire? Ones already sent keep working.')) return; Q.splice(cur, 1); cur = 0; show(); };
+    $('qrm').onclick = async () => { if (Q.length < 2) return toast('Keep at least one questionnaire.', 'error'); if (!await ask('Remove this questionnaire? Ones already sent keep working.')) return; Q.splice(cur, 1); cur = 0; show(); };
     $('qadd').onclick = () => { keep(); Q[cur].fields.push({ q: '', type: 'text', req: false }); drawQ(); };
     $('qsv').onclick = async () => {
       keep();
@@ -3754,7 +3757,7 @@ async function driveCard() {
     try { await driveConfig(store, cid, sec || undefined); toast('Saved. Now press Connect Google Drive.', 'ok'); driveCard(); } catch (e) { toast(e.message, 'error'); }
   };
   const dis = $('ddis'); if (dis) dis.onclick = async () => {
-    if (!confirm('Disconnect Google Drive? Galleries keep working for clients, but nobody can upload until you connect again.')) return;
+    if (!await ask('Disconnect Google Drive? Galleries keep working for clients, but nobody can upload until you connect again.')) return;
     try { await driveDisconnect(store); await store.resync(); toast('Disconnected'); render(); } catch (e) { toast(e.message, 'error'); }
   };
 }
@@ -3793,7 +3796,7 @@ function customSheet() {
     const read = () => sh.querySelectorAll('.cfrow').forEach(r => { const x = rows[r.dataset.kind][+r.dataset.i]; x.l = r.querySelector('[data-cf=l]').value.trim(); x.t = r.querySelector('[data-cf=t]').value; x.o = r.querySelector('[data-cf=o]').value.trim(); });
     const wire = () => {
       sh.querySelectorAll('[data-cfadd]').forEach(b => b.onclick = () => { read(); rows[b.dataset.cfadd].push({ k: Math.random().toString(36).slice(2, 8), l: '', t: 'text' }); $('cfbody').innerHTML = body(); wire(); });
-      sh.querySelectorAll('[data-cfdel]').forEach(b => b.onclick = () => { read(); const r = b.closest('.cfrow'); if (!confirm('Remove this field? Answers already saved stay in the records but are no longer shown.')) return; rows[r.dataset.kind].splice(+r.dataset.i, 1); $('cfbody').innerHTML = body(); wire(); });
+      sh.querySelectorAll('[data-cfdel]').forEach(b => b.onclick = async () => { read(); const r = b.closest('.cfrow'); if (!await ask('Remove this field? Answers already saved stay in the records but are no longer shown.')) return; rows[r.dataset.kind].splice(+r.dataset.i, 1); $('cfbody').innerHTML = body(); wire(); });
       sh.querySelectorAll('[data-cf=t]').forEach(s => s.onchange = () => { s.parentElement.querySelector('[data-cf=o]').hidden = s.value !== 'select'; });
     };
     wire();
@@ -3904,8 +3907,8 @@ function edit(kind, id, preset = {}, after) {
       const chk = () => { const d = readForm(form, FORMS.checkout); const cl = d.equip ? clashes({ ...d, id: id || '__new' }, M.L('checkout')) : []; const e = M.get(d.equip); $('clash').innerHTML = (cl.length ? `⚠️ Already booked: ${cl.map(x => `${esc(x.who || '')} ${esc(dayLabel(x.out))} → ${esc(dayLabel(x.due))}`).join('; ')}. ` : '') + (d.use === 'Rental to Client' && e ? `Rental charge: <b>${fmt(rentalCharge(d, e))}</b>` : ''); };
       form.addEventListener('input', chk); form.addEventListener('change', chk); sh.addEventListener('click', () => setTimeout(chk, 50)); chk();
     }
-    const del = $('del'); if (del) del.onclick = () => { if (!confirm(kind === 'gallery' ? 'Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).' : `Delete this ${KINDS[kind][2].toLowerCase()}? It disappears for everyone.`)) return; M.remove(id); close(); toast('Deleted'); if (kind === 'gallery' && rec.folder) trashFile(store, rec.folder).catch(() => {}); if (['booking', 'client', 'job'].includes(kind) && arg === id) go(kind === 'job' ? 'work' : kind + 's'); if (kind === 'gallery') go('gallery'); };
-    const sv = $('sv'); if (sv) sv.onclick = () => {
+    const del = $('del'); if (del) del.onclick = async () => { if (!await ask(kind === 'gallery' ? 'Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).' : `Delete this ${KINDS[kind][2].toLowerCase()}? It disappears for everyone.`)) return; M.remove(id); close(); toast('Deleted'); if (kind === 'gallery' && rec.folder) trashFile(store, rec.folder).catch(() => {}); if (['booking', 'client', 'job'].includes(kind) && arg === id) go(kind === 'job' ? 'work' : kind + 's'); if (kind === 'gallery') go('gallery'); };
+    const sv = $('sv'); if (sv) sv.onclick = async () => {
       const d = readForm(form, dataFields(kind));
       let clientId = d.client;
       if (newClient && mode === 'new') {
@@ -3926,7 +3929,7 @@ function edit(kind, id, preset = {}, after) {
           const cp = findCoupon(M.L('coupon'), d.coupon); M.save('coupon', cp.id, { uses: num(cp.uses) + 1 });
         }
       }
-      if (kind === 'client' && isNew) { const hit = findByPhone(M.L('client'), d.phone); if (hit && !confirm(`${hit.name} (${hit.code}) already has this number. Add another client anyway?`)) return; }
+      if (kind === 'client' && isNew) { const hit = findByPhone(M.L('client'), d.phone); if (hit && !await ask(`${hit.name} (${hit.code}) already has this number. Add another client anyway?`)) return; }
       let newId;
       if (isNew) newId = M.add(kind, d); else M.save(kind, id, d);
       if (kind === 'gallery' && !isNew && rec.folder && d.title && d.title !== rec.title) renameFolder(store, rec.folder, `${d.title} (${rec.code})`).catch(() => {});

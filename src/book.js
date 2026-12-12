@@ -18,6 +18,7 @@ import { shirtsPage, teeSVG } from './shirts.js';
 import { photobookPage } from './photobook.js';
 import { pricesPage } from './pricespage.js';
 import { LINK_DEFAULTS, linkHref } from './links.js';
+import { ask, tell } from './ask.js';
 
 export async function api(body) {
   const c = getConfig();
@@ -789,7 +790,7 @@ async function filmPage(el, id) {
         <div class="vda">${dl ? `<a class="btn pri" href="${esc(dl)}" target="_blank" rel="noopener">Download the film</a>` : ''}${d.studio.whatsapp ? `<a class="btn" href="https://wa.me/${esc(String(d.studio.whatsapp).replace(/\D/g, ''))}" target="_blank" rel="noopener">Message us</a>` : ''}<button class="btn" id="vdshare">Share</button></div>
         <p class="vdf">Approved by ${esc(d.ok.name)} · ${esc(whenSigned(d.ok.at))} · <button class="cglk" id="vdrev">See the review notes</button></p></div>`;
       document.getElementById('vdrev').onclick = () => { review = true; document.body.classList.remove('vdbody', 'vd-' + d.style); draw(); };
-      document.getElementById('vdshare').onclick = () => { const u = location.href; if (navigator.share) navigator.share({ title: d.title, url: u }).catch(() => {}); else navigator.clipboard.writeText(u).then(() => alert('Link copied')); };
+      document.getElementById('vdshare').onclick = () => { const u = location.href; if (navigator.share) navigator.share({ title: d.title, url: u }).catch(() => {}); else navigator.clipboard.writeText(u).then(() => tell('Link copied')); };
       return;
     }
     const c = d.cuts[cut], p = player(c.link), latest = cut === d.cuts.length - 1;
@@ -828,7 +829,7 @@ async function filmPage(el, id) {
         const raw = f.elements.t.value.trim(), t = raw ? parseT(raw) : null;
         if (raw && t === null) return (err.textContent = 'Write the time like 1:25 (minutes:seconds).');
         Object.assign(body, { text: f.elements.text.value.trim(), t });
-      } else if (!confirm(`Approve ${c.name}? This tells us the film is final.`)) return;
+      } else if (!await ask(`Approve ${c.name}? This tells us the film is final.`)) return;
       localStorage.setItem('jsg-name', name);
       btn.disabled = true;
       try { d = await api(body); draw(); } catch (er) { btn.disabled = false; err.textContent = er.message; }

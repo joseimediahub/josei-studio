@@ -15,6 +15,7 @@ import { pageHTML, coverHTML, coverSpread, coverFace, COVER_INFO, pageBg, bookGa
 import { api, visitor } from './frames.js';
 import { newAlbumDialog, studioSignedIn } from './pbsources.js';
 import { payButton, wirePay } from './pay.js';
+import { ask, askText, tell } from './ask.js';
 
 /* ---------- photos and the project, kept on this device ---------- */
 let dbp = null;
@@ -156,7 +157,7 @@ async function restore() {
 async function openBook(id) {
   await flush();
   const B = await kv('bk:' + id).catch(() => null);
-  if (!B) return alert('This book is no longer on this device.');
+  if (!B) return tell('This book is no longer on this device.');
   for (const u of [...views.values(), ...thumbs.values()]) URL.revokeObjectURL(u);
   views.clear(); thumbs.clear();
   P = { ...blank(), ...B }; cur = 0; sel = null; shuf = null; hist.list = []; hist.at = -1;
@@ -210,7 +211,7 @@ export async function photobookPage(el, id) {
     el.innerHTML = `${top(b)}<div class="pbfail"><p class="empty">Sorry, the photobook maker could not open${id === 'proof' ? ' this book' : ' the book saved on this device'}.<br><small>${esc(e.message || String(e))}</small></p>
       <p class="row"><button class="pbb" onclick="location.reload()">Try again</button>${id === 'proof' ? '' : '<button class="pbb gold" id="pbfresh">Start a new book</button>'}</p></div>`;
     const f = el.querySelector('#pbfresh');
-    if (f) f.onclick = async () => { if (!confirm('Clear the book saved on this device and start a new one?')) return; await kv('proj', null).catch(() => {}); await clearProject().catch(() => {}); await kv('cur', null).catch(() => {}); location.hash = '#photobook'; location.reload(); };
+    if (f) f.onclick = async () => { if (!await ask('Clear the book saved on this device and start a new one?')) return; await kv('proj', null).catch(() => {}); await clearProject().catch(() => {}); await kv('cur', null).catch(() => {}); location.hash = '#photobook'; location.reload(); };
   }
 }
 const wa = b => (b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '');
@@ -369,7 +370,7 @@ function bookMenu(id, e) {
     const a2 = b2.dataset.a;
     if (a2 === 'open') { if (id !== P.id) await openBook(id); location.hash = '#photobook/edit'; return; }
     if (a2 === 'ren') {
-      const t = prompt('The name of this book:', x.title || ''); if (t === null) return;
+      const t = await askText('The name of this book:', x.title || ''); if (t === null) return;
       const B = id === P.id ? P : await kv('bk:' + id); if (!B) return;
       B.title = t.trim().slice(0, 60); x.title = B.title;
       if (id === P.id) await flush(); else { await kv('bk:' + id, B); await saveIndex(); }
@@ -382,7 +383,7 @@ function bookMenu(id, e) {
     }
     if (a2 === 'del') { x.del = Date.now(); await saveIndex(); if (id === P.id) await newBook(); }
     if (a2 === 'back') { x.del = 0; await saveIndex(); }
-    if (a2 === 'gone') { if (!confirm(`Delete "${x.title || 'this book'}" for good? Its pages and the photos only it uses are taken off this device. This cannot be undone.`)) return; await purgeBook(id); }
+    if (a2 === 'gone') { if (!await ask(`Delete "${x.title || 'this book'}" for good? Its pages and the photos only it uses are taken off this device. This cannot be undone.`)) return; await purgeBook(id); }
     redraw();
   });
 }
@@ -721,14 +722,14 @@ function editor(el, b) {
         <p class="pbrh">Photo style <small>(this spread)</small></p><div class="pbfxs">${[['', 'None'], ...Object.entries(PB_FX)].map(([k, t]) => `<button data-fx="${k}" aria-pressed="${fx === k}"><span class="pbp fx-${k || 'none'}" style="aspect-ratio:1"><i class="fxb" style="left:22%;top:18%;width:56%;height:56%"></i><span class="pbs" style="left:22%;top:18%;width:56%;height:56%;background:#9aa3ad"></span><i class="fxd" style="left:22%;top:18%;width:56%;height:56%"></i></span><small>${t}</small></button>`).join('')}</div>
         <button class="pbb sm dk" id="pbfxall">Use this photo style on every page</button>
         <details class="pbother"><summary>Layouts for other photo counts</summary><div class="pblay2">${btns('o')}</div></details>`;
-      rb.querySelectorAll('[data-lo]').forEach(x => x.onclick = e => {
+      rb.querySelectorAll('[data-lo]').forEach(x => x.onclick = async e => {
         const o = lopts[+x.dataset.lo], del = e.target.closest('[data-del]');
-        if (del) { e.stopPropagation(); if (confirm(`Delete the layout "${o.name}"?`)) { myLays(myLays().filter(y => String(y.id) !== del.dataset.del)); right(); } return; }
+        if (del) { e.stopPropagation(); if (await ask(`Delete the layout "${o.name}"?`)) { myLays(myLays().filter(y => String(y.id) !== del.dataset.del)); right(); } return; }
         setLayout(pg, o.l, o.r);
       });
       $('#pbmore').onclick = () => { moreLays[N] = [...Array.from({ length: 6 }, () => randomLayout(N)), ...(moreLays[N] || [])].slice(0, 30); right(); hint('6 new layouts under "Made for you". Tap one to use it, or Make more again.'); };
       $('#pbmine').onclick = () => layoutMaker(pg);
-      $('#pbkeep').onclick = () => { const r = cleanRects(pageRects(page.l, gap(), page.r)); const name = prompt('A name for this layout:', `My layout ${myLays().length + 1}`); if (name === null) return; myLays([...myLays(), { id: Date.now(), name: name.trim().slice(0, 40) || 'My layout', r }]); right(); hint('Saved under My layouts.'); };
+      $('#pbkeep').onclick = async () => { const r = cleanRects(pageRects(page.l, gap(), page.r)); const name = await askText('A name for this layout:', `My layout ${myLays().length + 1}`); if (name === null) return; myLays([...myLays(), { id: Date.now(), name: name.trim().slice(0, 40) || 'My layout', r }]); right(); hint('Saved under My layouts.'); };
       rb.querySelectorAll('[data-fx]').forEach(x => x.onclick = () => { pagesOn().forEach(i => { if (x.dataset.fx) P.pages[i].fx = x.dataset.fx; else delete P.pages[i].fx; }); done(`Photo style: ${PB_FX[x.dataset.fx] || 'none'}`); });
       $('#pbfxall').onclick = () => { P.pages.forEach(p => { if (fx) p.fx = fx; else delete p.fx; }); done('Photo style on every page', true); };
       const setSp = (v, label) => {
@@ -1298,9 +1299,9 @@ async function proofPage(el, b, code) {
     };
     const ok = el.querySelector('#pfok');
     if (ok) ok.onclick = async () => {
-      const who = (localStorage.getItem('jsg-name') || '').trim() || prompt('Your name, please') || '';
-      if (!confirm('Approve this book for printing? After this we print it exactly as it is.')) return;
-      try { const r = await api({ a: 'papprove', code, by: who }); d.ok = r.ok; draw(); } catch (x) { alert(x.message); }
+      const who = (localStorage.getItem('jsg-name') || '').trim() || await askText('Your name, please') || '';
+      if (!await ask('Approve this book for printing? After this we print it exactly as it is.')) return;
+      try { const r = await api({ a: 'papprove', code, by: who }); d.ok = r.ok; draw(); } catch (x) { tell(x.message); }
     };
   };
   draw();
