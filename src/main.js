@@ -3240,7 +3240,7 @@ rates.after = () => {
   const ctx = { M, open, close, toast };
   const a = $('rsend'); if (a) a.onclick = () => sendSheet(ctx);
   const b = $('rprice'); if (b) b.onclick = () => priceSheet(ctx);
-  const l = $('rload'); if (l) l.onclick = () => { if (importCards(M, toast)) render(); };
+  const l = $('rload'); if (l) l.onclick = () => importCards(M, toast, { ...ctx, after: render });
 };
 function settings() {
   const admin = A() === 'admin', biz = M.biz, S = M.S, theme = localStorage.getItem(THEME) || 'light';

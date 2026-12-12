@@ -11,13 +11,23 @@ async function copy(text, toast) { try { await navigator.clipboard.writeText(tex
 export const missing = rates => { const have = new Set(rates.map(r => r.key).filter(Boolean)); return ITEMS.filter(i => !have.has(i.key)); };
 
 /** Add the missing rate card items as rate rows (George's own rows stay as they are). */
-export function importCards(M, toast) {
+export function importCards(M, toast, ctx) {
   const todo = missing(M.L('rate'));
   if (!todo.length) { toast('All the jOsei rate cards are already in your price list.', 'ok'); return 0; }
   const cards = [...new Set(todo.map(i => CARDS[i.card].short))].join(', ');
-  if (!confirm(`Add ${todo.length} prices from the jOsei rate cards (${cards}) to your price list?\n\nYour own packages stay as they are. You can change or switch off any price afterwards.`)) return 0;
+  // asked in the app's own window: some phones and installed apps block the browser's confirm() without showing it
+  if (ctx) {
+    ctx.open(`<div class="sh"><h2>Add the rate cards</h2><button class="x" data-close>✕</button></div>
+      <p>Add <b>${todo.length} prices</b> from the jOsei rate cards to your price list?</p><p class="hint">${esc(cards)}</p>
+      <p class="hint">Your own packages stay as they are. You can change or switch off any price afterwards.</p>
+      <div class="row" style="gap:8px;margin-top:12px"><button class="btn pri" id="rimpok">Add ${todo.length} prices</button><button class="btn" data-close>Cancel</button></div>`,
+    sh => { sh.querySelectorAll('[data-close]').forEach(b => b.onclick = ctx.close); document.getElementById('rimpok').onclick = () => { addAll(M, todo); ctx.close(); toast(`Added ${todo.length} prices. They save to the server in the next minute or two; keep the app open.`, 'ok'); ctx.after && ctx.after(); }; });
+    return 0;
+  }
+  addAll(M, todo); toast(`Added ${todo.length} prices`, 'ok'); return todo.length;
+}
+function addAll(M, todo) {
   for (const i of todo) M.add('rate', { key: i.key, card: i.card, cat: i.cat, name: i.name, price: i.price, unit: i.unit, incl: i.incl, active: 'Yes' });
-  toast(`Added ${todo.length} prices`, 'ok'); return todo.length;
 }
 
 /** The "Send a rate card" sheet. ctx: { M, open, close, toast, client } */
