@@ -11,7 +11,7 @@ import { getConfig } from './store.js';
 import { esc, fmt } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
 import { FONT_CSS, mosaicCls } from './gthemes.js';
-import { wmHTML } from './gwm.js';
+import { wmHTML, wmStamp } from './gwm.js';
 import { payButton, wirePay, startPay } from './pay.js';
 import { bookPrice } from './logic.js';
 import { askText } from './ask.js';
@@ -185,7 +185,10 @@ export async function galleryPage(el, slug) {
   const setFiles = () => (st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const shown = () => (st.not ? setFiles().filter(x => !favs.has(x.id)) : st.only ? all.filter(x => favs.has(x.id)) : st.set === -1 && faceIds ? all.filter(x => faceIds.has(x.id)) : (sets[st.set] || { files: [] }).files);
   const limit = +d.flimit || 0;
-  const wmark = d.wm ? wmHTML({ text: d.wm, img: d.wmImg, type: d.wmType, scale: d.wmScale, op: d.wmOp, pos: d.wmPos }) : '';
+  const wmO = d.wm ? { text: d.wm, img: d.wmImg, type: d.wmType, scale: d.wmScale, op: d.wmOp, pos: d.wmPos, font: d.wmFont, color: d.wmColor } : null;
+  const wmark = wmO ? wmHTML(wmO) : '';
+  // Web-size downloads carry the watermark too when the studio turned that on (originals and high resolution stay clean).
+  const stampSz = sz => !!(wmO && d.wmDl) && sz !== 'orig' && +sz < 3000;
 
   el.innerHTML = hero(titleBlock('<button class="cgb" id="vg">View gallery</button>'), d.cover)
     + `<div class="cgbar" id="bar"><div><b>${esc(d.title)}</b><small>${esc(d.biz.name)}</small></div><span class="cgic">
@@ -322,7 +325,7 @@ export async function galleryPage(el, slug) {
   };
   const sizeUrl = (id, size) => (size === 'orig' ? ORIG(rid(id)) : LHD(rid(id), +size || 2048));
   const sizes = d.sizes && d.sizes.length ? d.sizes : ['orig'];
-  const sizeName = s => (s === 'orig' ? 'Original (full quality)' : s >= 3000 ? `High resolution (${s}px)` : `Web size (${s}px)`);
+  const sizeName = s => (s === 'orig' ? 'Original (full quality)' : s >= 3000 ? `High resolution (${s}px)` : `Web size (${s}px)${stampSz(s) ? ' · with our watermark' : ''}`);
   let size = sizes[0];
   const blobs = new Map();
   const fetchFile = async (id, sz = size) => {
@@ -331,7 +334,7 @@ export async function galleryPage(el, slug) {
       // Google slows down very busy visitors (429): wait a little and try again.
       for (let i = 0; i < 4; i++) {
         const r = await fetch(sizeUrl(id, sz)).catch(() => null);
-        if (r && r.ok) return r.blob();
+        if (r && r.ok) { const b = await r.blob(); return stampSz(sz) ? wmStamp(b, wmO) : b; }
         await new Promise(res => setTimeout(res, 1500 * 2 ** i));
       }
       throw new Error('Google is busy. Please try again in a minute.');

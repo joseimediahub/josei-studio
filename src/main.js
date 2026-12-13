@@ -14,7 +14,7 @@ import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES } from './book.
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts, TCOL } from './gmock.js';
-import { wmHTML, WM_POS } from './gwm.js';
+import { wmHTML, WM_POS, WM_FONTS, WM_COLORS } from './gwm.js';
 import { LINK_DEFAULTS, LINK_SOURCES } from './links.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 import { GREET } from './defaults.js';
@@ -2394,8 +2394,8 @@ const WMPOS = [['lr', 'Lower right'], ['ll', 'Lower left'], ['c', 'Centre'], ['t
 function galQuick(g, selNew) {
   const isNew = !g, x = g || { ...(store.settings.gdef || {}), sel: selNew ? 'Yes' : 'No' }, sel = x.sel === 'Yes';
   const wmName = x.wmText || M.biz.short || M.biz.name || 'jOsei';
-  const logo = (store.settings.system || {}).wmImg || '';
-  const wmVal = x.wm === 'Yes' ? (x.wmType === 'image' && logo ? 'i:' : 't:') + (x.wmPos || 'lr') : '';
+  const logo = wmLogo(), sw = studioWm();
+  const wmVal = x.wm === 'Yes' ? (x.wmType === 'image' && logo ? 'i:' : 't:') + (x.wmPos || 'lr') : x.wm === 'No' ? 'none' : 's';
   const cl = M.L('client').filter(c => c.name).sort((a, b) => a.name.localeCompare(b.name));
   const cNow = x.client ? M.client(x.client) : null;
   open(`<div class="sh"><div><p class="pfk" style="margin:0">${isNew ? 'NEW ' : ''}${sel ? 'SELECTION' : 'DELIVERY'} GALLERY</p><h2>${isNew ? 'Create the gallery' : 'Quick edit'}</h2></div><button class="x" data-close aria-label="Close">×</button></div>
@@ -2403,7 +2403,7 @@ function galQuick(g, selNew) {
       <label class="fld wide"><span>Gallery name</span><input name="title" required maxlength="80" placeholder="e.g. Jessie & Ryan" value="${esc(x.title || '')}"></label>
       <label class="fld"><span>Event date</span><input name="date" type="date" value="${esc(x.date || '')}"></label>
       <label class="fld"><span>Client (optional)</span><input name="client" list="gqcl" autocomplete="off" placeholder="Type a name" value="${esc(cNow ? `${cNow.name} (${cNow.code})` : '')}"><datalist id="gqcl">${cl.map(c => `<option value="${esc(`${c.name} (${c.code})`)}"></option>`).join('')}</datalist></label>
-      <label class="fld wide"><span>Watermark</span><select name="wm"><option value="">No watermark</option>${logo ? WMPOS.map(([v, l]) => `<option value="i:${v}"${wmVal === 'i:' + v ? ' selected' : ''}>Your logo · ${l}</option>`).join('') : ''}${WMPOS.map(([v, l]) => `<option value="t:${v}"${wmVal === 't:' + v ? ' selected' : ''}>${esc(wmName)} (text) · ${l}</option>`).join('')}</select><small class="hint">Shows while clients look. Downloads stay clean.${logo ? '' : ' To use your logo, upload it in Design → Watermark.'}</small></label>
+      <label class="fld wide"><span>Watermark</span><select name="wm"><option value="s"${wmVal === 's' ? ' selected' : ''}>Studio watermark${sw.on === 'Yes' ? '' : ' (off in Settings)'}</option><option value="none"${wmVal === 'none' ? ' selected' : ''}>No watermark</option>${logo ? WMPOS.map(([v, l]) => `<option value="i:${v}"${wmVal === 'i:' + v ? ' selected' : ''}>This gallery: your logo · ${l}</option>`).join('') : ''}${WMPOS.map(([v, l]) => `<option value="t:${v}"${wmVal === 't:' + v ? ' selected' : ''}>This gallery: ${esc(wmName)} (text) · ${l}</option>`).join('')}</select><small class="hint">Shows while clients look. Set the studio watermark in Settings → Gallery watermark.</small></label>
       ${sel ? `<label class="fld"><span>Photos included</span><input name="selMax" type="number" min="0" inputmode="numeric" placeholder="e.g. 40" value="${esc(x.selMax || '')}"></label><label class="fld"><span>Choose by</span><input name="selDue" type="date" value="${esc(x.selDue || '')}"></label>` : ''}
     </form>
     <div class="fa">${isNew ? '' : '<button class="btn l" id="gqall">All settings</button>'}<button class="btn" data-close>Cancel</button><button class="btn pri" id="gqok">${isNew ? 'Create gallery' : 'Save'}</button></div>`, sh => {
@@ -2415,7 +2415,7 @@ function galQuick(g, selNew) {
       const cv = F.client.value.trim(), code = (cv.match(/\(([A-Z]+-\d+)\)\s*$/) || [])[1];
       const c = code ? cl.find(y => y.code === code) : cl.find(y => y.name.toLowerCase() === cv.toLowerCase());
       if (cv && !c) { toast('Pick the client from the list, or leave it empty', 'error'); F.client.focus(); return; }
-      const d = { title: F.title.value.trim(), date: F.date.value, client: c ? c.id : '', wm: F.wm.value ? 'Yes' : 'No', ...(F.wm.value ? { wmPos: F.wm.value.slice(2), wmType: F.wm.value[0] === 'i' ? 'image' : 'text' } : {}) };
+      const d = { title: F.title.value.trim(), date: F.date.value, client: c ? c.id : '', wm: F.wm.value === 's' ? '' : F.wm.value === 'none' ? 'No' : 'Yes', ...(/^[it]:/.test(F.wm.value) ? { wmPos: F.wm.value.slice(2), wmType: F.wm.value[0] === 'i' ? 'image' : 'text' } : {}) };
       if (sel) Object.assign(d, { selMax: F.selMax.value, selDue: F.selDue.value });
       if (isNew) { const id = M.add('gallery', { ...d, sel: sel ? 'Yes' : 'No', pub: 'No' }); close(); toast('Gallery created. Add the photos next.', 'ok'); go('gal', id); }
       else { M.save('gallery', g.id, d); close(); toast('Saved', 'ok'); }
@@ -2496,7 +2496,7 @@ function galView() {
   const wa = galShare(g), up = ups[g.id];
   const people = Object.entries(st.fav || {}).map(([vid, p]) => ({ ...p, vid })).filter(p => (p.ids || []).length);
   const byId = new Map(all.map(f => [f.id, f]));
-  const flags = [g.reg && (g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone'), g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' && 'Watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', (g.lock === 'Yes' || g.lock === 'dl') && (bal > 0 ? (g.lock === 'dl' ? 'Downloads locked: balance due' : 'Locked: balance due') : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
+  const flags = [g.reg === 'email' ? 'Registration: name, phone, email' : 'Registration: name, phone', g.shop === 'Yes' && 'Prints on sale', g.wm === 'Yes' ? 'Own watermark' : g.wm !== 'No' && studioWm().on === 'Yes' && 'Studio watermark', g.pin && 'Password', g.dl === 'No' ? 'No downloads' : g.dpin ? 'Download PIN' : 'Downloads on', (g.lock === 'Yes' || g.lock === 'dl') && (bal > 0 ? (g.lock === 'dl' ? 'Downloads locked: balance due' : 'Locked: balance due') : 'Paid, unlocked'), g.expire && 'Ends ' + dayLabel(g.expire)].filter(Boolean);
   const cvb = `<button class="gcvb" id="gcvb"${ed ? '' : ' disabled'} aria-label="Change cover">${g.cover ? tImg(g.cover, 480) : '<em>No cover yet</em>'}${ed ? `<span>${ic('edit')}Change cover</span>` : ''}</button>`;
   return `<div class="ph"><div class="gphl">${cvb}<div><button class="more" data-go="gallery">← Galleries</button><h1>${esc(g.title || 'Untitled')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(g.code || '')}</small> ${g.pub === 'No' ? chip('c-amber', 'Draft') : chip('c-green', 'Published')}</h1><p class="sub">${esc([c && c.name, g.date && dayLabel(g.date, true)].filter(Boolean).join(' · '))}</p></div></div>
     <div class="row"><a class="btn" href="${galPreview(g)}" target="_blank" rel="noopener">${ic('eye')}Preview</a><button class="btn" id="gshare">${ic('link')}Share</button><button class="btn" id="greel" title="Make a 9:16 video for Instagram, TikTok or Status">${ic('cam')}Reel</button>${ed && g.pub === 'No' ? `<button class="btn pri" id="gpub">Publish</button>` : wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}Send</a>` : ''}<button class="btn" id="gqr">QR code</button>${all.length ? `<button class="btn" id="gdlall"${driveOn() ? "" : " disabled title=\"Connect Google Drive first\""}>${ic("up")}Download all <small>(${all.length})</small></button>` : ""}${ed ? `<button class="btn" id="gthm">🎨 Design</button>` : ''}${ed ? `<button class="btn" data-edit="${g.id}">${ic('set')}Settings</button>` : ''}</div></div>
@@ -2994,6 +2994,73 @@ function frameView(f) {
 }
 
 /* ---------- QR code for a gallery (print it for events) ---------- */
+/* ---------- Watermarks: one studio watermark (Settings) that every gallery uses, unless the gallery picks its own or none ---------- */
+const wmLogo = () => (store.settings.system || {}).wmImg || '';
+const studioWm = () => (store.settings.system || {}).wm || {};
+const wmOptsOf = x => ({ text: x.wmText || M.biz.name || 'jOsei Media', img: wmLogo(), type: x.wmType || 'text', scale: +x.wmScale || 15, op: +x.wmOp || 55, pos: x.wmPos || 'lr', font: x.wmFont || 'sans', color: x.wmColor || 'white' });
+const wmPrev = (src, o) => `<div class="wmpv${src ? '' : ' wmpv0'}">${src ? `<img src="${esc(src)}" alt="">` : ''}${o ? wmHTML(o) : ''}</div>`;
+function wmControls(x) {
+  const w = wmOptsOf(x);
+  return `<div class="row" style="gap:6px" role="group" aria-label="Watermark type"><button class="chip${w.type !== 'image' ? ' on' : ''}" data-wt="text">Text</button><button class="chip${w.type === 'image' ? ' on' : ''}" data-wt="image">Logo image</button></div>
+    ${w.type === 'image' ? `<div class="row" style="gap:10px;align-items:center;margin:10px 0">${w.img ? `<img class="wmlogo" src="${w.img}" alt="Your watermark logo">` : '<span class="hint">No logo yet.</span>'}<label class="btn sm">${ic('up')}${w.img ? 'Change logo' : 'Upload logo'}<input type="file" id="wmfile" accept="image/png,image/webp,image/jpeg" hidden></label></div><p class="hint">A PNG with a see-through background works best. One logo is shared by all galleries.</p>`
+      : `<label class="fld wide" style="margin-top:10px"><span>Watermark text</span><input id="wmtx" value="${esc(x.wmText || '')}" placeholder="${esc(M.biz.name || 'jOsei Media')}" maxlength="60"></label>
+    <p class="hint">Font</p><div class="row" style="gap:6px;flex-wrap:wrap" role="group" aria-label="Watermark font">${WM_FONTS.map(([id, n, css]) => `<button class="chip${w.font === id ? ' on' : ''}" data-wf="${id}" aria-pressed="${w.font === id}" style="font-family:${css.replace(/"/g, "'")}">${n}</button>`).join('')}</div>
+    <p class="hint" style="margin-top:8px">Colour</p><div class="row" style="gap:6px" role="group" aria-label="Watermark colour">${WM_COLORS.map(([id, n, c]) => `<button class="chip wmcol${w.color === id ? ' on' : ''}" data-wc="${id}" aria-pressed="${w.color === id}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>`}
+    <label class="fld wide" style="margin-top:8px"><span>Size <b id="wmsv">${w.scale}%</b></span><input type="range" id="wmsc" min="5" max="60" value="${w.scale}"></label>
+    <label class="fld wide"><span>Opacity <b id="wmov">${w.op}%</b></span><input type="range" id="wmop" min="10" max="100" value="${w.op}"></label>
+    <p class="hint">Position</p><div class="wmgrid" role="group" aria-label="Watermark position">${WM_POS.map(p => `<button class="${w.pos === p ? 'on' : ''}" data-wp="${p}" aria-label="${p}" aria-pressed="${w.pos === p}"><i></i></button>`).join('')}</div>
+    <button class="chip${w.pos === 'tile' ? ' on' : ''}" data-wp="tile" style="margin-top:8px">Repeat across the photo</button>`;
+}
+/** Wire wmControls. get(): the record being edited; save(patch): save and redraw; later(patch): save after a pause; show(opts): redraw only the preview. */
+function wireWm(s, { get, save, later, show }) {
+  s.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => save({ wmType: b.dataset.wt }));
+  s.querySelectorAll('[data-wp]').forEach(b => b.onclick = () => save({ wmPos: b.dataset.wp }));
+  s.querySelectorAll('[data-wf]').forEach(b => b.onclick = () => save({ wmFont: b.dataset.wf }));
+  s.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => save({ wmColor: b.dataset.wc }));
+  let live = {};
+  const tx = s.querySelector('#wmtx'); if (tx) tx.oninput = () => { live.wmText = tx.value.trim(); later({ wmText: live.wmText }); show(wmOptsOf({ ...get(), ...live })); };
+  [['wmsc', 'wmScale', 'wmsv'], ['wmop', 'wmOp', 'wmov']].forEach(([id, key, lab]) => { const r = s.querySelector('#' + id); if (r) r.oninput = () => { s.querySelector('#' + lab).textContent = r.value + '%'; live[key] = +r.value; show(wmOptsOf({ ...get(), ...live })); later({ [key]: +r.value }); }; });
+  const f = s.querySelector('#wmfile'); if (f) f.onchange = async () => {
+    const file = f.files[0]; if (!file) return;
+    try {
+      const bmp = await createImageBitmap(file), k = Math.min(1, 600 / bmp.width), c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      let url = c.toDataURL('image/png'); if (url.length > 140000) url = c.toDataURL('image/webp', 0.85);
+      if (url.length > 140000) return toast('That logo is too detailed. Please use a smaller, simpler PNG.', 'error');
+      await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), wmImg: url } });
+      save({ wmType: 'image' }); toast('Watermark logo saved', 'ok');
+    } catch (e) { toast('Could not read that image: ' + e.message, 'error'); }
+  };
+}
+/** Settings → Gallery watermark: the studio's own watermark, like Pixieset's default watermark. */
+function studioWmSheet() {
+  const sample = (() => { for (const g of M.L('gallery')) { const f = photoFiles(g)[0]; if (f) return thumb(f.id, 1200); } return ''; })();
+  const put = patch => store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), wm: { ...studioWm(), ...patch } } });
+  let pend = {}, tmr = null;
+  const flush = () => { clearTimeout(tmr); const p = pend; pend = {}; return Object.keys(p).length ? put(p).catch(e => toast(e.message, 'error')) : Promise.resolve(); };
+  const later = patch => { Object.assign(pend, patch); clearTimeout(tmr); tmr = setTimeout(flush, 500); };
+  const body = () => {
+    const w = studioWm(), on = w.on === 'Yes';
+    return `<div class="wmset"><div>
+      <label class="chk" style="margin-bottom:12px"><input type="checkbox" id="swon"${on ? ' checked' : ''}> Show this watermark on client galleries</label>
+      <div class="${on ? '' : 'dsoff'}">${wmControls(w)}
+      <label class="chk" style="margin-top:14px"><input type="checkbox" id="swdl"${w.wmDl === 'Yes' ? ' checked' : ''}> Also add it to web-size downloads <small class="hint">(original and high-resolution files stay clean)</small></label></div>
+      <p class="hint" style="margin-top:12px">Every gallery uses this, unless you choose “This gallery’s own” or “None” in that gallery’s Design → Watermark.</p></div>
+      <div id="swpv">${wmPrev(sample, on ? wmOptsOf(w) : null)}</div></div>`;
+  };
+  const paint = () => { const b = $('swbody'); if (!b) return; b.innerHTML = body(); wire(b); };
+  const save = patch => flush().then(() => put(patch)).then(paint, e => toast(e.message, 'error'));
+  function wire(b) {
+    b.querySelector('#swon').onchange = e => save({ on: e.target.checked ? 'Yes' : 'No' });
+    b.querySelector('#swdl').onchange = e => save({ wmDl: e.target.checked ? 'Yes' : 'No' });
+    wireWm(b, { get: studioWm, save, later, show: o => { b.querySelector('#swpv').innerHTML = wmPrev(sample, o); } });
+  }
+  open(`<div class="sh"><h2>Gallery watermark</h2><button class="x" data-close aria-label="Close">×</button></div><div id="swbody"></div>`, s => {
+    s.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { flush(); close(); if (view === 'settings') render(); });
+    paint();
+  });
+}
+
 /* ---------- Design studio (Pixieset-style): looks, cover, typography, colour, grid and watermark, with a live preview ---------- */
 let dsnSec = 'looks', dsnDev = 'desk';
 function designStudio(g0) {
@@ -3002,8 +3069,7 @@ function designStudio(g0) {
   const G = () => M.get(gid) || g0;
   const title = () => G().title || 'Your gallery', date = () => (G().date ? dayLabel(G().date) : undefined);
   const look = () => { const g = G(); return { cstyle: g.cstyle || 'center', font: g.font || 'sans', theme: g.theme || 'light', grid: g.grid || 'justified' }; };
-  const sysImg = () => (store.settings.system || {}).wmImg || '';
-  const wmOpts = () => { const g = G(); return { text: g.wmText || M.biz.name || 'jOsei Media', img: sysImg(), type: g.wmType || 'text', scale: +g.wmScale || 15, op: +g.wmOp || 55, pos: g.wmPos || 'lr' }; };
+  const wmOpts = () => { const g = G(); return g.wm === 'Yes' ? wmOptsOf(g) : g.wm !== 'No' && studioWm().on === 'Yes' ? wmOptsOf(studioWm()) : null; };
   const SECS = [['looks', 'Looks', 'star'], ['cover', 'Cover', 'gallery'], ['type', 'Typography', 'edit'], ['colour', 'Colour', 'tag'], ['grid', 'Grid', 'copy'], ['wm', 'Watermark', 'pin']];
   const mini = (v, label, attr, on) => `<button class="dsc${on ? ' on' : ''}" ${attr} aria-pressed="${on}">${themeMock({ ...look(), ...v }, ph, title(), date())}<span>${esc(label)}</span></button>`;
   const options = () => {
@@ -3014,19 +3080,13 @@ function designStudio(g0) {
     if (dsnSec === 'type') return `<div class="dsf">${GFONTS.map(([id, name]) => `<button class="dsft${L.font === id ? ' on' : ''}" data-k="font" data-v="${id}" aria-pressed="${L.font === id}"><b style="font-family:${FONT_FACE[id] || 'inherit'}">${esc(title())}</b><small>${esc(name)}</small></button>`).join('')}</div>`;
     if (dsnSec === 'colour') return `<div class="dsk">${GCOLORS.map(([id, name]) => { const [bg, fg, ac] = TCOL[id] || TCOL.light; return `<button class="dskc${L.theme === id ? ' on' : ''}" data-k="theme" data-v="${id}" aria-pressed="${L.theme === id}"><i style="background:${bg};color:${fg};border-color:${ac || fg}">Aa<em style="background:${ac || fg}"></em></i><span>${esc(name)}</span></button>`; }).join('')}</div>`;
     if (dsnSec === 'grid') return `<div class="dsg">${GGRIDS.map(([id, name]) => mini({ grid: id }, name, `data-k="grid" data-v="${id}"`, L.grid === id)).join('')}</div>`;
-    const w = wmOpts(), on = g.wm === 'Yes';
-    return `<label class="chk" style="margin-bottom:10px"><input type="checkbox" id="wmon"${on ? ' checked' : ''}> Show a watermark while clients view the photos <small class="hint">(downloads stay clean)</small></label>
-      <div class="${on ? '' : 'dsoff'}">
-      <div class="row" style="gap:6px" role="group" aria-label="Watermark type"><button class="chip${w.type !== 'image' ? ' on' : ''}" data-wt="text">Text</button><button class="chip${w.type === 'image' ? ' on' : ''}" data-wt="image">Logo image</button></div>
-      ${w.type === 'image' ? `<div class="row" style="gap:10px;align-items:center;margin:10px 0">${w.img ? `<img class="wmlogo" src="${w.img}" alt="Your watermark logo">` : '<span class="hint">No logo yet.</span>'}<label class="btn sm">${ic('up')}${w.img ? 'Change logo' : 'Upload logo'}<input type="file" id="wmfile" accept="image/png,image/webp,image/jpeg" hidden></label></div><p class="hint">A PNG with a see-through background works best. One logo is shared by all galleries.</p>`
-        : `<label class="fld wide" style="margin-top:10px"><span>Watermark text</span><input id="wmtx" value="${esc(g.wmText || '')}" placeholder="${esc(M.biz.name || 'jOsei Media')}" maxlength="60"></label>`}
-      <label class="fld wide"><span>Size <b id="wmsv">${w.scale}%</b></span><input type="range" id="wmsc" min="5" max="60" value="${w.scale}"></label>
-      <label class="fld wide"><span>Opacity <b id="wmov">${w.op}%</b></span><input type="range" id="wmop" min="10" max="100" value="${w.op}"></label>
-      <p class="hint">Position</p><div class="wmgrid" role="group" aria-label="Watermark position">${WM_POS.map(p => `<button class="${w.pos === p ? 'on' : ''}" data-wp="${p}" aria-label="${p}" aria-pressed="${w.pos === p}"><i></i></button>`).join('')}</div>
-      <button class="chip${w.pos === 'tile' ? ' on' : ''}" data-wp="tile" style="margin-top:8px">Repeat across the photo</button></div>`;
+    const src = g.wm === 'Yes' ? 'own' : g.wm === 'No' ? 'none' : 'studio', sw = studioWm();
+    return `<p class="hint">Watermark on this gallery's photos <small>(full-size downloads stay clean)</small></p>
+      <div class="row" style="gap:6px;flex-wrap:wrap" role="group" aria-label="Watermark for this gallery">${[['studio', 'Studio watermark'], ['own', 'This gallery’s own'], ['none', 'None']].map(([v, l]) => `<button class="chip${src === v ? ' on' : ''}" data-wsrc="${v}" aria-pressed="${src === v}">${l}</button>`).join('')}</div>
+      ${src === 'studio' ? `<p class="hint" style="margin-top:10px">${sw.on === 'Yes' ? 'Uses the studio watermark from Settings → Gallery watermark.' : 'The studio watermark is off. Turn it on in Settings → Gallery watermark, or choose “This gallery’s own”.'}</p>` : src === 'own' ? `<div style="margin-top:12px">${wmControls(g)}</div>` : ''}`;
   };
   const preview = () => {
-    if (dsnSec === 'wm') { const p = ph[1] || ph[0]; return `<div class="wmpv"><img src="${p ? esc(p.src) : ''}" alt="">${G().wm === 'Yes' ? wmHTML(wmOpts()) : ''}</div>`; }
+    if (dsnSec === 'wm') { const p = ph[1] || ph[0]; return wmPrev(p && p.src, wmOpts()); }
     return themeMock(look(), ph, title(), date());
   };
   const paint = () => {
@@ -3038,27 +3098,12 @@ function designStudio(g0) {
   };
   const save = (patch, quiet) => { M.save('gallery', gid, patch); if (!quiet) paint(); else sh().querySelector('.dsnv').innerHTML = preview(); };
   const sh = () => $('sheet');
-  let tmr = null; const later = patch => { clearTimeout(tmr); tmr = setTimeout(() => M.save('gallery', gid, patch), 400); };
+  let tmr = null, pend = {}; const later = patch => { Object.assign(pend, patch); clearTimeout(tmr); tmr = setTimeout(() => { const p = pend; pend = {}; M.save('gallery', gid, p); }, 400); };
   function wire(s) {
     s.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { const t = GTHEMES.find(x => x[0] === b.dataset.th); save({ cstyle: t[2], font: t[3], theme: t[4], grid: t[5] }); });
     s.querySelectorAll('[data-k]').forEach(b => b.onclick = () => save({ [b.dataset.k]: b.dataset.v }));
-    const on = $('wmon'); if (on) on.onchange = () => save({ wm: on.checked ? 'Yes' : 'No' });
-    s.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => save({ wmType: b.dataset.wt }));
-    s.querySelectorAll('[data-wp]').forEach(b => b.onclick = () => save({ wmPos: b.dataset.wp }));
-    const tx = $('wmtx'); if (tx) tx.oninput = () => { const v = tx.value.trim(); later({ wmText: v }); const o = { ...wmOpts(), text: v || M.biz.name || 'jOsei Media' }; s.querySelector('.dsnv').innerHTML = `<div class="wmpv"><img src="${esc((ph[1] || ph[0] || {}).src || '')}" alt="">${G().wm === 'Yes' ? wmHTML(o) : ''}</div>`; };
-    const range = (id, key, lab) => { const r = $(id); if (!r) return; r.oninput = () => { $(lab).textContent = r.value + '%'; const o = { ...wmOpts(), [key === 'wmScale' ? 'scale' : 'op']: +r.value }; s.querySelector('.dsnv').innerHTML = `<div class="wmpv"><img src="${esc((ph[1] || ph[0] || {}).src || '')}" alt="">${G().wm === 'Yes' ? wmHTML(o) : ''}</div>`; later({ [key]: +r.value }); }; };
-    range('wmsc', 'wmScale', 'wmsv'); range('wmop', 'wmOp', 'wmov');
-    const f = $('wmfile'); if (f) f.onchange = async () => {
-      const file = f.files[0]; if (!file) return;
-      try {
-        const bmp = await createImageBitmap(file), k = Math.min(1, 600 / bmp.width), c = document.createElement('canvas');
-        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        let url = c.toDataURL('image/png'); if (url.length > 140000) url = c.toDataURL('image/webp', 0.85);
-        if (url.length > 140000) return toast('That logo is too detailed. Please use a smaller, simpler PNG.', 'error');
-        await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), wmImg: url } });
-        save({ wmType: 'image' }); toast('Watermark logo saved', 'ok');
-      } catch (e) { toast('Could not read that image: ' + e.message, 'error'); }
-    };
+    s.querySelectorAll('[data-wsrc]').forEach(b => b.onclick = () => save({ wm: { studio: '', own: 'Yes', none: 'No' }[b.dataset.wsrc] }));
+    wireWm(s, { get: G, save, later, show: o => { s.querySelector('.dsnv').innerHTML = wmPrev((ph[1] || ph[0] || {}).src, o); } });
   }
   open(`<div class="sh"><h2>Design · ${esc(title())}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <div class="dsn">
@@ -3351,6 +3396,7 @@ function settings() {
     ${admin ? `<section class="card mb"><h2>Business details <small>printed on quotations, invoices and receipts</small></h2><form class="form" id="bf">${BF.map(f => field(f, biz[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="bs">Save business details</button></div></section>
     <section class="card mb"><h2>Studio numbers</h2><form class="form" id="nf">${SF.map(f => field(f, S[f[0]], ctx())).join('')}</form><div class="fa"><button class="btn pri" id="ns">Save numbers</button></div></section>
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
+    <section class="card mb"><h2>Gallery watermark <small>your logo or name on client photos</small></h2><div class="row" style="align-items:center;gap:10px"><span class="hint" style="flex:1;margin:0">${studioWm().on === 'Yes' ? `On · ${studioWm().wmType === 'image' ? 'your logo' : 'text'}${studioWm().wmDl === 'Yes' ? ' · also on web-size downloads' : ''}` : 'Off'}</span><button class="btn" id="swm">${ic('edit')}Edit watermark</button></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
     <section class="card mb" id="autoc"><h2>Automatic reminders <small>sent by SMS every morning at 8</small></h2><div id="autob"></div></section>
     <section class="card mb" id="payc"><h2>Online payments <small>clients pay by MoMo or card (Paystack)</small></h2><div id="payb"><p class="empty">Checking…</p></div></section>` : ''}`;
@@ -3358,6 +3404,7 @@ function settings() {
 settings.after = () => {
   if ($('cfb')) $('cfb').onclick = customSheet;
   if ($('drv')) driveCard();
+  if ($('swm')) $('swm').onclick = studioWmSheet;
   if ($('smsc')) smsCard();
   if ($('payc')) payCard();
   if ($('autoc')) autoCard();

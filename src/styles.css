@@ -2061,3 +2061,13 @@ body.gvx-on{overflow:hidden}
 @media (min-width:1700px){.cg{--rh:420px}}
 /* The logo watermark keeps its own size and place (the photo rule above would stretch it into the top-left corner). */
 .cg .cgg .cgwm.wmx img,.cgwm.wmx img{position:static;inset:auto;height:auto;max-height:none;object-fit:contain;padding:0;color:inherit}
+
+/* Watermark text: size follows the photo (not the screen), chosen font and colour */
+.cgwm.wmx{container-type:size}
+.cgwm.wmx b{font-family:var(--wmf,inherit);font-size:calc(var(--wms,15) * .2cqw + 4px);white-space:nowrap}
+.cgwm.wmx:not(.f-sans) b{text-transform:none;letter-spacing:.02em;font-weight:500}
+.cgwm.wmx.c-black{color:#111;text-shadow:0 1px 3px #fff9}
+.wmcol i{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid var(--line,#ccc);margin-right:6px;vertical-align:-2px}
+.wmpv0{aspect-ratio:3/2;background:linear-gradient(135deg,#9a8a7a,#4d5a66)}
+.wmset{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:20px;align-items:start}
+@media (max-width:760px){.wmset{grid-template-columns:1fr}.wmset #swpv{order:-1}}

@@ -1301,7 +1301,12 @@ Deno.serve(async req => {
         Object.assign(visitor, patch);
         await db.from('studio_rows').upsert({ id: viId, kind: 'visitor', data: visitor, deleted: false });
       };
-      const reg = ['name', 'email'].includes(g.reg) ? g.reg : ''; // '' = off, name = name + phone, email = name + phone + email
+      // Everyone who opens a client link gives a name and phone first (email too if the gallery asks). Only the team's preview link skips it.
+      const reg = String(b.pv || '') === gr.id ? '' : g.reg === 'email' ? 'email' : 'name';
+      // Watermark: the gallery's own ('Yes'), none ('No'), or the studio watermark from Settings (anything else).
+      const sysW = ((s.system || {}).wm || {}) as Record<string, any>;
+      const W = (g.wm === 'Yes' ? g : g.wm === 'No' ? null : sysW.on === 'Yes' ? sysW : null) as Record<string, any> | null;
+      const wmLogoOk = !!W && W.wmType === 'image' && /^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(String((s.system || {}).wmImg || '')) && String(s.system.wmImg).length < 150000;
       const myReview = async () => {
         if (!vid) return null;
         const { data } = await db.from('studio_rows').select('id,data').eq('kind', 'review').eq('deleted', false).eq('data->>gallery', gr.id).eq('data->>vid', vid).limit(1).maybeSingle();
@@ -1383,10 +1388,10 @@ Deno.serve(async req => {
           videos: vids.map((f: any) => ({ id: dlDue ? '' : clean(f.id, 80), pv: clean(f.pv, 80), po: clean(f.po, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0, dur: Math.max(0, Math.round(+f.dur || 0)) })),
           books,
           dlDue, faces: g.faces === 'Yes', dl, dpin: dl && !!g.dpin, favs: g.favs !== 'No', ask: g.ask !== 'No' && !(await myReview()),
-          wm: g.wm === 'Yes' ? clean(g.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: clean(g.wmPos, 6),
-          wmType: g.wm === 'Yes' && g.wmType === 'image' && /^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(String((s.system || {}).wmImg || '')) && String(s.system.wmImg).length < 150000 ? 'image' : 'text',
-          wmImg: g.wm === 'Yes' && g.wmType === 'image' && /^data:image\/(png|jpeg|webp);base64,[\w+/=]+$/.test(String((s.system || {}).wmImg || '')) && String(s.system.wmImg).length < 150000 ? s.system.wmImg : '',
-          wmScale: Math.min(60, Math.max(5, +g.wmScale || 15)), wmOp: Math.min(100, Math.max(10, +g.wmOp || 55)),
+          wm: W ? clean(W.wmText || biz.name || 'jOsei Media', 60) : '', wmPos: W ? clean(W.wmPos, 6) : '',
+          wmType: wmLogoOk ? 'image' : 'text', wmImg: wmLogoOk ? s.system.wmImg : '',
+          wmScale: Math.min(60, Math.max(5, +(W?.wmScale) || 15)), wmOp: Math.min(100, Math.max(10, +(W?.wmOp) || 55)),
+          wmFont: W ? clean(W.wmFont, 10) : '', wmColor: W ? clean(W.wmColor, 10) : '', wmDl: !!W && sysW.wmDl === 'Yes',
           shop, products: shop ? products : [], comments: g.fnotes !== 'No', flimit: selOn ? (selExtra ? 0 : selMax) : Math.max(0, +g.flimit || 0),
           dprice: Math.max(0, +g.dprice || 0), dall: Math.max(0, +g.dall || 0), bought: vid && st.bought ? st.bought[vid] || [] : [], payOn: +g.dprice > 0 || shop ? !!(await psKey()) : false,
           sel: selOn ? { for: ({ album: 'your album', edit: 'editing', prints: 'prints', all: 'your album and editing' } as Record<string, string>)[g.selFor] || 'your album', max: selMax, min: Math.max(0, +g.selMin || 0), extra: selExtra, due: clean(g.selDue, 10), sent: selSent(mine) } : null, slideshow: g.slide !== 'No', social: g.social !== 'No', creel: g.creel !== 'No',
