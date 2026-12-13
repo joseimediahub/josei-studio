@@ -11,7 +11,6 @@ import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isO
 import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
-import { introPage } from './intro.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts, TCOL } from './gmock.js';
@@ -102,17 +101,26 @@ async function boot() {
   const ok = await store.connect();
   store.onDenied = () => toast("That change isn't allowed for your role, so it was undone.", 'error');
   store.sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(passwordSheet, 300); });
-  if (!ok) return location.hash === '#signin' ? signInScreen() : showIntro();
+  if (!ok) return signedOut();
+  markTeam(); dropDoor(); document.title = 'jOsei Studio';
   shell(); fromHash();
   store.sync();
   window.addEventListener('online', () => store.sync());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
 }
 
-/* Signed out: the intro page first; its links to the portfolio or booking page open those public pages. */
-function showIntro() {
-  if (!showIntro.wired) { showIntro.wired = true; const go = () => { if (document.querySelector('.itr') && /^#(book|prices|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g\/)/.test(location.hash)) { window.removeEventListener('hashchange', go); publicPage($('app')); } }; window.addEventListener('hashchange', go); }
-  introPage($('app'), { onSignIn: () => { signInScreen(); scrollTo(0, 0); } });
+/* Signed out. Visitors only ever see the studio's website; the management system is not shown or linked anywhere public.
+   The team signs in at …/#staff (…/#signin still works), and a device the team has signed in on before opens the sign-in. */
+const TEAM_DOOR = /^#(staff|signin)\b/;
+const teamDevice = () => { try { return localStorage.getItem('jos-team') === '1'; } catch { return false; } };
+const markTeam = () => { try { localStorage.setItem('jos-team', '1'); } catch { /* private mode */ } };
+// leave the sign-in link behind once signed in, so the app opens on the dashboard
+const dropDoor = () => { if (TEAM_DOOR.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); };
+function signedOut() {
+  const h = location.hash, err = /error_description=([^&]+)/.exec(h);
+  if (TEAM_DOOR.test(h) || err || teamDevice()) return signInScreen(err ? decodeURIComponent(err[1].replace(/\+/g, ' ')) : '');
+  history.replaceState(null, '', location.pathname + location.search + '#portfolio');
+  publicPage($('app'));
 }
 function signInScreen(msg) {
   $('app').innerHTML = `<div class="gate"><div class="card">
@@ -121,11 +129,11 @@ function signInScreen(msg) {
     <form id="si"><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" required></label>
     <label class="fld"><span>Password</span><input name="pw" type="password" autocomplete="current-password" required></label>
     <button class="btn pri">Sign in</button>${msg ? `<p class="sub" style="color:var(--red)">${esc(msg)}</p>` : ''}</form>
-    <button class="lk" id="fp">Forgot password?</button><button class="lk" id="gi">← About jOsei Studio</button></div></div>`;
-  $('gi').onclick = () => showIntro();
+    <button class="lk" id="fp">Forgot password?</button></div></div>`;
+  document.title = 'jOsei Studio · Team sign in';
   $('si').onsubmit = async e => {
     e.preventDefault(); const f = e.target; f.querySelector('button').disabled = true;
-    try { await store.signIn(f.email.value.trim(), f.pw.value); shell(); fromHash(); store.sync(); }
+    try { await store.signIn(f.email.value.trim(), f.pw.value); markTeam(); dropDoor(); document.title = 'jOsei Studio'; shell(); fromHash(); store.sync(); }
     catch (er) { signInScreen(/invalid/i.test(er.message) ? 'Wrong email or password.' : er.message); }
   };
   $('fp').onclick = async () => {
@@ -3196,16 +3204,19 @@ function reports() {
 /* ==========================================================
    Team, rates, settings, more
    ========================================================== */
+const teamLink = () => location.origin + location.pathname + '#staff';
 function team() {
   const admin = A() === 'admin';
   return `<div class="ph"><div><h1>Team</h1><p class="sub">Who can sign in, and what they can see</p></div>${admin ? `<button class="btn pri" id="addst">${ic('plus')}Team member</button>` : ''}</div>
     <section class="card mb"><div class="list">${store.staff.map(s => `<div class="li"><div class="av">${initials(s.name)}</div><div class="m"><b>${esc(s.name)}</b><small>${esc([s.code, s.role, s.phone, s.email].filter(Boolean).join(' · '))}</small></div>
       <div class="r">${chip(s.access === 'admin' ? 'c-purple' : s.access === 'secretary' ? 'c-blue' : 'c-grey', s.access)}${!s.active ? chip('c-grey', 'inactive') : s.user_id ? '<small style="color:var(--green)">Can sign in</small>' : '<small>No login yet</small>'}
       ${admin ? `<span class="row"><button class="btn sm" data-st="${s.id}">Edit</button>${!s.user_id && s.active ? `<button class="btn sm pri" data-login="${s.id}">Create login</button>` : ''}</span>` : ''}</div></div>`).join('')}</div></section>
+    ${admin ? card('Team sign-in link', `<p class="sub" style="margin:0 0 8px">Send this to your team. It is not shown anywhere on your public website: visitors only ever see the website.</p><div class="row" style="gap:8px;flex-wrap:wrap"><input readonly value="${esc(teamLink())}" style="flex:1;min-width:220px" aria-label="Team sign-in link"><button class="btn" id="tlcopy">${ic('copy')}Copy</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Sign in to jOsei Studio here: ' + teamLink())}">${ic('wa')}WhatsApp</a></div>`) : ''}
     ${card('What each role can do', `<dl class="kv" style="grid-template-columns:auto 1fr"><dt><b>Admin</b></dt><dd style="text-align:left">Everything, including rates, settings, the team and deleting.</dd><dt><b>Secretary</b></dt><dd style="text-align:left">Everything except changing rates, settings and the team. Sees money.</dd><dt><b>Staff</b></dt><dd style="text-align:left">Bookings, jobs, tasks, follow-ups, appointments and gear. Can add clients. Never sees payments, expenses or reports.</dd></dl>`)}`;
 }
 team.after = () => {
   const a = $('addst'); if (a) a.onclick = () => staffSheet(null);
+  const tl = $('tlcopy'); if (tl) tl.onclick = () => navigator.clipboard.writeText(teamLink()).then(() => toast('Link copied', 'ok'), () => toast(teamLink()));
   document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => staffSheet(store.staff.find(s => s.id === b.dataset.st)));
   document.querySelectorAll('[data-login]').forEach(b => b.onclick = () => loginSheet(store.staff.find(s => s.id === b.dataset.login)));
 };

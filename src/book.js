@@ -78,7 +78,7 @@ export function publicPage(root) {
     if (p === 'frames') return framesPage(el, id);
     if (p === 'photobook') return photobookPage(el, id);
     if (p === 'shirts') return shirtsPage(el, id, sub);
-    if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // back to the intro page
+    if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // the main address: the app for a signed-in team, the website for everyone else
     return booking(el, id);
   };
   window.addEventListener('hashchange', route);
