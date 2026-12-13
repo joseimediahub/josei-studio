@@ -10,8 +10,9 @@ export const CARDS = {
   nikah: { title: 'Josei Weddings · Islamic Wedding Rates', short: 'Islamic weddings (Nikah & Walima)', emoji: '🕌', dep: 0.8,
     intro: 'Photography, videography and reels for your Nikah, Walima and every moment in between, captured with respect for your faith and your family. Up to 8 hours a day.',
     terms: ['80% non-refundable booking fee secures your date', '20% balance on the event day or before delivery; no media released until full payment', 'Tell us about female-only sessions, purdah areas or restricted zones; salah times are built into the schedule', 'Move your date with at least 14 days’ notice, subject to availability', 'Transport & feeding covered by the client outside Bolgatanga'] },
-  court: { title: 'Marriage blessing & court wedding', short: 'Marriage blessing & court wedding', emoji: '💒', dep: 0.8,
-    intro: 'Photos and video for a marriage blessing, Catholic blessing or court wedding, up to 5 hours.', terms: ['80% deposit confirms your booking'] },
+  court: { title: 'Josei Blessings · marriage blessing & court wedding', short: 'Marriage blessing & court wedding', emoji: '💒', dep: 0.8,
+    intro: 'Short ceremony packages for a marriage ceremony, Catholic blessing or court wedding: Mercy (photos), Favour (video: trailer & reels) or Jubilee (photos + video), for up to 3 hours or 3 to 5 hours.',
+    terms: ['Full payment or an 80% advance secures your date; the balance on delivery', 'Photos and video ready in 2–3 weeks; rush delivery in 48 hours available', 'Every package comes with a download link and a flash drive', 'No full-length film in these packages (it comes with our full-day wedding packages)', 'Transport and feeding extra for out-of-town events'] },
   rent: { title: 'JOsei Media Rentals', short: 'Equipment rental', emoji: '🎥', dep: 0.7,
     intro: 'Camera, lens, audio, live-streaming and support gear for rent by the day: the same kit our crew uses. Same-day setup; on-site operator available.',
     terms: ['70% deposit confirms the booking; 30% balance before pickup', 'Valid Ghana Card, signed rental agreement, and booking at least 48 hours ahead', 'Rental day = up to 12 hours; overtime 50% of the daily rate', 'Multi-day bookings get 10–15% off', 'Renter is liable for loss or damage at replacement cost', 'Delivery within Bolgatanga GH₵ 50; outside Bolgatanga fuel + transport billed'] },
@@ -44,7 +45,8 @@ export const CARDS = {
     terms: ['Daytime, evening and weekend classes', 'Learn from working industry professionals and build a portfolio-ready body of work', 'Train with professional tools and gear', 'Career guidance: internships, gigs and job opportunities'] },
   family: { title: 'Family photography', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Family portraits at the studio or outdoors.', terms: ['70% deposit confirms your booking'] },
   studio: { title: 'Portraits, birthdays & maternity', short: 'Portraits, birthdays & maternity', emoji: '📸', dep: 0.5,
-    intro: 'Portrait, birthday and maternity photo sessions at the studio, at home or outdoors.', terms: ['50% deposit confirms your booking'] },
+    intro: 'Portrait, birthday and maternity photo sessions at the studio, at home or outdoors.',
+    terms: ['50% booking deposit confirms your session', 'Packages are based on the number of professionally retouched images, not outfit changes', 'Standard delivery: 3–5 working days after you choose your images, through a secure online gallery', 'Extra person, makeup, gown styling, prints and frames: priced on request', 'Outside Bolgatanga: transport charge applies'] },
   frames: { title: 'Frame price list', short: 'Frames', emoji: '🖼️', dep: 1,
     intro: 'Premium photo frames: high quality, neat finishing, durable.',
     terms: ['Prices include standard framing', 'Custom sizes on request', 'Certificates, canvas, artwork, mirrors, jerseys and repairs: ask for a quote'] },
@@ -244,8 +246,9 @@ function build() {
     ['portrait', 'Portrait', [350, 700, 1050, 1500, 2000], ['30 mins · 2 outfits · 5 edited photos', '1 hour · 3 outfits · 10 edited photos', '1½ hours · 5 outfits · 18 edited photos · 30-sec video reel', '2 hours · 6 outfits · 25 edited photos · 60-sec highlight reel', '3 hours · unlimited outfits · 35 edited photos · cinematic video · behind-the-scenes']],
     ['maternity', 'Maternity', [500, 800, 1200, 1600, 2200], ['45 mins · 2 outfits · 10 edited photos', '1 hour · 3 outfits · 18 edited photos', '1½ hours · 4 outfits · with partner/family · 25 edited photos · 30-sec reel', '2 hours · 5 outfits · couple and family · 35 edited photos · 60-sec reel', '3 hours · unlimited outfits · 50 edited photos · cinematic video · behind-the-scenes']],
   ].forEach(([k, n, ps, inc]) => SL.forEach((lv, i) => add('studio', `studio.${k}.${i}`, 'Portraits, birthdays & maternity', `${n} · ${lv}`, ps[i], { unit: 'per session', incl: inc[i], parts: { photo: 1 }, group: SESSIONS.find(x => x[0] === k)[1] })));
-  [['bhome', 'Birthday session at home (Bolga)', 150], ['bout', 'Birthday session outdoors (Bolga)', 100], ['home', 'Home or office session', 250], ['out', 'Outdoor session', 200], ['photo', 'Extra edited photo', 70], ['reel', 'Extra video reel', 200]]
-    .forEach(([k, n, p]) => add('studio', `studio.add.${k}`, 'Portraits, birthdays & maternity · add-ons', n, p, { unit: 'each', group: 'Add-ons' }));
+  [['bhome', 'Birthday session at home (Bolga)', 150], ['bout', 'Birthday session outdoors (Bolga)', 100], ['home', 'Home or office session', 250], ['out', 'Outdoor session', 200], ['photo', 'Extra edited photo', 70], ['reel', 'Extra video reel', 200],
+    ['pri24', 'Priority delivery within 24 hours (portrait & maternity)', 30, 'per image'], ['pri48', 'Priority delivery within 48 hours (portrait & maternity)', 20, 'per image']]
+    .forEach(([k, n, p, u]) => add('studio', `studio.add.${k}`, 'Portraits, birthdays & maternity · add-ons', n, p, { unit: u || 'each', group: 'Add-ons' }));
 
   // marriage blessing & court wedding (the short-ceremony packages on the booking page)
   [['P', 'Mercy · photo', { photo: 1 }, [1500, 2000], ['Photos only · up to 3 hours · 10 retouched photos + flash drive', 'Photos only · up to 5 hours · 20 retouched photos + flash drive']],
@@ -321,7 +324,7 @@ export function cardText(cardId, rates = [], biz = {}, { detail = false, groups 
     for (const g of gs) {
       if (gs.length > 1) out.push(`*${g}*`);
       for (const i of items.filter(x => x.group === g)) {
-        out.push(`🔹 *${i.name}* – ${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${['per hour', 'per sq ft', 'per page', 'per size'].includes(i.unit) ? ' ' + i.unit : ''}${i.was ? ` ~${money(i.was)}~` : ''}`);
+        out.push(`🔹 *${i.name}* – ${i.unit === 'from' ? 'from ' : ''}${money(i.price)}${['per hour', 'per sq ft', 'per page', 'per size', 'per image'].includes(i.unit) ? ' ' + i.unit : ''}${i.was ? ` ~${money(i.was)}~` : ''}`);
         if (detail && i.incl) out.push(`   _${i.incl.replace(/\n/g, ' · ')}_`);
       }
       out.push('');
@@ -525,8 +528,9 @@ export function quoteText(o, { first = '', what = '', biz = {}, card = '' } = {}
 /** A best guess of the rate card from a booking's event type and service. */
 export function cardFor(b = {}) {
   const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase(), pk = String(b.package || '');
-  if (/^short ceremony/i.test(pk) || /court wedding|registry|marriage blessing|catholic blessing/.test(t)) return 'court';
-  if (/^(kids birthday|birthday|portrait|maternity):/i.test(pk) || /portrait|maternity|headshot/.test(t)) return 'studio';
+  if (/^(short ceremony|josei blessings|(mercy|favour|jubilee)\b)/i.test(pk) || /court wedding|registry|marriage blessing|catholic blessing|josei blessings/.test(t)) return 'court';
+  if (/^family\b/i.test(pk)) return 'family';
+  if (/^(kids birthday|birthday|portrait|maternity):/i.test(pk) || /portrait|maternity|headshot|birthday (photo|shoot|session)|(kids|baby) (photo|shoot)/.test(t)) return 'studio';
   return /training|course|student|\bclass(es)?\b/.test(t) ? 'train' : /nikah|walima|islamic|muslim|amarya|henna/.test(t) ? 'nikah' : /rental|rent |hire/.test(t) ? 'rent' : /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
     : /famil/.test(t) ? 'family' : /photo ?book|album/.test(t) ? 'books' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
     : /birthday|party|shower|anniversar|graduation|celebrat/.test(t) ? 'party' : 'event';

@@ -69,6 +69,18 @@ describe('portraits, birthdays & maternity, and court weddings', () => {
     expect(cardFor({ service: 'Portrait', etype: 'Studio Session' })).toBe('studio');
     expect(cardFor({ service: 'Family', etype: 'Studio Session' })).toBe('family');
     expect(cardFor({ service: 'Wedding', etype: 'Wedding' })).toBe('wed');
+    // 2026 cards: Josei Blessings, birthday and kids shoots, family packages
+    expect(cardFor({ service: 'Wedding', etype: 'Wedding', package: 'Jubilee · photo + video · up to 3 hrs' })).toBe('court');
+    expect(cardFor({ service: 'Photography', etype: 'Josei Blessings short ceremony' })).toBe('court');
+    expect(cardFor({ service: 'Photography', etype: 'Birthday photoshoot' })).toBe('studio');
+    expect(cardFor({ service: 'Photography', etype: 'Kids photoshoot' })).toBe('studio');
+    expect(cardFor({ etype: 'Birthday' })).toBe('party');
+    expect(cardFor({ service: 'Portrait', etype: 'Studio Session', package: 'Family: Premium Experience' })).toBe('family');
+  });
+
+  it('has priority delivery per image on the portrait & maternity cards', () => {
+    expect(itemByKey['studio.add.pri24']).toMatchObject({ price: 30, unit: 'per image', card: 'studio' });
+    expect(itemByKey['studio.add.pri48']).toMatchObject({ price: 20, unit: 'per image', card: 'studio' });
   });
 
   it('carries the kind of session from the assistant to the price', () => {

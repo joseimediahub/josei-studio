@@ -7,7 +7,7 @@ import { esc } from './ui.js';
 const LV = ['Essential', 'Classic', 'Royal'];
 const waNum = n => String(n || '').replace(/\D/g, '').replace(/^0/, '233');
 const waLink = (biz, text) => `https://wa.me/${waNum(biz.whatsapp || String(biz.phones || '').split(/[,/]/)[0])}?text=${encodeURIComponent(text)}`;
-const unitTxt = u => (['per hour', 'per sq ft', 'per page', 'per size', 'per day', 'per course'].includes(u) ? ` ${u}` : '');
+const unitTxt = u => (['per hour', 'per sq ft', 'per page', 'per size', 'per day', 'per course', 'per image'].includes(u) ? ` ${u}` : '');
 
 export async function pricesPage(el, card) {
   let rates = [], biz = {};
