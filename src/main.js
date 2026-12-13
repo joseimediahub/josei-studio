@@ -2394,7 +2394,8 @@ const WMPOS = [['lr', 'Lower right'], ['ll', 'Lower left'], ['c', 'Centre'], ['t
 function galQuick(g, selNew) {
   const isNew = !g, x = g || { ...(store.settings.gdef || {}), sel: selNew ? 'Yes' : 'No' }, sel = x.sel === 'Yes';
   const wmName = x.wmText || M.biz.short || M.biz.name || 'jOsei';
-  const wmVal = x.wm === 'Yes' ? (x.wmPos || 'lr') : '';
+  const logo = (store.settings.system || {}).wmImg || '';
+  const wmVal = x.wm === 'Yes' ? (x.wmType === 'image' && logo ? 'i:' : 't:') + (x.wmPos || 'lr') : '';
   const cl = M.L('client').filter(c => c.name).sort((a, b) => a.name.localeCompare(b.name));
   const cNow = x.client ? M.client(x.client) : null;
   open(`<div class="sh"><div><p class="pfk" style="margin:0">${isNew ? 'NEW ' : ''}${sel ? 'SELECTION' : 'DELIVERY'} GALLERY</p><h2>${isNew ? 'Create the gallery' : 'Quick edit'}</h2></div><button class="x" data-close aria-label="Close">×</button></div>
@@ -2402,7 +2403,7 @@ function galQuick(g, selNew) {
       <label class="fld wide"><span>Gallery name</span><input name="title" required maxlength="80" placeholder="e.g. Jessie & Ryan" value="${esc(x.title || '')}"></label>
       <label class="fld"><span>Event date</span><input name="date" type="date" value="${esc(x.date || '')}"></label>
       <label class="fld"><span>Client (optional)</span><input name="client" list="gqcl" autocomplete="off" placeholder="Type a name" value="${esc(cNow ? `${cNow.name} (${cNow.code})` : '')}"><datalist id="gqcl">${cl.map(c => `<option value="${esc(`${c.name} (${c.code})`)}"></option>`).join('')}</datalist></label>
-      <label class="fld wide"><span>Watermark</span><select name="wm"><option value="">No watermark</option>${WMPOS.map(([v, l]) => `<option value="${v}"${wmVal === v ? ' selected' : ''}>${esc(wmName)} · ${l}</option>`).join('')}</select><small class="hint">Shows while clients look. Downloads stay clean.</small></label>
+      <label class="fld wide"><span>Watermark</span><select name="wm"><option value="">No watermark</option>${logo ? WMPOS.map(([v, l]) => `<option value="i:${v}"${wmVal === 'i:' + v ? ' selected' : ''}>Your logo · ${l}</option>`).join('') : ''}${WMPOS.map(([v, l]) => `<option value="t:${v}"${wmVal === 't:' + v ? ' selected' : ''}>${esc(wmName)} (text) · ${l}</option>`).join('')}</select><small class="hint">Shows while clients look. Downloads stay clean.${logo ? '' : ' To use your logo, upload it in Design → Watermark.'}</small></label>
       ${sel ? `<label class="fld"><span>Photos included</span><input name="selMax" type="number" min="0" inputmode="numeric" placeholder="e.g. 40" value="${esc(x.selMax || '')}"></label><label class="fld"><span>Choose by</span><input name="selDue" type="date" value="${esc(x.selDue || '')}"></label>` : ''}
     </form>
     <div class="fa">${isNew ? '' : '<button class="btn l" id="gqall">All settings</button>'}<button class="btn" data-close>Cancel</button><button class="btn pri" id="gqok">${isNew ? 'Create gallery' : 'Save'}</button></div>`, sh => {
@@ -2414,7 +2415,7 @@ function galQuick(g, selNew) {
       const cv = F.client.value.trim(), code = (cv.match(/\(([A-Z]+-\d+)\)\s*$/) || [])[1];
       const c = code ? cl.find(y => y.code === code) : cl.find(y => y.name.toLowerCase() === cv.toLowerCase());
       if (cv && !c) { toast('Pick the client from the list, or leave it empty', 'error'); F.client.focus(); return; }
-      const d = { title: F.title.value.trim(), date: F.date.value, client: c ? c.id : '', wm: F.wm.value ? 'Yes' : 'No', ...(F.wm.value ? { wmPos: F.wm.value } : {}) };
+      const d = { title: F.title.value.trim(), date: F.date.value, client: c ? c.id : '', wm: F.wm.value ? 'Yes' : 'No', ...(F.wm.value ? { wmPos: F.wm.value.slice(2), wmType: F.wm.value[0] === 'i' ? 'image' : 'text' } : {}) };
       if (sel) Object.assign(d, { selMax: F.selMax.value, selDue: F.selDue.value });
       if (isNew) { const id = M.add('gallery', { ...d, sel: sel ? 'Yes' : 'No', pub: 'No' }); close(); toast('Gallery created. Add the photos next.', 'ok'); go('gal', id); }
       else { M.save('gallery', g.id, d); close(); toast('Saved', 'ok'); }
