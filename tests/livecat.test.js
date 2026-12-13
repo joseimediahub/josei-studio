@@ -93,9 +93,10 @@ describe('portraits, birthdays & maternity, and court weddings', () => {
     expect(fam.add.map(x => x[1])).toEqual([300, 400, 300, 150, 250]);
   });
 
-  it('has priority delivery per image on the portrait & maternity cards', () => {
+  it('has priority delivery per image for every studio session', () => {
     expect(itemByKey['studio.add.pri24']).toMatchObject({ price: 30, unit: 'per image', card: 'studio' });
     expect(itemByKey['studio.add.pri48']).toMatchObject({ price: 20, unit: 'per image', card: 'studio' });
+    expect(itemByKey['studio.add.pri24'].name).toBe('Priority delivery within 24 hours');
   });
 
   it('carries the kind of session from the assistant to the price', () => {

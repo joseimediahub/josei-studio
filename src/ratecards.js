@@ -253,7 +253,7 @@ function build() {
     ['maternity', 'Maternity', [500, 800, 1200, 1600, 2200], ['45 mins · 2 outfits · 10 edited photos', '1 hour · 3 outfits · 18 edited photos', '1½ hours · 4 outfits · with partner/family · 25 edited photos · 30-sec reel', '2 hours · 5 outfits · couple and family · 35 edited photos · 60-sec reel', '3 hours · unlimited outfits · 50 edited photos · cinematic video · behind-the-scenes']],
   ].forEach(([k, n, ps, inc]) => SL.forEach((lv, i) => add('studio', `studio.${k}.${i}`, 'Portraits, birthdays & maternity', `${n} · ${lv}`, ps[i], { unit: 'per session', incl: inc[i], parts: { photo: 1 }, group: SESSIONS.find(x => x[0] === k)[1] })));
   [['bhome', 'Birthday session at home (Bolga)', 150], ['bout', 'Birthday session outdoors (Bolga)', 100], ['home', 'Home or office session', 250], ['out', 'Outdoor session', 200], ['photo', 'Extra edited photo', 70], ['reel', 'Extra video reel', 200],
-    ['pri24', 'Priority delivery within 24 hours (portrait & maternity)', 30, 'per image'], ['pri48', 'Priority delivery within 48 hours (portrait & maternity)', 20, 'per image']]
+    ['pri24', 'Priority delivery within 24 hours', 30, 'per image'], ['pri48', 'Priority delivery within 48 hours', 20, 'per image']]
     .forEach(([k, n, p, u]) => add('studio', `studio.add.${k}`, 'Portraits, birthdays & maternity · add-ons', n, p, { unit: u || 'each', group: 'Add-ons' }));
 
   // marriage blessing & court wedding (the short-ceremony packages on the booking page)
