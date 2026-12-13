@@ -4,8 +4,8 @@
 // shown reviews, and (for a review link) the client's first name and the service.
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { CAT26, liveCat, SLOT_START } from './catalog.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -80,6 +80,9 @@ async function driveToken() {
    George saves his Paystack secret key under Settings (it stays in studio_private).
    Money is worked out here, never trusted from the page. Each Paystack reference is recorded
    once (row 'pl:<ref>'), whether it arrives by the page coming back or by Paystack's webhook. */
+async function priv(key: string) { const { data } = await db.from('studio_private').select('value').eq('key', key).maybeSingle(); return ((data?.value || {}) as Record<string, any>); }
+// a client page token (#me/<tok>, and the key to a website account): 28 random letters and digits, as the app makes them
+const newTok = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map(x => x.toString(36).padStart(2, '0')).join('').slice(0, 28); };
 async function psKey() { const { data } = await db.from('studio_private').select('value').eq('key', 'paystack').maybeSingle(); return String((data?.value as any)?.secret || ''); }
 async function ps(path: string, init: RequestInit = {}) {
   const key = await psKey();
@@ -954,7 +957,7 @@ Deno.serve(async req => {
         ...qs.filter(x => x.data.client === cr.id || jobIds.has(x.data.job)).map(x => ({ kind: 'q', id: x.id, title: clean(x.data.title, 100), done: x.data.status === 'Answered' })),
       ];
       const galleries = gals.filter(g => (g.data.client === cr.id || jobIds.has(g.data.job)) && g.data.pub !== 'No' && g.data.arch !== 'Yes').map(g => ({ slug: clean(g.data.slug, 80), title: clean(g.data.title, 100), cover: clean(g.data.cover, 80), date: clean(g.data.date, 10), expire: clean(g.data.expire, 10) }));
-      return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
+      return reply(200, { name: clean(c.nick || String(c.name || '').split(' ')[0], 40), full: clean(c.name, 80), me: { phone: clean(c.phone, 30), email: clean(c.email, 120) }, biz: { name: clean(biz.name, 80) || 'jOsei Media Hub', whatsapp: clean(biz.whatsapp, 30) }, payOn, bookings, docs, galleries,
         loyalty: (() => { const L = loyalty({ ...c, id: cr.id }, { payments: pays.map(p => p.data), bookings: bks.map(x => ({ ...x.data, id: x.id })), S: s.system || {} }); return { total: L.total, worth: L.worth, friends: L.friends, refPts: L.refPts, per: L.per, val: L.val }; })(),
         ref: clean(c.code, 20) });
     }
@@ -1036,6 +1039,14 @@ Deno.serve(async req => {
       const bookingClient = new Map(bookings.map(x => [x.id, x.data.client]));
       const projects = (cid: string) => jobs.filter(j => bookingClient.get(j.data.booking) === cid && j.data.status !== 'Cancelled').length;
       const cmap = new Map(clients.map(c => [c.id, c.data]));
+      // The website tab of a review: the studio's pick, else the category its booking was made under, else the gallery's words.
+      // Only the tab goes out (gallery titles can carry client names).
+      const catOfPk = new Map<string, string>(); for (const c of CAT26 as any[]) for (const x of c.pk) if (!catOfPk.has(x[0])) catOfPk.set(x[0], c.key);
+      const galOf = new Map(gals.map(x => [x.id, x.data])), jobOf = new Map(jobs.map(x => [x.id, x.data])), bkOf = new Map(bookings.map(x => [x.id, x.data]));
+      const tabOfReview = (r: Row) => {
+        const g = galOf.get(r.data.gallery || ''), j = jobOf.get(r.data.job || g?.job || ''), bk = j ? bkOf.get(j.booking) : undefined;
+        return siteTab([g?.title, bk?.service, bk?.etype, bk?.package].filter(Boolean).join(' · '), { pick: clean(r.data.tab, 20), cat: catOfPk.get(bk?.package || '') || '' });
+      };
       // Newest first (reviews copied from Pixo keep Pixo's order in `seq`), one card per client like Pixo,
       // preferring their newest review that has words. The average counts every review, hidden ones too.
       const newest = (x: Row, y: Row) => String(y.data.date || y.updated_at).localeCompare(String(x.data.date || x.updated_at)) || (+y.data.seq || 0) - (+x.data.seq || 0);
@@ -1048,14 +1059,17 @@ Deno.serve(async req => {
         tags: String(r.data.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 8),
         projects: r.data.client ? projects(r.data.client) : Math.max(0, +r.data.projects || 0),
         since: r.data.client ? monYear(cmap.get(r.data.client)?.added || '') : clean(r.data.since, 20),
+        tab: tabOfReview(r),
       }));
       const rated = reviews.filter(r => +r.data.rating >= 1);
       const avg = rated.length ? rated.reduce((s2, r) => s2 + Math.min(5, +r.data.rating), 0) / rated.length : 0;
+      const [gcfg, smsc] = await Promise.all([priv('google'), priv('sms')]);
       return reply(200, {
+        signin: { google: /^[\w.-]+\.apps\.googleusercontent\.com$/.test(String(gcfg.clientId || '')) ? String(gcfg.clientId) : '', phone: !!(smsc.key && smsc.sender) },
         theme: ['pixo', 'photo', 'light', 'dark'].includes(biz.rvTheme) ? biz.rvTheme : 'pixo',
         biz: { name: biz.name, intro: biz.intro, whatsapp: biz.whatsapp, email: biz.email, phones: biz.phones, address: biz.address, momo: biz.momo, momoName: biz.momoName, instagram: clean(biz.instagram, 200), facebook: clean(biz.facebook, 200), tiktok: clean(biz.tiktok, 200), youtube: clean(biz.youtube, 200), hours: clean(biz.hours, 120), reply: clean(biz.replyTime, 60) },
         frames: (s.store?.frames || []).length, pbooks: (s.store?.albums || []).length, shirts: Math.max(1, (s.store?.shirtTypes || []).filter((x: any) => x && +x.price > 0).length), shirtPics: ((s.store?.shirts || []).length ? s.store.shirts : SHIRT_DEFAULTS.designs).map((x: any) => clean(x?.pic, 500)).filter(Boolean).slice(0, 3),
-        albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000) })),
+        albums: albums.filter(a => a.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(a => ({ id: a.id, title: clean(a.data.title, 80), cover: clean(a.data.cover, 500), link: clean(a.data.link, 500), desc: keepLines(a.data.desc, 1500), photos: keepLines(a.data.photos, 60000), tab: siteTab(a.data.title, { pick: clean(a.data.tab, 20) }) })),
         sections: pfs.filter(x => x.data.show !== 'No').sort((x, y) => (+x.data.order || 0) - (+y.data.order || 0)).map(x => {
           const o: Record<string, string> = { id: x.id };
           for (const [k, n] of [['type', 20], ['title', 200], ['label', 120], ['sub', 400], ['intro', 4000], ['photos', 8000], ['items', 6000], ['facts', 2000], ['logo', 500], ['link', 500], ['about', 300]] as [string, number][]) if (x.data[k]) o[k] = keepLines(x.data[k], n);
@@ -1555,6 +1569,69 @@ Deno.serve(async req => {
     }
 
     /* ----- online booking ----- */
+    /* ----- client accounts on the website (#account). Signing in with Google or a code sent by SMS finds the client's
+       record in the studio's client list (or adds them as a new client) and hands back their client page token,
+       which is all the account is: it opens their bookings, photos, payments and documents. It never opens the studio's system. ----- */
+    if (b.a === 'acode' || b.a === 'ain') {
+      const s = await settings(), biz = s.business || {}, now = Date.now(), name = clean(b.name, 80);
+      if (b.a === 'acode') {
+        const to = intl(clean(b.phone, 30));
+        if (!to) return reply(400, { error: 'Please type your full phone number, e.g. 024 123 4567.' });
+        if (name.length < 2) return reply(400, { error: 'Please add your name.' });
+        const id = 'acct:' + to;
+        const { data: old } = await db.from('studio_otp').select('sent').eq('id', id).maybeSingle();
+        const recent = ((old?.sent || []) as string[]).filter(t => now - Date.parse(t) < 3600_000);
+        if (recent.length >= 3) return reply(429, { error: 'Too many codes for this phone. Please try again in an hour.' });
+        const { count } = await db.from('studio_otp').select('id', { count: 'exact', head: true }).gte('expires', new Date(now).toISOString());
+        if ((count ?? 0) >= 300) return reply(429, { error: 'Too many people are signing in right now. Please try again shortly.' });
+        const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        try { await sendSMS(to, `${code} is your ${clean(biz.name, 40) || 'jOsei Media Hub'} sign-in code. It works for 10 minutes. Do not share it with anyone.`); }
+        catch (e) { return reply(502, { error: (e as Error).message }); }
+        await db.from('studio_otp').upsert({ id, phone: to, hash: await sha(code + ':' + id), tries: 0, sent: [...recent, new Date(now).toISOString()], expires: new Date(now + 600_000).toISOString() });
+        return reply(200, { ok: true });
+      }
+      let who: { phone?: string; email?: string; name: string; via: string };
+      if (b.via === 'google') {
+        const cid = String((await priv('google')).clientId || '');
+        if (!cid) return reply(400, { error: 'Google sign-in is not set up yet. Please use your phone number.' });
+        const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(clean(b.cred, 4000)));
+        const t = await r.json().catch(() => ({})) as Record<string, any>;
+        if (!r.ok || t.aud !== cid || !['accounts.google.com', 'https://accounts.google.com'].includes(t.iss) || String(t.email_verified) !== 'true' || !t.email || +t.exp * 1000 < now)
+          return reply(401, { error: 'Google could not confirm who you are. Please try again, or use your phone number.' });
+        who = { email: clean(t.email, 120).toLowerCase(), name: clean(t.name || t.given_name, 80) || name, via: 'google' };
+      } else {
+        const to = intl(clean(b.phone, 30)), id = 'acct:' + to;
+        if (!to) return reply(400, { error: 'Please type your full phone number.' });
+        const { data: o } = await db.from('studio_otp').select('*').eq('id', id).maybeSingle();
+        if (!o || Date.parse(o.expires) < now) return reply(400, { error: 'Please ask for a code first (codes work for 10 minutes).' });
+        if (o.tries >= 5) return reply(429, { error: 'Too many wrong codes. Please ask for a new one.' });
+        if (await sha(clean(b.code, 10).replace(/\D/g, '') + ':' + id) !== o.hash) {
+          await db.from('studio_otp').update({ tries: o.tries + 1 }).eq('id', id);
+          return reply(400, { error: 'That code is not right. Please check the SMS.' });
+        }
+        await db.from('studio_otp').delete().eq('id', id);
+        who = { phone: clean(b.phone, 30), name, via: 'phone' };
+      }
+      const [clients, bookings] = await Promise.all([rows('client'), rows('booking')]);
+      const hit = acctPick(clients, who, bookings), at = new Date(now).toISOString();
+      let data: Record<string, any>;
+      if (!hit) {
+        data = { code: nextCode(clients, 'CL-'), name: who.name || 'Website client', phone: who.phone || '', email: who.email || '', ctype: 'Individual', source: 'Website',
+          pref: who.via === 'google' ? 'Email' : 'WhatsApp', active: 'Active', added: today(), ptok: newTok(), acct: who.via, acctAt: at };
+        const id = await insert('client', data);
+        const fus = await rows('followup');
+        await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: id, reason: 'Other', due: today(), status: 'Open',
+          outcome: `New client account on the website (signed in with ${who.via === 'google' ? 'Google' : 'their phone number'}). Say hello and ask what they would like to book.` });
+      } else {
+        data = { ...hit.data, acct: [...new Set([...String(hit.data.acct || '').split(',').filter(Boolean), who.via])].join(','), acctAt: at };
+        if (!data.ptok) data.ptok = newTok();
+        if (!data.name && who.name) data.name = who.name;
+        if (!data.email && who.email) data.email = who.email;
+        if (!data.phone && who.phone) data.phone = who.phone;
+        await db.from('studio_rows').update({ data }).eq('id', hit.id);
+      }
+      return reply(200, { tok: data.ptok, name: clean(data.nick || String(data.name || '').split(' ')[0], 40), full: clean(data.name, 80), phone: clean(data.phone, 30), email: clean(data.email, 120) });
+    }
     if (b.a === 'enquiry') {
       // George's saved prices (Settings → Rates) win over the printed ones; a package he switched off can't be booked
       const cat = liveCat((await rows('rate')).map(r => r.data)).find((c: any) => c.key === b.cat);
@@ -1571,7 +1648,13 @@ Deno.serve(async req => {
       if ((hour ?? 0) >= 40) return reply(429, { error: 'We are getting a lot of requests right now. Please WhatsApp us instead.' });
 
       const [clients, bookings] = await Promise.all([rows('client'), rows('booking')]);
-      let client = clients.find(c => phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key);
+      // signed in on the website: the booking goes on their own record (and fills in a missing phone or e-mail)
+      const acct = clean(b.acct, 40), mine = /^[a-z0-9]{20,40}$/i.test(acct) ? clients.find(c => c.data.ptok === acct) : undefined;
+      let client = mine || clients.find(c => phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key);
+      if (mine && (!mine.data.phone || (!mine.data.email && clean(b.email, 120)))) {
+        mine.data = { ...mine.data, phone: mine.data.phone || phone, email: mine.data.email || clean(b.email, 120) };
+        await db.from('studio_rows').update({ data: mine.data }).eq('id', mine.id);
+      }
       if (client && bookings.filter(x => x.data.client === client!.id && x.data.source === 'Online booking' && x.data.edate === today()).length >= 3)
         return reply(429, { error: 'We already have your requests for today. We will be in touch soon!' });
       const s = await settings();

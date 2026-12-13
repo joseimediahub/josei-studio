@@ -10,7 +10,7 @@ import { framed, printSize } from './framekit.js';
 import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
-import { publicPage, starsHTML, reviewCard, RV_THEMES } from './book.js';
+import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts, TCOL } from './gmock.js';
@@ -119,7 +119,7 @@ const dropDoor = () => { if (TEAM_DOOR.test(location.hash)) history.replaceState
 function signedOut() {
   const h = location.hash, err = /error_description=([^&]+)/.exec(h);
   if (TEAM_DOOR.test(h) || err || teamDevice()) return signInScreen(err ? decodeURIComponent(err[1].replace(/\+/g, ' ')) : '');
-  history.replaceState(null, '', location.pathname + location.search + '#portfolio');
+  if (h) history.replaceState(null, '', location.pathname + location.search); // an address inside the system opens the website's home
   publicPage($('app'));
 }
 function signInScreen(msg) {
@@ -728,7 +728,7 @@ function clientView() {
     can('date', true) && `<button class="cpb" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Important date">${ic('gift')}</button>`].filter(Boolean).join('');
   const ST = (icon, cls, l, v, small) => `<div class="cpst"><span class="ico ${cls}">${ic(icon)}</span><div><small>${l}</small><b${small ? ' style="font-size:16px"' : ''}>${v}</b></div></div>`;
   const yes = v => v ? `<b class="${/^yes/i.test(v) ? 'ok' : /^no/i.test(v) ? 'no' : ''}">${esc(v)}</b>` : '<b>Not asked</b>';
-  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${can('client') || c.ptok ? `<button class="btn" id="cportal" data-cid="${c.id}">${ic('link')}Client portal</button>` : ''}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+  return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${c.acct ? chip('c-green', `🌐 Website account (${esc(String(c.acct).split(',').map(x => x === 'google' ? 'Google' : 'phone').join(' + '))})`) : ''}${can('client') || c.ptok ? `<button class="btn" id="cportal" data-cid="${c.id}">${ic('link')}Client portal</button>` : ''}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     <div class="cpro mb">
       <section class="card cpcard">
         <div class="cphd"><h2>Profile details</h2><small class="sub">${esc(c.code)}</small></div>
@@ -3976,7 +3976,7 @@ function bookingCoupon(d) {
 }
 
 /* ---------- start ---------- */
-if (/^#(book|prices|review|portfolio|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
+if (PUBLIC_RE.test(location.hash) || /[?&]reference=/.test(location.search)) publicPage($('app'));
 else boot();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // When a new version is published, check for it every 30 minutes (and when the app comes back to the front),

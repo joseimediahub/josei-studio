@@ -73,5 +73,6 @@ describe('server copies', () => {
     const same = (a, b) => expect(readFileSync(b, 'utf8').replace(/\r\n/g, '\n')).toBe(readFileSync(a, 'utf8').replace(/\r\n/g, '\n'));
     same('src/ratecards.js', 'supabase/functions/studio-ai/ratecards.js');
     same('src/catalog.js', 'supabase/functions/studio-public/catalog.js');
+    same('src/logic.js', 'supabase/functions/studio-public/logic.js');
   });
 });

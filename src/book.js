@@ -19,13 +19,14 @@ import { photobookPage } from './photobook.js';
 import { pricesPage } from './pricespage.js';
 import { LINK_DEFAULTS, linkHref } from './links.js';
 import { ask, tell } from './ask.js';
+import { SITE_PAGES, heroPage, siteTop, wireSite, hdrCheck, homePage, servicePage, reviewsPage, shopPage, accountPage, acct } from './site.js';
 
 export async function api(body) {
   const c = getConfig();
   if (!c) throw new Error('This page is not connected yet.');
   const r = await fetch(c.url + '/functions/v1/studio-public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again or WhatsApp us.');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong. Please try again or WhatsApp us.'), { status: r.status });
   return j;
 }
 
@@ -35,7 +36,7 @@ export function starsHTML(n) {
   const v = num(n);
   return `<span class="stars" role="img" aria-label="${v ? v.toFixed(1) : 0} out of 5 stars">${[1, 2, 3, 4, 5].map(i => `<i class="${v >= i ? 'on' : v >= i - 0.5 ? 'half' : ''}">${STAR}</i>`).join('')}</span>`;
 }
-const ini = n => String(n || '?').replace(/[^\p{L}\s&]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '★';
+export const ini = n => String(n || '?').replace(/[^\p{L}\s&]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '★';
 export const RV_THEMES = [['pixo', 'Colourful (like OurPixo)'], ['photo', 'Photo cards'], ['light', 'Light'], ['dark', 'Dark']];
 const GRADS = ['linear-gradient(160deg,#b0154f,#c98a12)', 'linear-gradient(160deg,#a8323a,#6d1f7c)', 'linear-gradient(160deg,#1f7a3a,#2f9e5e)', 'linear-gradient(160deg,#106a7a,#7d2fa0)', 'linear-gradient(160deg,#5b2bb0,#a3238a)', 'linear-gradient(160deg,#a8551f,#a32638)', 'linear-gradient(160deg,#1d4e9e,#2a8fa8)', 'linear-gradient(160deg,#7a6a10,#a83a1f)'];
 /** One review card. theme: pixo | photo | light | dark. The client's photo (a gallery photo) shows when there is one. */
@@ -48,14 +49,28 @@ export function reviewCard(r, i = 0, theme = 'light') {
     ${r.text ? `<p class="rvq">“${esc(r.text)}”</p>` : ''}${tags.length ? `<div class="rvt">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${foot}</div></article>`;
 }
 
+/** The website's own addresses (everything else belongs to the studio's system, or is the team's #staff sign-in). */
+export const PUBLIC_RE = /^#(book|prices|review|portfolio|services|testimonials|shop|account|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/;
 export function publicPage(root) {
   document.documentElement.dataset.theme = 'light';
   const route = () => {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
+    if (p && !PUBLIC_RE.test('#' + p)) {
+      // not a website page: start afresh, so #staff opens the team sign-in, a signed-in team gets the system, and visitors the home page
+      if (!/[?&]reference=/.test(location.search)) { location.reload(); return; }
+      history.replaceState(null, '', location.pathname + location.search); return route();
+    }
     document.querySelectorAll('.pflb').forEach(x => x.remove()); document.body.classList.remove('noscroll');
     if (p === 'g') { root.innerHTML = '<div class="cg" id="pub"><p class="cgempty">Loading your photos…</p></div>'; return galleryPage(document.getElementById('pub'), id); }
-    root.innerHTML = `<div class="pubbg${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' || p === 'buy' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}${p === 'prices' ? ' prbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>`;
+    const site = SITE_PAGES.has(p);
+    root.innerHTML = `${site ? siteTop(p) : ''}<div class="pubbg${site ? ' sitepg' + (heroPage(p, id) ? ' hashero' : '') : ''}${p === 'account' ? ' mebg' : ''}${p === 'links' ? ' lkbg' : p === 'me' ? ' mebg' : p === 'gift' || p === 'giftcard' ? ' gfbg' : p === 'mini' ? ' mebg' : p === 'kitty' || p === 'buy' ? ' gfbg' : p === 'form' ? ' mebg' : ''}${p === 'portfolio' || p === 'frames' || p === 'photobook' || p === 'shirts' ? ' pfbg' : ''}${p === 'prices' ? ' prbg' : ''}"><div class="pub" id="pub"><p class="empty">Loading…</p></div></div>${site ? '<footer class="pffoot" id="sitefoot"></footer>' : ''}`;
+    if (site) wireSite(root, p, id);
     const el = document.getElementById('pub');
+    const out = show(p, id, sub, el);
+    if (site) Promise.resolve(out).then(hdrCheck, hdrCheck);
+    return out;
+  };
+  const show = (p, id, sub, el) => {
     if (p === 'links') return linksPage(el, id);
     if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
     if (p === 'me') return portalPage(el, id);
@@ -78,8 +93,12 @@ export function publicPage(root) {
     if (p === 'frames') return framesPage(el, id);
     if (p === 'photobook') return photobookPage(el, id);
     if (p === 'shirts') return shirtsPage(el, id, sub);
-    if (!p && !/[?&]reference=/.test(location.search)) { location.reload(); return; } // the main address: the app for a signed-in team, the website for everyone else
-    return booking(el, id);
+    if (p === 'services') return servicePage(el, id, sub);
+    if (p === 'testimonials') return reviewsPage(el, id);
+    if (p === 'shop') return shopPage(el);
+    if (p === 'account') return accountPage(el);
+    if (!p && !/[?&]reference=/.test(location.search)) return homePage(el);
+    return booking(el, id, sub);
   };
   window.addEventListener('hashchange', route);
   payReturn(api);
@@ -90,10 +109,13 @@ export function publicPage(root) {
    #portfolio        the whole portfolio: cover, about, work by sector, clients, films, projects, team, approach, reviews
    #portfolio/<id>   one section (a sector or a client case study) with all its photos and captions
    The sections are 'pf' records George edits in the app (Gallery → Portfolio). */
-let pfData = null, liveP = null;
+let pfData = null, liveP = null, pfP = null;
+/** The website's content (business details, albums, portfolio sections, reviews), fetched once per visit. */
+export const siteData = () => pfData ? Promise.resolve(pfData) : pfP || (pfP = api({ a: 'portfolio' }).then(d => (pfData = d), e => { pfP = null; throw e; }));
+export function pfFont() { if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); } }
 /** The booking-page packages with George's saved prices (Settings → Rates). Without the server, the printed ones: the server prices the booking anyway. */
-const liveCats = () => liveP || (liveP = api({ a: 'rates' }).then(r => liveCat(r.rates || []), () => { liveP = null; return liveCat([]); }));
-const shown = k => k.pk.filter(x => !x[4]), fromOf = k => Math.min(...shown(k).map(x => num(x[1])));
+export const liveCats = () => liveP || (liveP = api({ a: 'rates' }).then(r => liveCat(r.rates || []), () => { liveP = null; return liveCat([]); }));
+export const shown = k => k.pk.filter(x => !x[4]), fromOf = k => Math.min(...shown(k).map(x => num(x[1])));
 const pfLines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 export const pfPhotos = s => pfLines(s).map(l => { const i = l.indexOf('|'); return i < 0 ? { src: l, cap: '' } : { src: l.slice(0, i).trim(), cap: l.slice(i + 1).trim() }; });
 const pfFacts = s => pfLines(s).map(l => { const i = l.indexOf(': '); return i < 0 ? ['', l] : [l.slice(0, i), l.slice(i + 2)]; });
@@ -111,13 +133,11 @@ const PF_GROUP = { work: 'work', client: 'clients', logos: 'clients', cards: 'cl
 const PF_NAV = { work: 'Work', clients: 'Clients', films: 'Films', projects: 'Projects', team: 'Team', approach: 'Approach' };
 
 async function portfolio(el, id) {
-  if (!pfData) {
-    try { pfData = await api({ a: 'portfolio' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
-  }
+  try { await siteData(); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
   const cats = await liveCats();
   const d = pfData, b = d.biz || {}, S = d.sections || [];
   el.classList.add('pfw'); el.parentElement.classList.add('pfbg');
-  if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); }
+  pfFont();
   const wa = b.whatsapp ? `https://wa.me/${String(b.whatsapp).replace(/\D/g, '')}` : '';
   if (id) { const s = S.find(x => x.id === id); if (s) return pfDetail(el, d, s); }
   // Albums with their own photos open as a page here (#portfolio/al-<id>), like a section.
@@ -169,11 +189,7 @@ async function portfolio(el, id) {
   const words = t => esc(t).split(' ').map((w, i) => `<span class="pfw1"><span style="--i:${i}">${w}</span></span>`).join(' ');
   const hasGal = (d.albums || []).length > 0;
   const menu = [...(hasGal ? [['pf-galleries', 'Galleries']] : []), ...navs.map(g => [`pf-${g}`, PF_NAV[g]]), ['pf-rates', 'Rates'], ...(d.frames ? [['#frames', 'Frames']] : []), ...(d.pbooks ? [['#photobook', 'Photobooks']] : []), ['#shirts', 'T‑shirts'], ['pf-reviews', 'Reviews'], ['pf-contact', 'Contact']];
-  const short = menu.filter(([to]) => ['pf-galleries', 'pf-work', 'pf-rates', '#frames', '#photobook', '#shirts', 'pf-reviews', 'pf-contact'].includes(to));
   const link = ([to, t]) => (to[0] === '#' ? `<a href="${to}">${t}</a>` : `<button data-to="${to}">${t}</button>`);
-  const SOC = { instagram: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zm5 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm5.5-1.5h.01', facebook: 'M14 8h3V4h-3a4 4 0 0 0-4 4v2H8v4h2v7h4v-7h3l1-4h-4V8z', tiktok: 'M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5M14 3c.5 2.5 2.5 4.5 5 4.5', youtube: 'M3 8.5C3 6 4.5 5 7 5h10c2.5 0 4 1 4 3.5v7c0 2.5-1.5 3.5-4 3.5H7c-2.5 0-4-1-4-3.5zM10 9v6l5-3z', whatsapp: 'M4 20l1.3-4A8 8 0 1 1 8 18.7zM9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1-.5-2.5-2-3-3l1-1-1-2z' };
-  const socials = [['instagram', b.instagram], ['facebook', b.facebook], ['tiktok', b.tiktok], ['youtube', b.youtube], ['whatsapp', wa]].filter(([, u]) => u && /^https:\/\//.test(u));
-  const socialHTML = socials.length ? `<div class="pfsoc">${socials.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SOC[k]}"/></svg></a>`).join('')}</div>` : '';
   const sessions = cats.map((k, i) => ({ i, key: k.key, name: k.title.replace(/^[^\p{L}\d]+/u, ''), n: shown(k).length, from: fromOf(k), what: (shown(k).find(x => x[3]) || shown(k)[Math.min(1, shown(k).length - 1)] || [])[2] || '' }));
   const sample = (d.albums || []).find(a => a.cover);
   el.innerHTML = `${intro ? `<section class="pfhero" id="pfhero">
@@ -182,11 +198,10 @@ async function portfolio(el, id) {
       <div class="row pfin" style="--d:1.1s"><a class="pfcta" href="#book">Book a session</a><button class="pfcta o" data-to="${hasGal ? 'pf-galleries' : 'pf-work'}">Explore our work</button>${d.pdf ? `<a class="btn" href="${esc(d.pdf)}" target="_blank" rel="noopener">Download PDF</a>` : ''}</div></div>
       ${slides.length > 1 ? `<div class="pftabs pfin" style="--d:1.3s" role="tablist">${slides.map((x, i) => `<button role="tab" data-slide="${i}" aria-selected="${!i}"><span>${esc(i ? x.t : 'Featured')}</span><i></i></button>`).join('')}</div>` : ''}
       <p class="pfslab" aria-live="polite"></p><span class="pfscroll" aria-hidden="true">Scroll</span></section>
-      <div class="pfmenu" id="pfmenu" hidden role="dialog" aria-modal="true" aria-label="Menu"><div class="pfmenuin">${menu.map(([to, t], i) => to[0] === '#' ? `<a href="${to}" style="--i:${i}">${t}</a>` : `<button data-to="${to}" style="--i:${i}">${t}</button>`).join('')}<a href="#book" style="--i:${menu.length}">Book a session</a></div>
-      <p class="pfmenuc">${esc([b.phones, b.email].filter(Boolean).join(' · '))}</p></div>
-      <header class="pfhdr" id="pfhdr"><a class="pfhl" href="#portfolio" aria-label="${esc(b.name || 'jOsei Media Hub')}"><img src="./letterhead.png" alt=""></a><nav class="pfhn" aria-label="Sections">${short.map(link).join('')}</nav><a class="pfhb" href="#book">Book a session</a><button class="pfmenub" id="pfmenub" aria-expanded="false"><i></i><i></i>Menu</button></header>`
+      `
     : `<img class="lhd" src="./letterhead.png" alt="${esc(b.name || 'jOsei Media')}"><h1 class="ptitle">${esc((b.name || 'jOsei Media Hub').toUpperCase())}</h1>${b.intro ? `<p class="pintro">${esc(b.intro)}</p>` : ''}`}
     <div class="pfbody">
+    ${intro ? `<nav class="pfsubnav" aria-label="On this page">${menu.map(link).join('')}</nav>` : ''}
     ${intro && (intro.intro || stats.length) ? `<section class="pfsec pfabout"><div>${intro.about ? `<p class="pfk pfrv">ABOUT</p><h2 class="pfrv">${esc(intro.about)}</h2>` : ''}<div class="pfrv">${pfParas(intro.intro)}</div></div>${stats.length ? `<div class="pfstats">${stats.map(([k, v], i) => `<div class="pfrv" style="--i:${i}"><b data-count="${esc(k)}">${esc(k)}</b><small>${esc(v)}</small></div>`).join('')}</div>` : ''}</section>` : ''}
     ${logos ? `<div class="pfmarq" aria-label="Clients"><div>${[0, 1].map(n => `<span${n ? ' aria-hidden="true"' : ''}>${pfPhotos(logos).filter(p => p.src).map(p => `<img src="${esc(pfImg(p.src, 1))}" alt="${n ? '' : esc(p.cap.split(' — ')[0])}" loading="lazy">`).join('')}</span>`).join('')}</div></div>` : ''}
     ${hasGal ? `<section class="pfsec" id="pf-galleries">${head('GALLERIES', 'Moments we have captured', 'Weddings, portraits, kids and studio sessions. Tap one to look through it.')}<div class="pfgal">${d.albums.map((a, i) => { const n = pfLines(a.photos).length; return `<a class="pfga" ${a.photos ? `href="#portfolio/al-${esc(a.id)}"` : a.link ? `href="${esc(a.link)}" target="_blank" rel="noopener"` : ''}><span class="pfgi" style="background:${esc(coverBg(pfImg(a.cover, 1) || a.cover, art(i)))}"></span><b>${esc(a.title)}</b>${n ? `<small>${n} photograph${n === 1 ? '' : 's'}</small>` : a.desc ? `<small>${esc(a.desc.split('\n')[0].slice(0, 60))}</small>` : ''}</a>`; }).join('')}</div></section>` : ''}
@@ -203,11 +218,7 @@ async function portfolio(el, id) {
       <div class="rvs rvs-${esc(d.theme || 'pixo')}">${d.reviews.map((r, i) => reviewCard(r, i, d.theme || 'pixo')).join('')}</div>` : '<p class="empty">Reviews are on their way.</p>'}</section>
     <section class="pfend" id="pf-contact"${cover ? ` style="--bg:url('${esc(pfImg(cover.src))}')"` : ''}><div><p class="pfk">LET'S TALK</p><h2>Let's tell your story</h2><p>${d.projects ? `${d.projects}+ projects delivered. ` : ''}Weddings, portraits, families, events and film for NGOs and businesses.${b.reply ? ` We reply within ${esc(b.reply)}.` : ''}</p>
       <div class="row" style="justify-content:center"><a class="pfcta" href="#book">Book your session</a>${wa ? `<a class="pfcta o" href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}${b.email ? `<a class="pfcta o" href="mailto:${esc(b.email)}">Email</a>` : ''}${b.momo ? `<button class="pfcta o" id="pay">Pay</button>` : ''}</div></div></section>
-    <footer class="pffoot"><div class="pffc"><img src="./letterhead.png" alt="${esc(b.name || 'jOsei Media Hub')}">${b.intro ? `<p>${esc(String(b.intro).split(/(?<=[.!?])\s/)[0])}</p>` : ''}${socialHTML}</div>
-      <div class="pffc"><h4>Explore</h4>${menu.filter(([to]) => to !== 'pf-contact').map(link).join('')}</div>
-      <div class="pffc"><h4>Book</h4><a href="#book">Book a session</a>${sessions.slice(0, 5).map(x => `<a href="#book/${esc(x.key)}">${esc(x.name)}</a>`).join('')}${d.frames ? '<a href="#frames">Frames & canvas</a>' : ''}${d.pbooks ? '<a href="#photobook">Design a photobook</a>' : ''}<a href="#shirts">T-shirts</a></div>
-      <div class="pffc"><h4>Visit & contact</h4>${b.address ? `<p>${esc(b.address)}</p>` : ''}${b.phones ? `<p>${esc(b.phones)}</p>` : ''}${b.email ? `<p><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></p>` : ''}${b.hours ? `<p>${esc(b.hours)}</p>` : ''}</div>
-      <p class="pffl">© ${new Date().getFullYear()} ${esc(b.name || 'jOsei Media Hub')} · Photography & film</p></footer></div>`;
+    </div>`;
   pfWire(el, b);
   pfMotion(el, slides);
   window.scrollTo(0, pfData.back || 0); pfData.back = 0;
@@ -228,7 +239,7 @@ function pfDetail(el, d, s) {
   el.querySelectorAll('[data-lb]').forEach(btn => btn.onclick = () => pfLightbox(ph, +btn.dataset.lb));
 }
 
-function pfLightbox(ph, at) {
+export function pfLightbox(ph, at) {
   const box = document.createElement('div'); box.className = 'pflb'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   const show = () => { const p = ph[at]; box.innerHTML = `<button class="pflx" aria-label="Close">✕</button>${ph.length > 1 ? `<button class="pfla l" aria-label="Previous">‹</button><button class="pfla r" aria-label="Next">›</button>` : ''}<figure><img src="${esc(pfImg(p.src))}" alt="${esc(p.cap)}"><figcaption>${esc(p.cap)}<small>${at + 1} / ${ph.length}</small></figcaption></figure>`;
     box.querySelector('.pflx').onclick = shut; const l = box.querySelector('.l'), r = box.querySelector('.r'); if (l) { l.onclick = () => go(-1); r.onclick = () => go(1); } };
@@ -242,7 +253,7 @@ function pfLightbox(ph, at) {
 /** The moving parts of the portfolio's opening: the slideshow, the menu, scroll reveals and the counting numbers.
     Anyone who asks their phone for less motion gets the still page. */
 let pfTimer = 0, pfScroll = null;
-function pfMotion(el, slides) {
+export function pfMotion(el, slides) {
   clearInterval(pfTimer); if (pfScroll) window.removeEventListener('scroll', pfScroll);
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hero = el.querySelector('#pfhero');
@@ -254,7 +265,7 @@ function pfMotion(el, slides) {
       sl.forEach((x, i) => x.classList.toggle('on', i === at));
       tabs.forEach((x, i) => { x.setAttribute('aria-selected', i === at); x.classList.remove('run'); if (i === at && !calm) { void x.offsetWidth; x.classList.add('run'); } });
       const x = slides[at] || {};
-      lab.innerHTML = at ? `<a href="#portfolio/${esc(x.id || '')}"><small>${esc(x.k)}</small>${esc(x.t)} <em>→</em></a>` : (x.cap ? `<span>${esc(x.cap)}</span>` : '');
+      lab.innerHTML = x.href || (at && x.id) ? `<a href="${esc(x.href || '#portfolio/' + x.id)}"><small>${esc(x.k || '')}</small>${esc(x.t)} <em>→</em></a>` : (x.cap ? `<span>${esc(x.cap)}</span>` : '');
       lab.classList.remove('in'); void lab.offsetWidth; lab.classList.add('in');
       if (user) { clearInterval(pfTimer); start(); }
     };
@@ -267,16 +278,8 @@ function pfMotion(el, slides) {
     requestAnimationFrame(() => hero.classList.add('go'));
     // as the page scrolls, the hero sinks and fades while the next page slides up over it
     let ticking = false;
-    // the header sits on the photo, then turns cream once the page has scrolled past it
-    const hdr = el.querySelector('#pfhdr');
-    pfScroll = () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; const p = Math.min(1, Math.max(0, window.scrollY / hero.offsetHeight)); if (!calm) hero.style.setProperty('--p', p.toFixed(3)); if (hdr) hdr.classList.toggle('solid', p > 0.8); }); };
+    pfScroll = () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; const p = Math.min(1, Math.max(0, window.scrollY / hero.offsetHeight)); if (!calm) hero.style.setProperty('--p', p.toFixed(3)); }); };
     window.addEventListener('scroll', pfScroll, { passive: true }); pfScroll();
-    const mb = el.querySelector('#pfmenub'), mn = el.querySelector('#pfmenu');
-    const menu = open => { mn.hidden = !open; mb.setAttribute('aria-expanded', open); document.body.classList.toggle('noscroll', open); mb.classList.toggle('x', open); mb.lastChild.textContent = open ? 'Close' : 'Menu'; if (open) mn.querySelector('button,a').focus(); };
-    mb.onclick = () => menu(mn.hidden);
-    mn.querySelectorAll('button,a').forEach(x => x.addEventListener('click', () => { menu(false); const t = x.dataset.to && document.getElementById(x.dataset.to); if (t) t.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }));
-    mn.onclick = e => { if (e.target === mn) menu(false); };
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !mn.hidden) menu(false); });
   }
   // things fade up as they come into view; numbers count up once
   const count = b => { const raw = b.dataset.count, m = raw.match(/^(\d+)(.*)$/); if (!m || calm) return; const end = +m[1], from = end > 1000 ? end - 25 : 0, t0 = performance.now();
@@ -287,7 +290,7 @@ function pfMotion(el, slides) {
   el.querySelectorAll('.pfrv').forEach(x => io.observe(x));
 }
 
-function pfWire(el, b) {
+export function pfWire(el, b) {
   el.querySelectorAll('[data-to]').forEach(x => x.onclick = () => { const t = document.getElementById(x.dataset.to); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   el.querySelectorAll('a.pfcard').forEach(a => a.addEventListener('click', () => { pfData.back = window.scrollY; }));
   el.querySelectorAll('[data-watch]').forEach(x => x.onclick = () => {
@@ -304,11 +307,12 @@ function pfWire(el, b) {
 }
 
 /* ---------- online booking ---------- */
-async function booking(el, pre) {
+async function booking(el, pre, preP) {
   el.innerHTML = '<p class="empty">Loading the packages…</p>';
   const cats = await liveCats();
   // #book/<category> (from the portfolio's rate list) opens with that category chosen
   const st = { cat: cats.find(k => k.key === pre) || null, pk: null, add: new Set(), cp: null };
+  if (st.cat && /^\d+$/.test(preP || '') && st.cat.pk[+preP] && !st.cat.pk[+preP][4]) st.pk = +preP;
   const draw = () => {
     const c = st.cat, p = c && st.pk !== null ? c.pk[st.pk] : null;
     const addSum = c ? [...st.add].reduce((s, i) => s + num(c.add[i][1]), 0) : 0;
@@ -322,7 +326,7 @@ async function booking(el, pre) {
         ${c.add && c.add.some(x => !x[2]) ? `<h2 class="mb" style="margin-top:16px">Add-ons (optional)</h2><div class="pkgs">${c.add.map((x, i) => x[2] ? '' : `<button class="pkg" data-add="${i}" aria-pressed="${st.add.has(i)}"><b>${esc(x[0])}</b><span>${num(x[1]) ? '+ ' + fmt(x[1]) : 'Ask us'}</span></button>`).join('')}</div>` : ''}</div>` : ''}
       ${p ? `<div class="card" id="bdt"><h2 class="mb">3. Choose a date and time</h2><label class="fld"><span>Shoot date <b class="req">*</b></span><input id="bdate" type="date" min="${addDays(todayISO(), 1)}" value="${esc(st.date || '')}"><small class="hint" id="busy"></small></label>
         ${st.date ? `<p class="hint" style="margin:12px 0 8px">Available start times on ${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>${offFor(st.date) !== null ? `<p class="bkoff">🚫 We are closed on that day${offFor(st.date) ? ` (${esc(offFor(st.date))})` : ''}. Please choose another date.</p>` : `<div class="bkslots">${slotsFor(st.date).map(s => `<button type="button" data-time="${s.t}" aria-pressed="${st.time === s.t}"${s.free ? '' : ' disabled title="Already booked"'}>${esc(s.label)}</button>`).join('') || '<p class="hint">Loading times…</p>'}</div><p class="hint" style="margin-top:8px">Times greyed out are already booked. Need a different time? Say so in the notes.</p>`}` : ''}</div>` : ''}
-      ${p && st.date && st.time && offFor(st.date) === null ? `<div class="card"><h2 class="mb">4. Your details</h2><form class="form" id="bf">
+      ${p && st.date && st.time && offFor(st.date) === null ? `<div class="card"><h2 class="mb">4. Your details</h2>${acct() ? `<p class="hint bkme">Signed in as <b>${esc(acct().full || acct().name)}</b>. This booking will show in <a href="#account">your account</a>.</p>` : '<p class="hint bkme">Have an account? <a href="#account">Sign in</a> to fill this in and follow your booking.</p>'}<form class="form" id="bf">
         <label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
         <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" type="tel" inputmode="tel" required autocomplete="tel"></label>
         <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
@@ -334,7 +338,7 @@ async function booking(el, pre) {
         <div class="fld wide"><span>Discount code</span><div class="row" style="flex-wrap:nowrap"><input name="coupon" autocomplete="off" autocapitalize="characters" value="${esc(st.cp ? st.cp.code : '')}" placeholder="If you have one" style="flex:1"><button type="button" class="btn" id="cpb">${st.cp ? 'Remove' : 'Apply'}</button></div><small class="hint" id="cpm">${st.cp ? esc(st.cp.msg) + ': −' + fmt(off) : ''}</small></div>
         <div class="calc">Estimate: ${off ? `<s>${fmt(sub)}</s> ` : ''}<b>${fmt(total)}</b>${dep > 0 && dep < 1 ? ` · ${Math.round(dep * 100)}% deposit (${fmt(total * dep)}) confirms your date` : ''}. We'll confirm the final price with you.</div>
         <button class="btn pri" style="grid-column:1/-1" id="go">Send booking request</button><p class="hint" id="err" style="grid-column:1/-1;color:var(--red)"></p></form></div>` : ''}
-      <p class="pfoot"><a href="#portfolio">See our work and reviews</a></p>`;
+      <p class="pfoot"><a href="#services">See our work</a> · <a href="#testimonials">Reviews</a></p>`;
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = cats.find(k => k.key === b.dataset.cat); st.pk = null; st.add.clear(); draw(); });
     el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; draw(); const t = document.getElementById(st.time ? 'bf' : 'bdt'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const i = +b.dataset.add; st.add.has(i) ? st.add.delete(i) : st.add.add(i); draw(); });
@@ -342,6 +346,8 @@ async function booking(el, pre) {
     // keep what was typed when the page redraws for a discount code
     const keepForm = () => { const o = {}; if (f) [...f.elements].forEach(x => { if (x.name) o[x.name] = x.value; }); return o; };
     if (f && st.form) { Object.entries(st.form).forEach(([k, v]) => { if (f.elements[k] && k !== 'coupon') f.elements[k].value = v; }); st.form = null; }
+    const me = acct();
+    if (f && me && !st.filled) { st.filled = true; [['name', me.full || me.name], ['phone', me.phone], ['email', me.email]].forEach(([k, v]) => { if (f.elements[k] && !f.elements[k].value && v) f.elements[k].value = v; }); }
     const cpb = document.getElementById('cpb');
     if (cpb) cpb.onclick = async () => {
       if (st.cp) { st.form = keepForm(); st.cp = null; return draw(); }
@@ -369,9 +375,9 @@ async function booking(el, pre) {
       if (!v('name') || String(v('phone')).replace(/\D/g, '').length < 9 || !st.date || !st.time) { document.getElementById('err').textContent = 'Please add your name, a phone number, a date and a time.'; return; }
       const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const r = await api({ a: 'enquiry', ref: (() => { try { return sessionStorage.getItem('jsref') || ''; } catch { return ''; } })(), cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
+        const r = await api({ a: 'enquiry', acct: (acct() || {}).tok || '', ref: (() => { try { return sessionStorage.getItem('jsref') || ''; } catch { return ''; } })(), cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
         el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><div class="card" style="text-align:center"><h1 class="ptitle" style="font-size:24px">Thank you, ${esc(v('name').split(' ')[0])}! 🎉</h1>
-          <p>Your request <b>${esc(r.code)}</b> is in. We'll WhatsApp you shortly to confirm the date and price.</p>${r.whatsapp ? `<a class="btn wa" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello jOsei Media, I just sent booking request ${r.code}.`)}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>` : ''}</div>`;
+          <p>Your request <b>${esc(r.code)}</b> is in. We'll WhatsApp you shortly to confirm the date and price.</p>${r.whatsapp ? `<a class="btn wa" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello jOsei Media, I just sent booking request ${r.code}.`)}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>` : ''}${acct() ? '<p style="margin-top:12px"><a class="btn" href="#account">See it in your account</a></p>' : ''}</div>`;
       } catch (er) { btn.disabled = false; btn.textContent = 'Send booking request'; document.getElementById('err').textContent = er.message; }
     };
   };
@@ -380,8 +386,9 @@ async function booking(el, pre) {
 
 /* ---------- leave a review ---------- */
 /* ---------- client portal: #me/<token> (bookings, money, documents and galleries for one client) ---------- */
-async function portalPage(el, tok) {
-  let d; try { d = await api({ a: 'portal', t: tok || '' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+export async function portalPage(el, tok, opt = {}) {
+  let d; try { d = await api({ a: 'portal', t: tok || '' }); } catch (e) { if (opt.gone && opt.gone(e)) return; el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  if (opt.seen) opt.seen(d);
   const here = location.origin + location.pathname, nice = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : '';
   const tm = s => { const m = /^(\d\d):(\d\d)/.exec(s || ''); if (!m) return ''; const h = +m[1]; return ` · ${h % 12 || 12}${m[2] === '00' ? '' : ':' + m[2]}${h < 12 ? 'am' : 'pm'}`; };
   const todo = [
@@ -394,7 +401,8 @@ async function portalPage(el, tok) {
   const bk = b => `<div class="mecard"><div><b>${esc(b.what || 'Session')}</b><small>${esc(b.code)} · ${esc(b.status)}${b.job && b.job !== b.status ? ' · ' + esc(b.job) : ''}</small>${b.date ? `<p>📅 ${esc(nice(b.date))}${esc(tm(b.time))}${b.loc ? `<br>📍 ${esc(b.loc)}` : ''}</p>` : ''}</div>
     ${b.total ? `<div class="memoney"><span>Total <b>${fmt(b.total)}</b></span><span>Paid <b>${fmt(b.paid)}</b></span>${b.balance > 0 ? `<span class="due">Balance <b>${fmt(b.balance)}</b></span>${d.payOn ? `<a class="mebtn" href="#pay/${b.id}">Pay now</a>` : ''}` : '<span class="ok">Fully paid ✓</span>'}</div>` : ''}</div>`;
   document.title = `${d.biz.name} · ${d.full}`;
-  el.innerHTML = `<div class="me"><img class="lkl" src="./logo-192.png" alt=""><p class="mek">${esc(d.biz.name)}</p><h1>Hello ${esc(d.name)} 👋</h1><p class="sub">Everything for your sessions with us, in one place. Keep this link private.</p>
+  el.innerHTML = `<div class="me"><img class="lkl" src="./logo-192.png" alt=""><p class="mek">${esc(d.biz.name)}</p><h1>Hello ${esc(d.name)} 👋</h1><p class="sub">Everything for your sessions with us, in one place.${opt.account ? '' : ' Keep this link private.'}</p>
+    ${!d.bookings.length && !d.galleries.length && !d.docs.length ? `<section class="meempty"><h2>Welcome!</h2><p>Your bookings, photos, payments and receipts will show here once you book a session with us.</p><div class="row" style="justify-content:center"><a class="mebtn" href="#book">Book a session</a><a class="mebtn o" href="#services">See our work</a></div></section>` : ''}
     ${todo.length ? `<section><h2>To do</h2><div class="metodo">${todo.map(([l, h, i]) => `<a href="${h}"><span>${i}</span>${esc(l)}<em>›</em></a>`).join('')}</div></section>` : ''}
     ${d.galleries.length ? `<section><h2>Your photos</h2><div class="megal">${d.galleries.map(g => `<a href="#g/${esc(g.slug)}">${g.cover ? `<img loading="lazy" alt="" src="https://lh3.googleusercontent.com/d/${esc(g.cover)}=w600">` : '<i></i>'}<b>${esc(g.title)}</b>${g.expire ? `<small>Open until ${esc(nice(g.expire))}</small>` : ''}</a>`).join('')}</div></section>` : ''}
     ${up.length ? `<section><h2>Coming up</h2>${up.map(bk).join('')}</section>` : ''}
@@ -402,7 +410,9 @@ async function portalPage(el, tok) {
     ${d.docs.length ? `<section><h2>Documents</h2><div class="metodo">${d.docs.map(x => `<a href="#${x.kind === 'contract' ? 'sign' : 'q'}/${x.id}"><span>${x.kind === 'contract' ? '📄' : '📋'}</span>${esc(x.title)}<em>${x.done ? (x.kind === 'contract' ? 'Signed ✓' : 'Answered ✓') : 'Open ›'}</em></a>`).join('')}</div></section>` : ''}
     <section class="mepts"><h2>Your loyalty points</h2><p><b>${d.loyalty.total}</b> points${d.loyalty.worth ? ` · worth ${fmt(d.loyalty.worth)} off your next session` : ''}</p><small>You get 1 point for every ${fmt(d.loyalty.per)} you pay, and ${d.loyalty.refPts} points for each friend who books with your link. 100 points = ${fmt(d.loyalty.val)} off. ${d.loyalty.friends ? `Friends who booked: ${d.loyalty.friends}.` : ''}</small>
       ${d.ref ? `<div class="meref"><input readonly value="${esc(here + '#ref/' + d.ref)}" aria-label="Your referral link"><a class="mebtn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`I had my photos done by ${d.biz.name} and loved them! Book here: ${here}#ref/${d.ref}`)}">Share on WhatsApp</a></div>` : ''}</section>
-    <p class="mef"><a href="#book">Book another session</a>${d.biz.whatsapp ? ` · <a href="https://wa.me/${esc(String(d.biz.whatsapp).replace(/\D/g, '').replace(/^0/, '233'))}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p></div>`;
+    <p class="mef"><a href="#book">${d.bookings.length ? 'Book another session' : 'Book a session'}</a>${d.biz.whatsapp ? ` · <a href="https://wa.me/${esc(String(d.biz.whatsapp).replace(/\D/g, '').replace(/^0/, '233'))}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</p>
+    ${opt.account ? '<p class="mef"><button class="aclk" id="acout">Sign out on this device</button></p>' : ''}</div>`;
+  const so = document.getElementById('acout'); if (so && opt.signout) so.onclick = opt.signout;
 }
 /* ---------- gift vouchers: #gift (buy one) and #giftcard/<id> (the card to send) ---------- */
 async function giftPage(el) {

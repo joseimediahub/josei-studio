@@ -724,3 +724,38 @@ export function loyalty(c, { payments = [], bookings = [], S = {} } = {}) {
   const ref = friends.size * refPts, used = num(c.ptsUsed), total = Math.max(0, earned + ref - used);
   return { earned, ref, friends: friends.size, used, total, worth: Math.floor(total / 100) * val, per, refPts, val };
 }
+
+/* ---------- the public website: one tab per kind of job (#work/<tab>) ---------- */
+// cats: booking-page categories (catalog.js) whose live packages show on the tab; cards: rate cards (ratecards.js)
+// with the full price lists; words: how albums, reviews and bookings are sorted onto a tab when the studio hasn't
+// picked one (the first tab in SITE_MATCH whose words fit wins).
+export const SITE_TABS = [
+  { id: 'weddings', name: 'Weddings', one: 'wedding', emoji: '💍', cats: ['wedding', 'wedcombo', 'engagement', 'thanks', 'nikah', 'short'], cards: ['wed', 'nikah', 'court'], words: 'wedding|nikah|walima|engagement|bride|groom|marriage' },
+  { id: 'funerals', name: 'Funerals', one: 'funeral', emoji: '🕊️', cats: ['funeral'], cards: ['funeral'], words: 'funeral|memorial|burial|wake-?keeping|obituar|one[- ]week' },
+  { id: 'studio', name: 'Studio & kids', one: 'studio', emoji: '📸', cats: ['kids', 'adult', 'portrait', 'maternity'], cards: ['studio'], words: 'kid|child|portrait|studio|photo ?shoot|maternity|birthday|headshot|graduat' },
+  { id: 'family', name: 'Family & naming', one: 'family', emoji: '👨‍👩‍👧', cats: ['family', 'baptism'], cards: ['family', 'bless'], words: 'family|naming|christen|baptis|suuna|outdooring|dedication|newborn' },
+  { id: 'corporate', name: 'Corporate & events', one: 'corporate and event', emoji: '🏢', cats: ['event', 'party', 'drone'], cards: ['event', 'party', 'short', 'drone'], words: 'corporate|conference|workshop|seminar|event|commercial|brand|product|launch|part(y|ies)|celebrat|church|business' },
+  { id: 'documentary', name: 'Documentary & film', one: 'documentary', emoji: '🎬', cats: [], cards: ['drone'], words: 'documentar|ngo|videograph|film|reel' },
+];
+const SITE_MATCH = ['weddings', 'funerals', 'family', 'studio', 'documentary', 'corporate'];
+export const siteTabOf = id => SITE_TABS.find(t => t.id === id);
+/** The tab a piece of work belongs on: the studio's own pick first ('none' keeps it off every tab),
+    then the booking category it was booked under, then the words in its title. '' = no tab. */
+export function siteTab(text = '', { pick = '', cat = '' } = {}) {
+  if (pick === 'none' || siteTabOf(pick)) return pick;
+  const byCat = cat && SITE_TABS.find(t => t.cats.includes(cat));
+  if (byCat) return byCat.id;
+  const s = String(text || '');
+  for (const id of SITE_MATCH) if (new RegExp(siteTabOf(id).words, 'i').test(s)) return id;
+  return '';
+}
+
+/** Client accounts on the website: the client record a verified phone number or e-mail belongs to.
+    One that already has a client page wins, then the one with the most bookings, then the oldest. Rows are { id, data }. */
+export function acctPick(clients, { phone = '', email = '' } = {}, bookings = []) {
+  const k = phoneKey(phone), e = String(email || '').trim().toLowerCase();
+  const hit = clients.filter(c => (k && (phoneKey(c.data.phone) === k || phoneKey(c.data.wa) === k)) || (e && String(c.data.email || '').trim().toLowerCase() === e));
+  if (!hit.length) return null;
+  const n = new Map(hit.map(c => [c.id, bookings.filter(b => b.data.client === c.id).length]));
+  return hit.sort((x, y) => (+!!y.data.ptok - +!!x.data.ptok) || n.get(y.id) - n.get(x.id) || String(x.data.added || '').localeCompare(String(y.data.added || '')))[0];
+}

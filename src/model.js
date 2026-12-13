@@ -3,7 +3,9 @@
 // feedback and balance follow-ups on delivery, done dates filled in, and so on).
 import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './defaults.js';
 import { GCOLORS, GFONTS, GCOVERS, GGRIDS } from './gthemes.js';
-import { bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
+import { SITE_TABS, bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
+// the public website's kinds-of-shoot pages an album or review can be placed on (empty = placed automatically)
+const WEB_TABS = [...SITE_TABS.map(t => [t.id, t.name]), ['none', 'Not on any page']];
 
 export const KINDS = {
   client: ['CL-', 4, 'Client'], booking: ['BK-', 4, 'Booking'], job: ['JB-', 4, 'Job'], payment: ['RC-', 4, 'Payment'],
@@ -259,6 +261,7 @@ export const FORMS = {
   review: [
     ['client', 'Client', 'pick', { items: 'client', wide: 1 }], ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['name', 'Name shown', 'text', { req: 1 }],
     ['rating', 'Stars (1 to 5)', 'select', { options: ['5', '4', '3', '2', '1'], def: '5', req: 1 }], ['date', 'Date', 'date'], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
+    ['tab', 'Website page (kind of shoot)', 'select', { options: WEB_TABS, hint: 'Leave empty to place it by its gallery or booking' }],
     ['tags', 'Tags (comma separated)', 'text', { wide: 1 }], ['text', 'What they said', 'area', { wide: 1 }],
     ['photo', 'Client photo (Drive photo link, optional)', 'url', { wide: 1, hint: 'Shown on the review card. Reviews from a gallery use the gallery cover automatically' }], ['phone', 'Phone'], ['email', 'Email', 'email'],
   ],
@@ -347,7 +350,8 @@ export const FORMS = {
   ],
   album: [
     ['title', 'Album title', 'text', { req: 1 }], ['cover', 'Cover photo (Drive photo link)', 'url', { wide: 1, hint: 'Share one photo in Drive (Anyone with the link) and paste its link' }], ['link', 'Album link (Drive folder, Pixo, YouTube…)', 'url', { wide: 1 }],
-    ['order', 'Order', 'num', { def: 1 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }], ['desc', 'Short description', 'area', { wide: 1 }],
+    ['order', 'Order', 'num', { def: 1 }], ['show', 'Show on the portfolio?', 'yesno', { def: 'Yes' }],
+    ['tab', 'Website page (kind of shoot)', 'select', { options: WEB_TABS, hint: 'Leave empty to place it by its title' }], ['desc', 'Short description', 'area', { wide: 1 }],
     ['photos', 'Photos (one per line: photo link | caption)', 'area', { wide: 1, hint: 'With photos here the album opens its own page on your portfolio. Leave empty to use the album link instead.' }],
   ],
   payment: [
