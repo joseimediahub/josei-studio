@@ -2,7 +2,7 @@
 // red title, navy table header, purple total bar, cream payment box, signature, gold footer).
 // Business details (TIN, MoMo, bank, address) come from Settings in the database, never from this file.
 import { esc, fmt } from './ui.js';
-import { num, todayISO, okDate } from './logic.js';
+import { num, todayISO, okDate, bookingMoney } from './logic.js';
 
 const longDate = s => (okDate(s) ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const amt = n => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -18,19 +18,28 @@ export function docNo(type, b, p) {
 
 /** Everything a document needs, worked out from the booking. */
 export function docData(M, type, bookingId, paymentId) {
-  const b = M.booking(bookingId), c = M.clientOf(b), m = M.money(b), biz = M.biz, S = M.S;
+  return docFor(M, type, M.booking(bookingId), paymentId ? M.get(paymentId) : null);
+}
+/** The same from a booking object, saved or not yet saved (the assistant's "Export PDF"); client: for a client not saved yet. */
+export function docFor(M, type, b, p = null, client = null) {
+  const saved = !!(b.id && M.booking(b.id));
+  const c = client || M.clientOf(b), biz = M.biz, S = M.S;
+  const m = saved ? M.money(b) : bookingMoney(b, { rates: M.L('rate'), payments: [], S });
   const rate = M.L('rate').find(r => r.name === b.package);
   const items = [];
   const qty = num(b.qty) || 1;
-  items.push({ t: b.package || b.service || 'Service', d: [b.service, b.etype, b.sdate ? 'on ' + longDate(b.sdate) : '', b.loc ? 'at ' + b.loc : '', qty > 1 ? `× ${qty}` : ''].filter(Boolean).join(' · '), a: m.pprice });
+  const about = [b.service, b.etype, b.sdate ? 'on ' + longDate(b.sdate) : '', b.loc ? 'at ' + b.loc : ''].filter(Boolean).join(' · ');
+  // a price worked out line by line (the assistant): show each line, as long as they still add up to the package price
+  const ls = Array.isArray(b.lines) ? b.lines.filter(l => l && l.t) : [];
+  if (ls.length && Math.abs(ls.reduce((s2, l) => s2 + num(l.a), 0) - m.pprice) < 0.5) ls.forEach((l, i) => items.push({ t: l.t, d: [l.d, i === 0 ? about : ''].filter(Boolean).join(' · '), a: num(l.a) }));
+  else items.push({ t: b.package || b.service || 'Service', d: [about, qty > 1 ? `× ${qty}` : ''].filter(Boolean).join(' · '), a: m.pprice });
   if (num(b.extras)) items.push({ t: 'Extras / custom work', d: '', a: num(b.extras) });
   if (num(b.transport)) items.push({ t: 'Transport', d: b.loc || '', a: num(b.transport) });
   if (m.express) items.push({ t: `Express editing (${b.express})`, d: 'Priority delivery', a: m.express });
   if (num(b.discount)) items.push({ t: 'Discount', d: '', a: -num(b.discount) });
-  const pays = (M.payByBooking.get(b.id) || []).slice().sort((x, y) => String(x.date).localeCompare(String(y.date)));
-  const p = paymentId ? M.get(paymentId) : null;
-  const incl = lines(rate && rate.incl);
-  const sched = M.schedule ? M.schedule(b) : [];
+  const pays = saved ? (M.payByBooking.get(b.id) || []).slice().sort((x, y) => String(x.date).localeCompare(String(y.date))) : [];
+  const incl = lines(b.incl || (rate && rate.incl));
+  const sched = saved && M.schedule ? M.schedule(b) : [];
   return { type, b, c, m, biz, S, items, pays, p, incl, sched, no: docNo(type, b, p) };
 }
 
@@ -96,6 +105,7 @@ export function docText(d, sign) {
   const { type, b, c, m, biz, p } = d, name = c ? (c.nick || c.name || '').split(' ')[0] : '';
   const head = `*${{ quotation: 'QUOTATION', invoice: 'INVOICE', receipt: 'RECEIPT' }[type]} ${d.no}*\n${biz.name || 'jOsei Media Hub'}\n`;
   let t = `Hello ${name},\n\n${head}\n${b.service || ''}${b.package ? ' · ' + b.package : ''}${b.sdate ? '\nDate: ' + longDate(b.sdate) : ''}\n`;
+  if (type !== 'receipt' && Array.isArray(b.lines) && b.lines.length && d.items.length > 1) t += '\n' + d.items.map(i => `▫️ ${i.t} – GH₵ ${i.a < 0 ? '−' : ''}${amt(Math.abs(i.a))}`).join('\n') + '\n';
   if (type === 'receipt') t += `\nReceived: GH₵ ${amt(p.amount)} (${p.method || ''})\nTotal: GH₵ ${amt(m.total)}\nBalance: GH₵ ${amt(Math.max(0, m.balance))}\n`;
   else {
     t += `\nTotal: GH₵ ${amt(m.total)}`;

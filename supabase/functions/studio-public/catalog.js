@@ -66,5 +66,46 @@ export const CAT26 = [
   {key: "drone", label: "🚁 Drone / aerial", title: "🚁 Drone and aerial", short: "Drone", service: "Drone", etype: "Other", rcat: "Drone", dep: 0.5, express: false, pk: [["Drone: Basic package",800,"10 edited aerial photos • 30–60 s highlight video • basic colour correction • online delivery"],["Drone: Standard package",1500,"25 edited aerial photos • 1–2 min cinematic video • professional colour grading • multiple angles & establishing shots","Weddings & corporate"],["Drone: Premium package",2500,"50 edited aerial photos • 2–3 min cinematic film • advanced grading • storytelling edit • priority delivery"],["Drone + pilot (per hour)",700,"Drone + pilot per hour • raw footage and photos"],["Drone half day (up to 4 hrs)",1300,"Drone + pilot • half day • raw footage and photos"],["Drone full day (up to 8 hrs)",2500,"Drone + pilot • full day • raw footage and photos"]], add: [["Additional edited photos (10)",200],["Raw footage delivery",500],["Express delivery (24–48 hrs)",400],["Social media reel (30–60 s)",300],["Extra hour",700]], q: [["list","Hours needed (hourly bookings only)",["1","2","3","4","5","6","7","8"]]]}
 ];
 
+// The rate-card item behind each package and add-on above (same order), so a price George changes under
+// Settings → Rates shows on the booking page and is charged when a client books. An add-on with no key ('') is "Ask us".
+const tiers = (pre, parts) => [0, 1, 2].flatMap(t => parts.map(p => `${pre}.${t}.${p}`));
+const WED_ADD = ['xhour', 'drone', 'photog2', 'video2', 'live', 'sameday', 'reel', 'prewed', 'pbA4', 'pbA3', 'frame1620', 'canvas2030', 'rush'].map(k => 'wed.add.' + k);
+const LEVELS = k => [0, 1, 2, 3, 4].map(i => `studio.${k}.${i}`);
+export const CAT_KEYS = {
+  wedding: { pk: tiers('wed.white', ['P', 'V', 'PV', 'R']), add: WED_ADD },
+  engagement: { pk: tiers('wed.eng', ['P', 'V', 'PV', 'R']), add: WED_ADD },
+  thanks: { pk: tiers('wed.thanks', ['P', 'V', 'PV', 'R']), add: WED_ADD },
+  wedcombo: { pk: ['two', 'two2', 'blessed', 'journey'].flatMap(c => [0, 1, 2].map(t => `wed.${c}.${t}.PV`)), add: WED_ADD },
+  nikah: { pk: [1, 2, 3].flatMap(d => ['P', 'V', 'PV', 'R', 'royale'].map(p => `nikah.${d}.${p}`)), add: ['frame', 'pbA4', 'pbA3', 'drone', 'reel', 'photog2', 'canvas', 'rush'].map(k => 'nikah.add.' + k) },
+  short: { pk: ['P', 'V', 'PV'].flatMap(c => [0, 1].map(i => `court.${c}.${i}`)), add: ['court.add.x1', 'court.add.x2', 'court.add.rush'] },
+  baptism: { pk: ['p', 'v', 'pv', 'r', 'all'].flatMap(k => [0, 1, 2].map(i => `bless.${k}${i}`)), add: ['bless.xhour', 'bless.reception', 'bless.reel', 'event.drone.1', 'event.live.0', 'event.live.1'] },
+  funeral: { pk: [...[1, 2, 3].flatMap(d => ['P', 'V', 'PV'].map(p => `funeral.d${d}.${p}`)), 'funeral.tribute', 'funeral.legacy'], add: ['funeral.d1.drone', 'funeral.d2.drone', 'funeral.d3.drone', 'funeral.add.xhour', 'funeral.add.sameday', 'funeral.add.pbA4', 'funeral.add.pbA3'] },
+  party: { pk: ['p', 'v', 'r'].flatMap(k => [0, 1, 2].map(i => `party.${k}${i}`)), add: ['party.drone', 'party.xphoto', 'party.xvideo'] },
+  kids: { pk: LEVELS('kids'), add: ['studio.add.bhome', 'studio.add.bout', 'studio.add.photo', 'studio.add.reel', '', ''] },
+  adult: { pk: LEVELS('adult'), add: ['studio.add.bhome', 'studio.add.bout', 'studio.add.photo', 'studio.add.reel', '', ''] },
+  portrait: { pk: LEVELS('portrait'), add: ['studio.add.home', 'studio.add.out', 'studio.add.photo', 'studio.add.reel', ''] },
+  maternity: { pk: LEVELS('maternity'), add: ['studio.add.home', 'studio.add.out', 'studio.add.photo', 'studio.add.reel', '', ''] },
+  family: { pk: ['classic', 'extended', 'premium', 'deluxe'].map(k => 'family.' + k), add: ['family.add.home', 'family.add.xhour', 'family.add.reel'] },
+  event: { pk: ['photo.0', 'photo.1', 'photo.2', 'video.0', 'video.1', 'reels.0', 'reels.1', 'live.0', 'live.1', 'live.2', 'live.3', 'b0', 'b1', 'b2'].map(k => 'event.' + k), add: ['event.drone.1', 'event.drone.2'] },
+  drone: { pk: ['drone.basic', 'drone.standard', 'drone.premium', 'event.drone.0', 'event.drone.1', 'event.drone.2'], add: ['drone.add.photos', 'drone.add.raw', 'drone.add.express', 'drone.add.reel', 'event.drone.0'] },
+};
+
+/**
+ * The booking-page list with George's saved prices. rates: rate rows ({ key, price, incl, active, ctype }).
+ * A row for everyone with the item's key sets the price (and what's included, when it has some); a row switched off
+ * hides the package or add-on (pk[4] / add[2] = true). Rows for one kind of client (Corporate, NGO…) are left out.
+ * Packages keep their place, so pk and add numbers mean the same thing on the page and on the server.
+ */
+export function liveCat(rates = [], cat = CAT26) {
+  const by = new Map();
+  for (const r of rates || []) if (r && r.key && !r.ctype && (!by.has(r.key) || by.get(r.key).active === 'No')) by.set(r.key, r);
+  return cat.map(c => {
+    const K = CAT_KEYS[c.key] || { pk: [], add: [] };
+    const pk = c.pk.map((x, i) => { const r = by.get(K.pk[i]), on = !r || r.active !== 'No'; return [x[0], r && on ? +r.price || 0 : x[1], r && on && String(r.incl || '').trim() ? String(r.incl).trim().replace(/\s*\n\s*/g, ' · ') : x[2], x[3] || '', !on]; });
+    const add = (c.add || []).map((x, i) => { const r = K.add[i] ? by.get(K.add[i]) : null, on = !r || r.active !== 'No'; return [x[0], r && on ? +r.price || 0 : x[1], !on]; });
+    return { ...c, pk, add };
+  }).filter(c => c.pk.some(x => !x[4]));
+}
+
 export const SLOTS = ['Morning (8 to 11am)', 'Midday (11am to 2pm)', 'Afternoon (2 to 5pm)', 'Evening (5 to 6pm)'];
 export const SLOT_START = { 'Morning (8 to 11am)': '08:00', 'Midday (11am to 2pm)': '11:00', 'Afternoon (2 to 5pm)': '14:00', 'Evening (5 to 6pm)': '17:00' };

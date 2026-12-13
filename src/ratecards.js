@@ -10,6 +10,8 @@ export const CARDS = {
   nikah: { title: 'Josei Weddings · Islamic Wedding Rates', short: 'Islamic weddings (Nikah & Walima)', emoji: '🕌', dep: 0.8,
     intro: 'Photography, videography and reels for your Nikah, Walima and every moment in between, captured with respect for your faith and your family. Up to 8 hours a day.',
     terms: ['80% non-refundable booking fee secures your date', '20% balance on the event day or before delivery; no media released until full payment', 'Tell us about female-only sessions, purdah areas or restricted zones; salah times are built into the schedule', 'Move your date with at least 14 days’ notice, subject to availability', 'Transport & feeding covered by the client outside Bolgatanga'] },
+  court: { title: 'Marriage blessing & court wedding', short: 'Marriage blessing & court wedding', emoji: '💒', dep: 0.8,
+    intro: 'Photos and video for a marriage blessing, Catholic blessing or court wedding, up to 5 hours.', terms: ['80% deposit confirms your booking'] },
   rent: { title: 'JOsei Media Rentals', short: 'Equipment rental', emoji: '🎥', dep: 0.7,
     intro: 'Camera, lens, audio, live-streaming and support gear for rent by the day: the same kit our crew uses. Same-day setup; on-site operator available.',
     terms: ['70% deposit confirms the booking; 30% balance before pickup', 'Valid Ghana Card, signed rental agreement, and booking at least 48 hours ahead', 'Rental day = up to 12 hours; overtime 50% of the daily rate', 'Multi-day bookings get 10–15% off', 'Renter is liable for loss or damage at replacement cost', 'Delivery within Bolgatanga GH₵ 50; outside Bolgatanga fuel + transport billed'] },
@@ -41,6 +43,8 @@ export const CARDS = {
     intro: 'Hands-on, industry-focused training at the GNA Building, Tanzui, Bolgatanga. Each course runs 2 months: 1 month intensive training + 1 month practical attachment, with equipment use and mentorship.',
     terms: ['Daytime, evening and weekend classes', 'Learn from working industry professionals and build a portfolio-ready body of work', 'Train with professional tools and gear', 'Career guidance: internships, gigs and job opportunities'] },
   family: { title: 'Family photography', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Family portraits at the studio or outdoors.', terms: ['70% deposit confirms your booking'] },
+  studio: { title: 'Portraits, birthdays & maternity', short: 'Portraits, birthdays & maternity', emoji: '📸', dep: 0.5,
+    intro: 'Portrait, birthday and maternity photo sessions at the studio, at home or outdoors.', terms: ['50% deposit confirms your booking'] },
   frames: { title: 'Frame price list', short: 'Frames', emoji: '🖼️', dep: 1,
     intro: 'Premium photo frames: high quality, neat finishing, durable.',
     terms: ['Prices include standard framing', 'Custom sizes on request', 'Certificates, canvas, artwork, mirrors, jerseys and repairs: ask for a quote'] },
@@ -84,6 +88,8 @@ const WED_HOURS = { eng: [1, 2, 3], white: [5, 7, 8], thanks: [1, 1.5, 2] };
 
 // photos of the rental gear (public/rent/<key>.jpg)
 const RENT_IMG = new Set(['sony4k', 'sonyhd', 'eosrp', 't7i', '6d', '50mm', '2470', '70200', '28300', 'mic', 'intercom', 'walkie', 'walkie6', 'atem', 'monitor', 'hdmi50', 'hdmi10', 'vmount', 'tripodHD', 'operator', 'setup']);
+/** The kinds of studio session on the portraits, birthdays & maternity card. */
+export const SESSIONS = [['kids', 'Kids birthday photos'], ['adult', 'Birthday photos'], ['portrait', 'Portrait / professional photos'], ['maternity', 'Maternity photos']];
 export const COURSES = [['photo', 'Photography'], ['video', 'Videography'], ['drone', 'Drone piloting'], ['design', 'Graphic design'], ['motion', 'Motion graphics'], ['framing', 'Photo framing'], ['social', 'Social media management & content creation']];
 function build() {
   const out = [], add = (card, key, cat, name, price, o = {}) => out.push({ card, key, cat, name, price, unit: o.unit || 'per event', hours: o.hours || '', incl: o.incl || '', parts: o.parts || {}, group: o.group || cat, was: o.was || 0, sqft: o.sqft || 0, img: o.img || '' });
@@ -228,6 +234,27 @@ function build() {
 
   [['A4', '8 × 12 (A4)', 200], ['A3', '12 × 16 (A3)', 300], ['A2', '16 × 20 (A2)', 420], ['2024', '20 × 24', 500], ['2030', '20 × 30', 600], ['2436', '24 × 36', 820], ['3648', '36 × 48', 1200]]
     .forEach(([k, n, p]) => add('frames', `frame.${k}`, 'Frames', `Frame ${n}`, p, { unit: 'each', parts: { frames: 1 }, group: 'Sizes & prices' }));
+  [['home', 'Home shoot (we bring the studio setup)', 300, 'each'], ['xhour', 'Additional hour of coverage', 400, 'per hour'], ['reel', 'Extra reel (30–90 s)', 300, 'each']]
+    .forEach(([k, n, p, u]) => add('family', `family.add.${k}`, 'Family photography · add-ons', n, p, { unit: u, group: 'Add-ons' }));
+
+  // portraits, birthdays & maternity (the packages on the booking page)
+  const SL = ['Essential', 'Signature', 'Executive', 'Prestige', 'Luxe Experience'];
+  [['kids', 'Kids birthday', [400, 750, 1100, 1550, 2050], ['30 mins · 1 to 2 outfits · 7 edited photos', '1 hour · themed portraits · 3 outfits · 12 edited photos', '1½ hours · 5 outfits · 18 edited photos · 30-sec video reel', '2 hours · 5 outfits · 22 edited photos · 60-sec highlight reel', '3 hours · unlimited outfits · 30 edited photos · cinematic video · behind-the-scenes']],
+    ['adult', 'Birthday', [350, 700, 1050, 1500, 2000], ['30 mins · 2 outfits · 7 edited photos', '1 hour · 3 outfits · 12 edited photos', '1½ hours · 5 outfits · 18 edited photos · 30-sec video reel', '2 hours · 6 outfits · 22 edited photos · 60-sec highlight reel', '3 hours · unlimited outfits · 30 edited photos · cinematic video · behind-the-scenes']],
+    ['portrait', 'Portrait', [350, 700, 1050, 1500, 2000], ['30 mins · 2 outfits · 5 edited photos', '1 hour · 3 outfits · 10 edited photos', '1½ hours · 5 outfits · 18 edited photos · 30-sec video reel', '2 hours · 6 outfits · 25 edited photos · 60-sec highlight reel', '3 hours · unlimited outfits · 35 edited photos · cinematic video · behind-the-scenes']],
+    ['maternity', 'Maternity', [500, 800, 1200, 1600, 2200], ['45 mins · 2 outfits · 10 edited photos', '1 hour · 3 outfits · 18 edited photos', '1½ hours · 4 outfits · with partner/family · 25 edited photos · 30-sec reel', '2 hours · 5 outfits · couple and family · 35 edited photos · 60-sec reel', '3 hours · unlimited outfits · 50 edited photos · cinematic video · behind-the-scenes']],
+  ].forEach(([k, n, ps, inc]) => SL.forEach((lv, i) => add('studio', `studio.${k}.${i}`, 'Portraits, birthdays & maternity', `${n} · ${lv}`, ps[i], { unit: 'per session', incl: inc[i], parts: { photo: 1 }, group: SESSIONS.find(x => x[0] === k)[1] })));
+  [['bhome', 'Birthday session at home (Bolga)', 150], ['bout', 'Birthday session outdoors (Bolga)', 100], ['home', 'Home or office session', 250], ['out', 'Outdoor session', 200], ['photo', 'Extra edited photo', 70], ['reel', 'Extra video reel', 200]]
+    .forEach(([k, n, p]) => add('studio', `studio.add.${k}`, 'Portraits, birthdays & maternity · add-ons', n, p, { unit: 'each', group: 'Add-ons' }));
+
+  // marriage blessing & court wedding (the short-ceremony packages on the booking page)
+  [['P', 'Mercy · photo', { photo: 1 }, [1500, 2000], ['Photos only · up to 3 hours · 10 retouched photos + flash drive', 'Photos only · up to 5 hours · 20 retouched photos + flash drive']],
+    ['V', 'Favour · video', { video: 1 }, [1700, 2200], ['Video only · up to 3 hours · 2 to 4 min trailer · 2 to 3 reels', 'Video only · up to 5 hours · 2 to 4 min trailer · 3 to 5 reels']],
+    ['PV', 'Jubilee · photo + video', { photo: 1, video: 1 }, [2900, 3700], ['Photos + video · up to 3 hours', 'Photos + video · up to 5 hours · 16×20 wedding frame']],
+  ].forEach(([k, n, parts, ps, inc]) => [3, 5].forEach((h, i) => add('court', `court.${k}.${i}`, 'Marriage blessing & court wedding', `${n} · ${i ? '3 to 5 hrs' : 'up to 3 hrs'}`, ps[i], { hours: h, incl: inc[i], parts, group: 'Packages' })));
+  [['x1', 'Extra hour (photos or video)', 300, 'per hour'], ['x2', 'Extra hour (photos + video)', 500, 'per hour'], ['rush', 'Delivery within 48 hours', 600, 'each']]
+    .forEach(([k, n, p, u]) => add('court', `court.add.${k}`, 'Marriage blessing & court wedding · add-ons', n, p, { unit: u, group: 'Add-ons' }));
+
   // photobooks & prints (prices as on the wedding, blessings and Islamic wedding cards)
   [['A4', 'A4 photobook · 20 pages', 1500, 'Photobooks'], ['A3', 'A3 hardcover photobook · 30 pages', 2400, 'Photobooks'],
     ['print', 'Printed photos, 4R (min. 20)', 15, 'Prints & canvas'], ['canvas', 'Canvas print 20×30', 600, 'Prints & canvas'], ['frame', 'Framed portrait 16×20', 400, 'Prints & canvas']]
@@ -237,12 +264,31 @@ function build() {
 export const ITEMS = build();
 export const itemByKey = Object.fromEntries(ITEMS.map(i => [i.key, i]));
 
-/** The live item: George's rate row (same key) wins, else the printed price. Rows switched off fall back too. */
-export function liveItems(rates = []) {
-  const rows = new Map(rates.filter(r => r.key && r.active !== 'No').map(r => [r.key, r]));
-  return ITEMS.map(i => { const r = rows.get(i.key); return r ? { ...i, name: r.name || i.name, price: +r.price || 0, incl: r.incl ?? i.incl, img: r.photo || i.img, row: r.id } : i; });
+/** A rate row for everyone (no client type), or for this job's kind of client (Corporate, NGO, Church…). */
+const forClient = (r, ctype) => !r.ctype || (!!ctype && r.ctype === ctype);
+/**
+ * The live item: George's rate row (same key) wins, else the printed price. Rows switched off fall back too.
+ * ctype: the job's client type. A row marked for that client type wins over the row for everyone;
+ * rows marked for other client types are left out (so the public price pages only ever show the prices for everyone).
+ */
+export function liveItems(rates = [], ctype = '') {
+  const rows = new Map();
+  for (const r of rates) {
+    if (!r.key || r.active === 'No' || !forClient(r, ctype)) continue;
+    const cur = rows.get(r.key);
+    if (!cur || !cur.ctype || r.ctype) rows.set(r.key, r);
+  }
+  return ITEMS.map(i => { const r = rows.get(i.key); return r ? { ...i, name: r.name || i.name, price: +r.price || 0, incl: r.incl ?? i.incl, img: r.photo || i.img, row: r.id, ...(r.ctype ? { ctype: r.ctype } : {}) } : i; });
 }
-const lookup = rates => { const m = Object.fromEntries(liveItems(rates).map(i => [i.key, i])); return k => m[k]; };
+/** George's own prices: rate rows that are not on the jOsei rate cards (no key, or a key the cards don't know). Key: rt.<row id> */
+export function ownItems(rates = [], ctype = '') {
+  return rates.filter(r => r.id && r.name && r.active !== 'No' && (!r.key || !itemByKey[r.key]) && forClient(r, ctype)).map(r => ({
+    card: 'own', key: 'rt.' + r.id, cat: r.cat || 'Your prices', name: r.name, price: +r.price || 0, unit: r.unit || '', hours: '', incl: r.incl || '', parts: {},
+    group: r.cat || 'Your prices', was: 0, sqft: /sq\.? ?f(ee)?t|square f/i.test(r.unit || '') ? 1 : 0, img: r.photo || '', row: r.id, ...(r.ctype ? { ctype: r.ctype } : {}) }));
+}
+/** Everything that has a price: the rate cards (with George's prices) and his own extra prices. */
+export const allItems = (rates = [], ctype = '') => [...liveItems(rates, ctype), ...ownItems(rates, ctype)];
+const lookup = (rates, ctype) => { const m = Object.fromEntries(allItems(rates, ctype).map(i => [i.key, i])); return k => m[k]; };
 export const money = n => { const v = Math.round((+n || 0) * 100) / 100; return (v < 0 ? '−' : '') + 'GH₵' + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
 
 /* ---------- rate card text for WhatsApp ---------- */
@@ -290,16 +336,20 @@ export function cardText(cardId, rates = [], biz = {}, { detail = false, groups 
 
 /* ---------- the best rates for a job ---------- */
 /**
- * req: { card: 'wed'|'bless'|'event'|'funeral'|'family'|'frames', parts: { photo, video, reels, drone, live }, hours,
+ * req: { card: 'wed'|'bless'|'event'|'funeral'|'family'|'frames'|…|'own', parts: { photo, video, reels, drone, live }, hours,
  *        events: ['eng','white','thanks'] (weddings), sameDay (weddings: engagement + wedding on one day), days: 1–3 (funerals),
- *        rush (funerals: booked less than 7 days before), frames: [{ size: 'A4'…, qty }], budget }
+ *        rush (funerals: booked less than 7 days before), frames: [{ size: 'A4'…, qty }], budget,
+ *        session: 'kids'|'adult'|'portrait'|'maternity' (studio sessions),
+ *        ctype (the client type: rows marked for it win), extras: [{ key, qty, w, h }] (any priced item, added to every option) }
  * → { options: [{ title, tag, lines: [{ key, name, price, qty }], total, was, note }], notes: [] }  best first
  */
+const SL_ = [0, 1, 2, 3, 4];
 const NN_ = c => ({ P: 'Noor (photo)', V: 'Baraka (video)', PV: 'Sakinah (photo + video)', R: 'Lahazat (reels)' })[c];
 export function bestRates(req = {}, rates = []) {
-  const get = lookup(rates), P = req.parts || {}, h = Math.max(0, +req.hours || 0), notes = [], options = [];
+  const get = lookup(rates, req.ctype), P = req.parts || {}, h = Math.max(0, +req.hours || 0), notes = [], options = [];
   const line = (key, qty = 1, name) => { const i = get(key); return i ? { key, name: name || i.name, price: i.price, qty } : null; };
-  const opt = (title, lines, o = {}) => { const ls = lines.filter(Boolean); options.push({ title, lines: ls, total: ls.reduce((s, l) => s + l.price * l.qty, 0), tag: o.tag || '', was: o.was || 0, note: o.note || '', level: o.level }); };
+  let ex = []; // extras: added to every option
+  const opt = (title, lines, o = {}) => { const ls = [...lines.filter(Boolean), ...ex.map(l => ({ ...l }))]; options.push({ title, lines: ls, total: ls.reduce((s, l) => s + l.price * l.qty, 0), tag: o.tag || '', was: o.was ? o.was + ex.reduce((s, l) => s + l.price * l.qty, 0) : 0, note: o.note || '', level: o.level }); };
   const wantsAny = P.photo || P.video || P.reels || P.drone || P.live;
   // shared add-ons for non-wedding cards: drone and live streaming by hours
   const droneLine = hh => { const H = Math.max(1, hh || 1), cand = [['event.drone.0', Math.ceil(H)], H <= 4 && ['event.drone.1', 1], ['event.drone.2', H > 8 ? 2 : 1]].filter(Boolean).map(([k, q]) => line(k, q)).filter(Boolean); return cand.sort((a, b) => a.price * a.qty - b.price * b.qty)[0]; };
@@ -311,6 +361,7 @@ export function bestRates(req = {}, rates = []) {
     const w = +x.w || 0, hh = +x.h || 0; if (!(w > 0 && hh > 0)) return null;
     return { key: x.key, name: `${i.name}, ${w} × ${hh} ft`, price: Math.round(i.price * w * hh * 100) / 100, qty: q };
   }).filter(Boolean);
+  ex = qtyLines(req.extras);
   // short events by the hour (2 hours minimum, then half-hour blocks)
   const hourly = (corp, HH) => {
     const H = Math.max(2, Math.ceil((HH || 2) * 2) / 2), cov = P.photo && P.video ? 'PV' : P.photo ? 'P' : P.video ? 'V' : '';
@@ -424,6 +475,15 @@ export function bestRates(req = {}, rates = []) {
     if (n > 3) notes.push('More than 3 courses: priced as a 3-course package plus the rest.');
   } else if (req.card === 'family') {
     ['classic', 'extended', 'premium', 'deluxe'].forEach((k, i) => opt(get(`family.${k}`).name, [line(`family.${k}`)], { level: i, tag: i === 1 ? 'Popular' : '' }));
+  } else if (req.card === 'studio') {
+    const k = (SESSIONS.find(x => x[0] === req.session) || [])[0];
+    if (!k) { notes.push('Choose the kind of session: kids birthday, birthday, portrait or maternity.'); return { options, notes }; }
+    SL_.forEach((_, i) => opt(get(`studio.${k}.${i}`).name, [line(`studio.${k}.${i}`)], { level: i, tag: i === 2 ? 'Most booked' : '' }));
+  } else if (req.card === 'court') {
+    // up to 3 hours or 3 to 5 hours; past 5 hours, extra hours
+    const H = h || 3, band = H <= 3 ? 0 : 1, more = Math.max(0, Math.ceil(H - 5));
+    const covs = P.photo && P.video ? ['PV'] : P.photo ? ['P'] : P.video ? ['V'] : ['P', 'V', 'PV'];
+    covs.forEach(c => opt(get(`court.${c}.${band}`).name, [line(`court.${c}.${band}`), more ? line(c === 'PV' ? 'court.add.x2' : 'court.add.x1', more) : null]));
   } else if (req.card === 'frames') {
     const fr = [...(req.frames || []).map(f => ({ key: `frame.${f.size}`, qty: f.qty })), ...(req.items || [])];
     const ls = qtyLines(fr);
@@ -433,6 +493,9 @@ export function bestRates(req = {}, rates = []) {
     const ls = qtyLines(req.items);
     if (!ls.length) { notes.push('Pick a photobook or prints and how many.'); return { options, notes }; }
     opt('Photobooks & prints', ls);
+  } else if (req.card === 'own') {
+    if (!ex.length) { notes.push('Add one of your prices.'); return { options, notes }; }
+    opt('Your prices', []);
   } else if (!wantsAny) notes.push('Choose the kind of job.');
 
   // best first: the budget (highest total that fits), else by price; label the cheapest
@@ -441,7 +504,7 @@ export function bestRates(req = {}, rates = []) {
     const fit = options.filter(o => o.total <= budget).sort((a, b) => b.total - a.total)[0];
     if (fit) fit.tag = 'Best for the budget'; else if (options.length) notes.push(`Nothing fits ${money(budget)}: the lowest is ${money(Math.min(...options.map(o => o.total)))}.`);
     options.sort((a, b) => (b === fit) - (a === fit) || a.total - b.total);
-  } else if (!['wed', 'family', 'funeral', 'drone', 'design', 'nikah', 'rent', 'train'].includes(req.card)) {
+  } else if (!['wed', 'family', 'studio', 'funeral', 'drone', 'design', 'nikah', 'rent', 'train'].includes(req.card)) {
     options.sort((a, b) => a.total - b.total); if (options.length > 1 && !options[0].tag) options[0].tag = 'Best price';
   }
   return { options, notes };
@@ -461,7 +524,9 @@ export function quoteText(o, { first = '', what = '', biz = {}, card = '' } = {}
 
 /** A best guess of the rate card from a booking's event type and service. */
 export function cardFor(b = {}) {
-  const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase();
+  const t = `${b.etype || ''} ${b.service || ''}`.toLowerCase(), pk = String(b.package || '');
+  if (/^short ceremony/i.test(pk) || /court wedding|registry|marriage blessing|catholic blessing/.test(t)) return 'court';
+  if (/^(kids birthday|birthday|portrait|maternity):/i.test(pk) || /portrait|maternity|headshot/.test(t)) return 'studio';
   return /training|course|student|\bclass(es)?\b/.test(t) ? 'train' : /nikah|walima|islamic|muslim|amarya|henna/.test(t) ? 'nikah' : /rental|rent |hire/.test(t) ? 'rent' : /wedding|engagement|marriage/.test(t) ? 'wed' : /baptis|christen|naming|suuna|aqiqah|outdooring/.test(t) ? 'bless' : /funeral|memorial|burial|wake/.test(t) ? 'funeral'
     : /famil/.test(t) ? 'family' : /photo ?book|album/.test(t) ? 'books' : /fram/.test(t) ? 'frames' : /drone/.test(t) ? 'drone' : /print|banner|sticker/.test(t) ? 'print' : /design|flyer|graphic/.test(t) ? 'design'
     : /birthday|party|shower|anniversar|graduation|celebrat/.test(t) ? 'party' : 'event';

@@ -23,6 +23,7 @@ import { promoSend, driveQuota, ytPostConnect } from './drive.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
 import { ask, askText } from './ask.js';
+import { askSheet } from './jobai.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -204,6 +205,7 @@ function wire(root) {
   root.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); openRecord(b.dataset.open); });
   root.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.stopPropagation(); const r = M.get(b.dataset.edit); if (r) edit(kindOf(b.dataset.edit), r.id); });
   root.querySelectorAll('[data-new]').forEach(b => b.onclick = e => { e.stopPropagation(); edit(b.dataset.new, null, b.dataset.preset ? JSON.parse(b.dataset.preset) : {}); });
+  root.querySelectorAll('[data-askjob]').forEach(b => b.onclick = e => { e.stopPropagation(); askJob(); });
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { const [g, v] = b.dataset.tab.split(':'); tabs[g] = v; render(); });
   root.querySelectorAll('[data-filter]').forEach(i => { i.oninput = () => { tabs['f_' + i.dataset.filter] = i.value; filterRows(root, i.dataset.filter, i.value); }; if (i.value) filterRows(root, i.dataset.filter, i.value); });
   root.querySelectorAll('[data-doc]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t, bid, pid] = b.dataset.doc.split(':'); docSheet(t, bid, pid); });
@@ -497,6 +499,7 @@ function home() {
       ${can('client', true) ? `<button data-new="client"><span class="ico i-blue">${ic('users')}</span>New client</button>` : ''}
       <button data-go="gallery"><span class="ico i-gold">${ic('gallery')}</span>View gallery</button>
       ${money() ? `<button data-go="invoices"><span class="ico i-red">${ic('inv')}</span>Create invoice</button>` : `<button data-new="task"><span class="ico i-navy">${ic('task')}</span>Add task</button>`}
+      ${money() && can('booking', true) ? `<button data-askjob><span class="ico i-gold">✨</span>Ask about a job</button>` : ''}
     </div>`;
 }
 
@@ -509,7 +512,7 @@ function bookings() {
   const groups = { active: b => [...EARLY, 'Confirmed', 'Rescheduled'].includes(b.status), enq: b => EARLY.includes(b.status), conf: b => ['Confirmed', 'Rescheduled'].includes(b.status), done: b => b.status === 'Completed', lost: b => ['Cancelled', 'Lost'].includes(b.status), all: () => true, board: () => true };
   const rows = all.filter(groups[g]).sort((a, b) => g === 'done' || g === 'all' || g === 'lost' ? String(b.sdate || b.edate).localeCompare(String(a.sdate || a.edate)) : String(a.sdate || '9999').localeCompare(String(b.sdate || '9999')));
   const cnt = k => all.filter(groups[k]).length;
-  return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<div class="row"><button class="btn" id="frommsg" title="Paste a client's WhatsApp message and the app fills in the booking">${ic('wa')}From a message</button><button class="btn pri" data-new="booking">${ic('plus')}New booking</button></div>` : ''}</div>
+  return `<div class="ph"><div><h1>Bookings</h1><p class="sub">${cnt('active')} active · ${cnt('enq')} waiting on a quote or deposit</p></div>${can('booking', true) ? `<div class="row">${money() ? `<button class="btn" data-askjob title="Paste a client's message: the assistant reads it and prices it from your rates">✨ Ask about a job</button>` : ''}<button class="btn" id="frommsg" title="Paste a client's WhatsApp message and the app fills in the booking">${ic('wa')}From a message</button><button class="btn pri" data-new="booking">${ic('plus')}New booking</button></div>` : ''}</div>
     ${tabBar('bk', [['board', 'Board'], ['active', `Active (${cnt('active')})`], ['enq', `Enquiries (${cnt('enq')})`], ['conf', `Confirmed (${cnt('conf')})`], ['done', `Completed (${cnt('done')})`], ['lost', 'Cancelled / lost'], ['all', 'All']], 'active')}
     ${g === 'board' ? boardHTML(all) : `<section class="card">${filt('bk', 'Search by client, code, service, place…')}
     ${rows.length ? `<div class="tw"><table><thead><tr><th>Client</th><th>Service</th><th>Shoot date</th><th>Status</th>${money() ? '<th class="n">Total</th><th>Payment</th>' : ''}<th>Staff</th></tr></thead><tbody>
@@ -531,14 +534,16 @@ function boardHTML(all) {
 /* ---------- paste a WhatsApp enquiry → a booking ready to quote (Lenslyst-style) ---------- */
 async function fromMessage() {
   const { readEnquiry } = await import('./parse.js');
-  const { CAT26 } = await import('./catalog.js');
+  const { liveCat } = await import('./catalog.js');
+  // the booking-page packages at your saved prices (Settings → Rates); switched-off ones left out
+  const CATS = liveCat(M.L('rate')).map(c => ({ ...c, pk: c.pk.filter(x => !x[4]), add: c.add.filter(x => !x[2]) }));
   open(`<div class="sh"><h2>Booking from a message</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">Paste the client's WhatsApp message. The app picks out the shoot, package, date, time, place, name and phone. You check it, then send the quote.</p>
     <label class="fld wide"><textarea id="fmt" rows="7" placeholder="e.g. Hi, I'm Ama. I want photos for my son's 5th birthday on 19th December at 2pm in Bolga, the signature package. 0241234567"></textarea></label>
     <div id="fmr" class="mb"></div><div class="fa"><button class="btn pri" id="fmgo" disabled>Make the booking</button></div>`, s => {
     let r = null;
     const read = () => {
-      const txt = $('fmt').value.trim(); r = txt ? readEnquiry(txt, CAT26) : null;
+      const txt = $('fmt').value.trim(); r = txt ? readEnquiry(txt, CATS) : null;
       const hit = r && r.phone ? findByPhone(M.L('client'), r.phone) : null;
       if (r) r.client = hit;
       const row = (l, v, warn) => `<div><span>${l}</span>${v ? esc(v) : `<em style="color:var(--mute)">${warn || 'not found'}</em>`}</div>`;
@@ -1824,6 +1829,12 @@ function payFor(bookingId) {
   edit('payment', null, { booking: b.id, amount: m.paid < m.depReq ? m.depReq - m.paid : Math.max(0, m.balance), recv: store.me.name }, id => {
     setTimeout(async () => { if (await ask('Payment saved. Open the receipt?')) docSheet('receipt', b.id, id); }, 200);
   });
+}
+
+/** ✨ Ask about a job: the assistant reads a message or a description; the app prices it from the saved rates. */
+function askJob(pre = {}) {
+  if (!money() || !can('booking', true)) return toast("Your role can't do that.", 'error');
+  askSheet({ M, store, open, close, toast, go, edit, docSheet, canRate: can('rate', true) }, pre);
 }
 
 /* ---------- document sheet ---------- */
@@ -3234,9 +3245,9 @@ function loginSheet(s) {
 function rates() {
   const rows = M.L('rate').sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name));
   const by = {}; rows.forEach(r => (by[r.cat || 'Other'] = by[r.cat || 'Other'] || []).push(r));
-  return `<div class="ph"><div><button class="more" data-go="settings">← Settings</button><h1>Rates & packages</h1><p class="sub">The price list used for quotes and invoices</p></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="rsend">${ic('wa')}Send a rate card</button><button class="btn" id="rprice">🧮 Price a job</button>${can('rate', true) ? `<button class="btn pri" data-new="rate">${ic('plus')}Package</button>` : ''}</div></div>
+  return `<div class="ph"><div><button class="more" data-go="settings">← Settings</button><h1>Rates & packages</h1><p class="sub">The price list used for quotes and invoices</p></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="rsend">${ic('wa')}Send a rate card</button><button class="btn" id="rprice">🧮 Price a job</button>${money() && can('booking', true) ? `<button class="btn" data-askjob>✨ Ask about a job</button>` : ''}${can('rate', true) ? `<button class="btn pri" data-new="rate">${ic('plus')}Package</button>` : ''}</div></div>
     ${can('rate', true) && missing(rows).length ? `<div class="card mb" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>jOsei rate cards</b><br><small class="hint">${missing(rows).length} prices from your rate cards (weddings, baptisms, events, funerals, parties, drone, printing, design, frames) are not in this list yet. Add them so you can change any price here.</small></div><button class="btn pri" id="rload">Add the rate cards</button></div>` : ''}
-    ${filt('rt', 'Search packages…')}<div class="grid g2">${Object.entries(by).map(([k, rs]) => card(esc(k), `<div class="list">${rs.map(r => `<button class="li" data-open="${r.id}" data-row="rt"><div class="m"><b>${esc(r.name)}</b><small>${esc(String(r.incl || '').replace(/\n/g, ' · '))}</small></div><div class="r"><b>${fmt(r.price)}</b><small>${esc(r.unit || '')}</small></div></button>`).join('')}</div>`)).join('')}</div>`;
+    ${filt('rt', 'Search packages…')}<div class="grid g2">${Object.entries(by).map(([k, rs]) => card(esc(k), `<div class="list">${rs.map(r => `<button class="li" data-open="${r.id}" data-row="rt"><div class="m"><b>${esc(r.name)}</b>${r.ctype ? ` <span class="chip c-grey">${esc(r.ctype)} only</span>` : ''}<small>${esc(String(r.incl || '').replace(/\n/g, ' · '))}</small></div><div class="r"><b>${fmt(r.price)}</b><small>${esc(r.unit || '')}</small></div></button>`).join('')}</div>`)).join('')}</div>`;
 }
 
 rates.after = () => {
@@ -3872,13 +3883,13 @@ function edit(kind, id, preset = {}, after) {
   open(`<div class="sh"><h2>${esc(cap)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     ${newClient ? `<div class="seg mb" role="group" aria-label="Client"><button type="button" data-cm="old" aria-pressed="true">Existing client</button><button type="button" data-cm="new" aria-pressed="false">New client</button></div>` : ''}
     <form class="form" id="ef" novalidate>
-      ${newClient ? `<div class="form" id="ncf" hidden style="grid-column:1/-1">${NC.map(f => field(f, '', c)).join('')}<p class="hint" id="pmatch" style="grid-column:1/-1"></p></div>` : ''}
+      ${newClient ? `<div class="form" id="ncf" hidden style="grid-column:1/-1">${NC.map(f => field(f, preset['_c' + f[0].slice(2)] || undefined, c)).join('')}<p class="hint" id="pmatch" style="grid-column:1/-1"></p></div>` : ''}
       ${fields.map(f => field(f, v[f[0]], c)).join('')}
       ${kind === 'booking' && money() ? '<div class="calc" id="calc"></div>' : ''}
       ${withDep ? `<div class="sect">Payment</div>${DP.map(f => field(f, '', c)).join('')}` : ''}
       ${kind === 'checkout' ? '<p class="hint" id="clash" style="grid-column:1/-1"></p>' : ''}
     </form>
-    <div class="fa">${rec && ['admin', 'secretary'].includes(A()) ? `<button class="btn del l" id="del">Delete</button>` : ''}${rec && rec._at ? `<span class="hint l" style="align-self:center">Changed ${ago(rec._at)}${rec._by ? ' by ' + esc(store.who(rec._by)) : ''}</span>` : ''}
+    <div class="fa">${rec && ['admin', 'secretary'].includes(A()) ? `<button class="btn del l" id="del">Delete</button>` : ''}${kind === 'rate' && rec && rec.key && !rec.ctype && !ro ? `<button class="btn l" id="rtype" title="Give Corporate, NGO, church… clients their own price for this">Price for a client type</button>` : ''}${rec && rec._at ? `<span class="hint l" style="align-self:center">Changed ${ago(rec._at)}${rec._by ? ' by ' + esc(store.who(rec._by)) : ''}</span>` : ''}
       <button class="btn" data-close>Cancel</button>${ro ? '' : `<button class="btn pri" id="sv">Save</button>`}</div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     const form = $('ef');
@@ -3901,12 +3912,14 @@ function edit(kind, id, preset = {}, after) {
         $('ncf').hidden = mode !== 'new'; form.querySelector('[data-f=client]').hidden = mode === 'new';
       });
       form.c_phone.oninput = () => { const hit = findByPhone(M.L('client'), form.c_phone.value); $('pmatch').innerHTML = hit ? `That number belongs to <b>${esc(hit.name)}</b> (${esc(hit.code)}). The booking will go to them.` : ''; };
+      if (preset._cname) { sh.querySelector('[data-cm="new"]').click(); form.c_phone.oninput(); }
     }
     form.addEventListener('input', calc); calc();
     if (kind === 'checkout') {
       const chk = () => { const d = readForm(form, FORMS.checkout); const cl = d.equip ? clashes({ ...d, id: id || '__new' }, M.L('checkout')) : []; const e = M.get(d.equip); $('clash').innerHTML = (cl.length ? `⚠️ Already booked: ${cl.map(x => `${esc(x.who || '')} ${esc(dayLabel(x.out))} → ${esc(dayLabel(x.due))}`).join('; ')}. ` : '') + (d.use === 'Rental to Client' && e ? `Rental charge: <b>${fmt(rentalCharge(d, e))}</b>` : ''); };
       form.addEventListener('input', chk); form.addEventListener('change', chk); sh.addEventListener('click', () => setTimeout(chk, 50)); chk();
     }
+    const rty = $('rtype'); if (rty) rty.onclick = () => { close(); const k2 = { key: rec.key, card: rec.card || '' }; edit('rate', null, { cat: rec.cat, name: rec.name, price: rec.price, unit: rec.unit, incl: rec.incl, active: 'Yes', ctype: 'Corporate' }, id2 => { M.save('rate', id2, k2); toast('Saved. Jobs for that kind of client now use this price.', 'ok'); }); };
     const del = $('del'); if (del) del.onclick = async () => { if (!await ask(kind === 'gallery' ? 'Delete this gallery? The client link stops working and its photos go to your Google Drive bin (you can restore them there for 30 days).' : `Delete this ${KINDS[kind][2].toLowerCase()}? It disappears for everyone.`)) return; M.remove(id); close(); toast('Deleted'); if (kind === 'gallery' && rec.folder) trashFile(store, rec.folder).catch(() => {}); if (['booking', 'client', 'job'].includes(kind) && arg === id) go(kind === 'job' ? 'work' : kind + 's'); if (kind === 'gallery') go('gallery'); };
     const sv = $('sv'); if (sv) sv.onclick = async () => {
       const d = readForm(form, dataFields(kind));
@@ -3930,6 +3943,7 @@ function edit(kind, id, preset = {}, after) {
         }
       }
       if (kind === 'client' && isNew) { const hit = findByPhone(M.L('client'), d.phone); if (hit && !await ask(`${hit.name} (${hit.code}) already has this number. Add another client anyway?`)) return; }
+      if (kind === 'rate' && rec && rec.key && !rec.ctype && d.ctype) return toast('This is the price for everyone. Leave “Only for” empty here and use “Price for a client type” to add a separate price.', 'error');
       let newId;
       if (isNew) newId = M.add(kind, d); else M.save(kind, id, d);
       if (kind === 'gallery' && !isNew && rec.folder && d.title && d.title !== rec.title) renameFolder(store, rec.folder, `${d.title} (${rec.code})`).catch(() => {});

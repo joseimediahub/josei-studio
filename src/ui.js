@@ -52,7 +52,7 @@ export function field(f, v, ctx) {
   if (type === 'area') return wrap(`<textarea name="${k}" rows="${o.rows || 3}"${ro}>${esc(val)}</textarea>`);
   if (type === 'pick') {
     const cur = (o.items || []).find(x => x.id === val);
-    return wrap(`<div class="pick" data-pick="${k}"><input type="search" autocomplete="off" placeholder="${esc(o.ph || 'Type to search…')}" value="${esc(cur ? cur.label : '')}"${ro}><input type="hidden" name="${k}" value="${esc(val)}"><div class="pres" hidden></div></div>`);
+    return wrap(`<div class="pick" data-pick="${k}"><input type="search" autocomplete="off" placeholder="${esc(o.ph || 'Type to search…')}" value="${esc(cur ? cur.label : o.free ? val : '')}"${ro}><input type="hidden" name="${k}" value="${esc(val)}"><div class="pres" hidden></div></div>`);
   }
   const t = { num: 'text', money: 'text', pct: 'text' }[type] || type;
   const im = ['num', 'money', 'pct'].includes(type) ? ' inputmode="decimal"' : type === 'tel' ? ' inputmode="tel"' : '';

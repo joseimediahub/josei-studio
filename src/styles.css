@@ -2006,3 +2006,12 @@ body.prbkon .prbg .pub{padding-bottom:140px}
 .prlq li{flex-wrap:wrap;align-items:center}.prlq li>span{flex:1;min-width:160px}.prlq li em{font-style:normal;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto}
 .prsz{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#5a4a60}.prsz input{width:54px;padding:5px 6px;border:1px solid #e2d6e6;border-radius:8px;font:inherit;font-size:14px}
 .prbkc{flex-direction:row!important;align-items:center;gap:6px;font-size:13px!important;color:#fff!important}.prbkc input{width:auto!important}
+/* ✨ Ask about a job */
+.aisum,.aiq,.aicl,.aijob,.aibask{border:1px solid var(--line,#e5dfe9);border-radius:12px;padding:10px 12px;margin-top:10px}
+.aisum p{margin:4px 0 0}.aians{background:var(--goldL);border-radius:8px;padding:8px 10px}
+.aiq{background:var(--goldL);border-color:#c9a22755}.aiq ul{margin:4px 0 8px;padding-left:20px}
+.aiq input,.aijob input:not([type=checkbox]),.aijob select,.aicl input,.aicl select,.aibask input{font:inherit}
+.aibask{border-color:var(--gold,#c9a227);box-shadow:0 0 0 2px rgba(201,162,39,.14)}
+.aiqt{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}.aiqt td{padding:5px 4px;border-bottom:1px dashed var(--line,#eee);vertical-align:top}.aiqt td small{display:block;color:var(--muted,#777)}.aiqt .n{text-align:right;white-space:nowrap}
+.aitot{font-size:15px;margin:8px 0 0}.aibask .red{color:#c0392b}
+.aiact .btn{flex:1 1 150px}

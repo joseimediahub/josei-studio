@@ -241,7 +241,7 @@ export const FORMS = {
   ],
   booking: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['service', 'Service', 'list:Services', { req: 1 }], ['etype', 'Event type', 'list:Event Types'],
-    ['package', 'Package', 'pick', { items: 'rate', wide: 1, ph: 'Search packages…' }], ['qty', 'Qty / hours / days', 'num', { def: 1 }],
+    ['package', 'Package', 'pick', { items: 'rate', wide: 1, ph: 'Search packages…', free: 1 }], ['qty', 'Qty / hours / days', 'num', { def: 1 }],
     ['sdate', 'Shoot / event date', 'date'], ['stime', 'Start time', 'time'], ['etime', 'End time', 'time'], ['loc', 'Location', 'text', { dl: 'jsvenues', hint: 'Type to pick a saved venue' }],
     ['ddate', 'Client needs it by (optional)', 'date'], ['express', 'Express editing', 'select', { options: [['', 'Standard'], ['48h', 'Within 48 hours'], ['24h', 'Within 24 hours']] }],
     ['extras', 'Extras / custom (GH₵)', 'money'], ['transport', 'Transport (GH₵)', 'money'], ['discount', 'Discount (GH₵)', 'money'], ['coupon', 'Coupon code (optional)', 'text', { hint: 'Fills in the discount when it is empty' }],
@@ -405,7 +405,8 @@ export const FORMS = {
   ],
   rate: [
     ['cat', 'Category', 'text', { req: 1 }], ['name', 'Package name (shown in the list)', 'text', { req: 1 }], ['price', 'Price (GH₵)', 'money', { req: 1 }], ['unit', 'Unit', 'text', { def: 'per session' }],
-    ['incl', "What's included", 'area', { wide: 1 }], ['active', 'Use on rate cards and price suggestions', 'yesno', { def: 'Yes' }], ['photo', 'Photo link for the price page (optional)', 'url', { wide: 1 }], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['incl', "What's included", 'area', { wide: 1 }], ['active', 'Use on rate cards and price suggestions', 'yesno', { def: 'Yes' }],
+    ['ctype', 'Only for this kind of client', 'list:Client Types', { hint: 'Empty = everyone. To give, say, Corporate clients their own price for a rate card item, open the item and press “Price for a client type”.' }], ['photo', 'Photo link for the price page (optional)', 'url', { wide: 1 }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
 };
 export const isDate = okDate;

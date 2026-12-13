@@ -5,7 +5,7 @@
 //   #sign/<id>      a client reads and e-signs their contract (typed name + drawn signature)
 //   #q/<id>         a client fills in a questionnaire for their job
 // They talk to one edge function, studio-public, which only ever returns what is meant to be public.
-import { CAT26, SLOTS } from './catalog.js';
+import { liveCat, SLOTS } from './catalog.js';
 import { getConfig } from './store.js';
 import { esc, fmt, coverBg, imgSrc } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
@@ -90,7 +90,10 @@ export function publicPage(root) {
    #portfolio        the whole portfolio: cover, about, work by sector, clients, films, projects, team, approach, reviews
    #portfolio/<id>   one section (a sector or a client case study) with all its photos and captions
    The sections are 'pf' records George edits in the app (Gallery → Portfolio). */
-let pfData = null;
+let pfData = null, liveP = null;
+/** The booking-page packages with George's saved prices (Settings → Rates). Without the server, the printed ones: the server prices the booking anyway. */
+const liveCats = () => liveP || (liveP = api({ a: 'rates' }).then(r => liveCat(r.rates || []), () => { liveP = null; return liveCat([]); }));
+const shown = k => k.pk.filter(x => !x[4]), fromOf = k => Math.min(...shown(k).map(x => num(x[1])));
 const pfLines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 export const pfPhotos = s => pfLines(s).map(l => { const i = l.indexOf('|'); return i < 0 ? { src: l, cap: '' } : { src: l.slice(0, i).trim(), cap: l.slice(i + 1).trim() }; });
 const pfFacts = s => pfLines(s).map(l => { const i = l.indexOf(': '); return i < 0 ? ['', l] : [l.slice(0, i), l.slice(i + 2)]; });
@@ -111,6 +114,7 @@ async function portfolio(el, id) {
   if (!pfData) {
     try { pfData = await api({ a: 'portfolio' }); } catch (e) { el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
   }
+  const cats = await liveCats();
   const d = pfData, b = d.biz || {}, S = d.sections || [];
   el.classList.add('pfw'); el.parentElement.classList.add('pfbg');
   if (!document.getElementById('pffont')) { const l = document.createElement('link'); l.id = 'pffont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap'; document.head.appendChild(l); }
@@ -170,7 +174,7 @@ async function portfolio(el, id) {
   const SOC = { instagram: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zm5 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm5.5-1.5h.01', facebook: 'M14 8h3V4h-3a4 4 0 0 0-4 4v2H8v4h2v7h4v-7h3l1-4h-4V8z', tiktok: 'M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5M14 3c.5 2.5 2.5 4.5 5 4.5', youtube: 'M3 8.5C3 6 4.5 5 7 5h10c2.5 0 4 1 4 3.5v7c0 2.5-1.5 3.5-4 3.5H7c-2.5 0-4-1-4-3.5zM10 9v6l5-3z', whatsapp: 'M4 20l1.3-4A8 8 0 1 1 8 18.7zM9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2-1-1 1c-1-.5-2.5-2-3-3l1-1-1-2z' };
   const socials = [['instagram', b.instagram], ['facebook', b.facebook], ['tiktok', b.tiktok], ['youtube', b.youtube], ['whatsapp', wa]].filter(([, u]) => u && /^https:\/\//.test(u));
   const socialHTML = socials.length ? `<div class="pfsoc">${socials.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SOC[k]}"/></svg></a>`).join('')}</div>` : '';
-  const sessions = CAT26.map((k, i) => ({ i, key: k.key, name: k.title.replace(/^[^\p{L}\d]+/u, ''), n: k.pk.length, from: Math.min(...k.pk.map(x => num(x[1]))), what: (k.pk.find(x => x[3]) || k.pk[Math.min(1, k.pk.length - 1)] || [])[2] || '' }));
+  const sessions = cats.map((k, i) => ({ i, key: k.key, name: k.title.replace(/^[^\p{L}\d]+/u, ''), n: shown(k).length, from: fromOf(k), what: (shown(k).find(x => x[3]) || shown(k)[Math.min(1, shown(k).length - 1)] || [])[2] || '' }));
   const sample = (d.albums || []).find(a => a.cover);
   el.innerHTML = `${intro ? `<section class="pfhero" id="pfhero">
       <div class="pfslides">${slides.map((x, i) => `<div class="pfslide${i ? '' : ' on'}" data-i="${i}" style="background-image:url('${esc(pfImg(x.src))}')"></div>`).join('')}</div><div class="pfshade"></div>
@@ -300,9 +304,11 @@ function pfWire(el, b) {
 }
 
 /* ---------- online booking ---------- */
-function booking(el, pre) {
+async function booking(el, pre) {
+  el.innerHTML = '<p class="empty">Loading the packages…</p>';
+  const cats = await liveCats();
   // #book/<category> (from the portfolio's rate list) opens with that category chosen
-  const st = { cat: CAT26.find(k => k.key === pre) || null, pk: null, add: new Set(), cp: null };
+  const st = { cat: cats.find(k => k.key === pre) || null, pk: null, add: new Set(), cp: null };
   const draw = () => {
     const c = st.cat, p = c && st.pk !== null ? c.pk[st.pk] : null;
     const addSum = c ? [...st.add].reduce((s, i) => s + num(c.add[i][1]), 0) : 0;
@@ -311,9 +317,9 @@ function booking(el, pre) {
     const stepNo = !c ? 1 : !p ? 2 : !st.date || !st.time ? 3 : 4;
     el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><h1 class="ptitle" style="font-size:26px">Book a session</h1><p class="pintro">Choose what you'd like, pick a date and time, and we'll confirm on WhatsApp.</p>
       <ol class="bksteps" aria-label="Booking steps">${['Category', 'Package', 'Date & time', 'Your details'].map((t, i) => `<li class="${i + 1 < stepNo ? 'done' : i + 1 === stepNo ? 'on' : ''}"${i + 1 === stepNo ? ' aria-current="step"' : ''}><i>${i + 1}</i>${t}</li>`).join('')}</ol>
-      <div class="card"><h2 class="mb">1. What are we shooting?</h2><div class="pkgs">${CAT26.map(k => `<button class="pkg" data-cat="${k.key}" aria-pressed="${c && c.key === k.key}"><b>${esc(k.label)}</b><small>from ${fmt(Math.min(...k.pk.map(x => num(x[1]))))}</small></button>`).join('')}</div></div>
-      ${c ? `<div class="card"><h2 class="mb">2. Choose a package</h2><div class="pkgs">${c.pk.map((x, i) => `<button class="pkg" data-pk="${i}" aria-pressed="${st.pk === i}"><b>${esc(x[0].split(': ').pop())}${x[3] ? ` <em class="chip c-purple">${esc(x[3])}</em>` : ''}</b><span>${fmt(x[1])}</span><small>${esc(x[2])}</small></button>`).join('')}</div>
-        ${c.add && c.add.length ? `<h2 class="mb" style="margin-top:16px">Add-ons (optional)</h2><div class="pkgs">${c.add.map((x, i) => `<button class="pkg" data-add="${i}" aria-pressed="${st.add.has(i)}"><b>${esc(x[0])}</b><span>${num(x[1]) ? '+ ' + fmt(x[1]) : 'Ask us'}</span></button>`).join('')}</div>` : ''}</div>` : ''}
+      <div class="card"><h2 class="mb">1. What are we shooting?</h2><div class="pkgs">${cats.map(k => `<button class="pkg" data-cat="${k.key}" aria-pressed="${c && c.key === k.key}"><b>${esc(k.label)}</b><small>from ${fmt(fromOf(k))}</small></button>`).join('')}</div></div>
+      ${c ? `<div class="card"><h2 class="mb">2. Choose a package</h2><div class="pkgs">${c.pk.map((x, i) => x[4] ? '' : `<button class="pkg" data-pk="${i}" aria-pressed="${st.pk === i}"><b>${esc(x[0].split(': ').pop())}${x[3] ? ` <em class="chip c-purple">${esc(x[3])}</em>` : ''}</b><span>${fmt(x[1])}</span><small>${esc(x[2])}</small></button>`).join('')}</div>
+        ${c.add && c.add.some(x => !x[2]) ? `<h2 class="mb" style="margin-top:16px">Add-ons (optional)</h2><div class="pkgs">${c.add.map((x, i) => x[2] ? '' : `<button class="pkg" data-add="${i}" aria-pressed="${st.add.has(i)}"><b>${esc(x[0])}</b><span>${num(x[1]) ? '+ ' + fmt(x[1]) : 'Ask us'}</span></button>`).join('')}</div>` : ''}</div>` : ''}
       ${p ? `<div class="card" id="bdt"><h2 class="mb">3. Choose a date and time</h2><label class="fld"><span>Shoot date <b class="req">*</b></span><input id="bdate" type="date" min="${addDays(todayISO(), 1)}" value="${esc(st.date || '')}"><small class="hint" id="busy"></small></label>
         ${st.date ? `<p class="hint" style="margin:12px 0 8px">Available start times on ${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>${offFor(st.date) !== null ? `<p class="bkoff">🚫 We are closed on that day${offFor(st.date) ? ` (${esc(offFor(st.date))})` : ''}. Please choose another date.</p>` : `<div class="bkslots">${slotsFor(st.date).map(s => `<button type="button" data-time="${s.t}" aria-pressed="${st.time === s.t}"${s.free ? '' : ' disabled title="Already booked"'}>${esc(s.label)}</button>`).join('') || '<p class="hint">Loading times…</p>'}</div><p class="hint" style="margin-top:8px">Times greyed out are already booked. Need a different time? Say so in the notes.</p>`}` : ''}</div>` : ''}
       ${p && st.date && st.time && offFor(st.date) === null ? `<div class="card"><h2 class="mb">4. Your details</h2><form class="form" id="bf">
@@ -329,7 +335,7 @@ function booking(el, pre) {
         <div class="calc">Estimate: ${off ? `<s>${fmt(sub)}</s> ` : ''}<b>${fmt(total)}</b>${dep > 0 && dep < 1 ? ` · ${Math.round(dep * 100)}% deposit (${fmt(total * dep)}) confirms your date` : ''}. We'll confirm the final price with you.</div>
         <button class="btn pri" style="grid-column:1/-1" id="go">Send booking request</button><p class="hint" id="err" style="grid-column:1/-1;color:var(--red)"></p></form></div>` : ''}
       <p class="pfoot"><a href="#portfolio">See our work and reviews</a></p>`;
-    el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = CAT26.find(k => k.key === b.dataset.cat); st.pk = null; st.add.clear(); draw(); });
+    el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = cats.find(k => k.key === b.dataset.cat); st.pk = null; st.add.clear(); draw(); });
     el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; draw(); const t = document.getElementById(st.time ? 'bf' : 'bdt'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const i = +b.dataset.add; st.add.has(i) ? st.add.delete(i) : st.add.add(i); draw(); });
     const f = document.getElementById('bf');

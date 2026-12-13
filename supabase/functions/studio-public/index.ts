@@ -4,7 +4,7 @@
 // shown reviews, and (for a review link) the client's first name and the service.
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { CAT26, SLOT_START } from './catalog.js';
+import { liveCat, SLOT_START } from './catalog.js';
 import { SHIRT_DEFAULTS, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -906,7 +906,8 @@ Deno.serve(async req => {
     /* ----- price lists: #prices and #prices/<card>. Only the rate rows that come from the rate cards (they have a key). ----- */
     if (b.a === 'rates') {
       const s = await settings(), biz = s.business || {};
-      const rates = (await rows('rate')).map(r => r.data).filter(r => r.key).map(r => ({ key: clean(r.key, 40), name: clean(r.name, 160), price: +r.price || 0, unit: clean(r.unit, 30), incl: String(r.incl ?? '').slice(0, 1200), photo: /^https:\/\//.test(String(r.photo || '')) ? clean(r.photo, 500) : '', active: r.active === 'No' ? 'No' : 'Yes' }));
+      // only the prices for everyone: a row marked for one kind of client (Corporate, NGO…) never shows on the public pages
+      const rates = (await rows('rate')).map(r => r.data).filter(r => r.key && !r.ctype).map(r => ({ key: clean(r.key, 40), name: clean(r.name, 160), price: +r.price || 0, unit: clean(r.unit, 30), incl: String(r.incl ?? '').slice(0, 1200), photo: /^https:\/\//.test(String(r.photo || '')) ? clean(r.photo, 500) : '', active: r.active === 'No' ? 'No' : 'Yes' }));
       return reply(200, { rates, biz: { name: clean(biz.name || 'jOsei Media Hub', 80), whatsapp: clean(biz.whatsapp, 30), phones: clean(biz.phones, 80), email: clean(biz.email, 80), address: clean(biz.address, 200),
         momo: clean(biz.momo, 30), momoName: clean(biz.momoName, 80), bank: clean(biz.bank, 80), acctName: clean(biz.acctName, 80), acctNo: clean(biz.acctNo, 40) } });
     }
@@ -1555,10 +1556,11 @@ Deno.serve(async req => {
 
     /* ----- online booking ----- */
     if (b.a === 'enquiry') {
-      const cat = CAT26.find((c: any) => c.key === b.cat);
+      // George's saved prices (Settings → Rates) win over the printed ones; a package he switched off can't be booked
+      const cat = liveCat((await rows('rate')).map(r => r.data)).find((c: any) => c.key === b.cat);
       const pk = cat && cat.pk[+b.pk];
       const name = clean(b.name, 80), phone = clean(b.phone, 30), key = phoneKey(phone);
-      if (!cat || !pk) return reply(400, { error: 'Please choose a package.' });
+      if (!cat || !pk || pk[4]) return reply(400, { error: 'Please choose a package. Prices may have changed: reload the page.' });
       if (!name || !key) return reply(400, { error: 'Please add your name and a phone number.' });
       const date = /^\d{4}-\d\d-\d\d$/.test(b.date) ? b.date : '';
       if (!date) return reply(400, { error: 'Please choose a date.' });
@@ -1577,7 +1579,7 @@ Deno.serve(async req => {
       if (!clientId) {
         clientId = await insert('client', { code: nextCode(clients, 'CL-'), name, phone, email: clean(b.email, 120), ctype: 'Individual', source: 'Online booking', pref: 'WhatsApp', active: 'Active', added: today() });
       }
-      const adds = (Array.isArray(b.add) ? b.add : []).map((i: number) => cat.add?.[+i]).filter(Boolean);
+      const adds = (Array.isArray(b.add) ? b.add : []).map((i: number) => cat.add?.[+i]).filter((a: any) => a && !a[2]);
       const extras = adds.reduce((t: number, a: any) => t + (+a[1] || 0), 0);
       const answers = (Array.isArray(b.answers) ? b.answers : []).map((x: any) => `${clean(x?.[0], 120)}: ${clean(x?.[1], 300)}`).filter((x: string) => !/:\s*$/.test(x));
       // A discount code, checked again here against the real price.

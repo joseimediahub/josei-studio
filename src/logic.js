@@ -35,7 +35,8 @@ export const LIVE = ['Confirmed', 'Rescheduled', 'Completed'];
 export const EARLY = ['New Enquiry', 'Quote Sent', 'Awaiting Deposit'];
 
 export function ratePrice(rates, name) {
-  const r = rates.find(x => x.name === name);
+  // the price for everyone first (a second row with the same name may hold the price for one kind of client)
+  const r = rates.find(x => x.name === name && !x.ctype) || rates.find(x => x.name === name);
   return r ? num(r.price) : 0;
 }
 export const pct = v => { const n = num(v); return n > 1 ? n / 100 : n; };
