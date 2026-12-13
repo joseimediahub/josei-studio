@@ -18,7 +18,8 @@ import { wmHTML, WM_POS } from './gwm.js';
 import { LINK_DEFAULTS, LINK_SOURCES } from './links.js';
 import { motion, wireMotion, hero, applySkin, skinButtons, wireSkins } from './motion.js';
 import { GREET } from './defaults.js';
-import { promoSend, driveQuota, ytPostConnect } from './drive.js';
+import { promoSend, driveQuota, ytPostConnect, folderDates } from './drive.js';
+import { SORTS, sortName, needsDates, sortFiles, addSorted } from './gsort.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
 import { ask, askText } from './ask.js';
@@ -2517,13 +2518,13 @@ function galView() {
     : picks ? (people.length ? people.map(p => `<section class="card mb"><h2>${esc(p.name || 'Client')} <small>${p.ids.length} ${g.sel === 'Yes' ? 'chosen' : 'favourite' + (p.ids.length === 1 ? '' : 's')}</small>${g.sel === 'Yes' ? (selIsSent(g, p) ? `${chip('c-green', 'Selection sent ' + dayLabel(p.sent.slice(0, 10)))}${p.extra ? chip('c-amber', `${p.extra} extra · ${fmt(p.extraCost)}`) : ''}${ed && !((g.selDone || {})[p.vid] >= p.sent) ? `<button class="more" data-seldone="${esc(p.vid)}">Mark as done</button>` : ''}${ed ? `<button class="more" data-reopen="${esc(p.vid)}">Reopen for changes</button>` : ''}` : chip('c-grey', 'Still choosing')) : ''}<button class="more" data-copy="${esc(p.ids.map(id => (byId.get(id) || {}).n).filter(Boolean).join(', '))}">Copy file names</button><button class="more" data-lr="${esc(p.ids.map(id => String((byId.get(id) || {}).n || '').replace(/\.[^.]+$/, '')).filter(Boolean).join(' OR '))}" title="Paste into the Lightroom filter bar">Lightroom filter</button><button class="more" data-pcsv="${esc(p.vid || '')}">CSV</button></h2>
         <div class="pgrid">${p.ids.filter(id => byId.has(id)).map(id => `<figure title="${esc((p.notes || {})[id] || '')}">${tImg(id)}<figcaption>${(p.notes || {})[id] ? '📝 ' : ''}${((p.pins || {})[id] || []).length ? '📍' + p.pins[id].length + ' ' : ''}${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>${Object.keys(p.pins || {}).length ? `<h3 class="sub" style="margin:12px 0 6px">Spots marked on photos</h3><div class="list">${Object.entries(p.pins).filter(([id]) => byId.has(id)).map(([id, l]) => `<div class="li"><div class="pinth" style="position:relative;width:96px;flex:none">${tImg(id, 200)}${l.map((q, k) => `<i class="pindot" style="left:${q.x}%;top:${q.y}%">${k + 1}</i>`).join('')}</div><div class="m"><b>${esc(byId.get(id).n)}</b><small>${l.map((q, k) => `${k + 1}. ${esc(q.t)}`).join('<br>')}</small></div></div>`).join('')}</div>` : ''}${Object.keys(p.notes || {}).length ? `<div class="list" style="margin-top:10px">${Object.entries(p.notes).filter(([id]) => byId.has(id)).map(([id, t]) => `<div class="li"><div class="m"><b>${esc(byId.get(id).n)}</b><small>📝 ${esc(t)}</small></div></div>`).join('')}</div>` : ''}</section>`).join('') : `<div class="card"><p class="empty">When the client taps the heart on photos, their picks show here, so you know which ones to edit or print.</p></div>`) : `
     <section class="card${tabs.gsz === 'l' ? ' gsz-l' : ''}${tabs.gfn === 'off' ? ' gfn-off' : ''}" id="gdrop">
-      <h2>${esc(sets[galSet].name)} <small>${(sets[galSet].files || []).length} files · sorted by name</small>${ed && sets.length > 1 ? `<button class="more" data-gdelset>Delete set</button>` : ''}${ed ? `<button class="more" data-grenset>Rename</button><button class="more" data-gsetd>${sets[galSet].desc ? 'Edit description' : 'Add description'}</button>` : ''}</h2>
+      <h2>${esc(sets[galSet].name)} <small>${(sets[galSet].files || []).length} files · ${esc(sortName(sets[galSet].sort))}</small>${ed && sets.length > 1 ? `<button class="more" data-gdelset>Delete set</button>` : ''}${ed ? `<button class="more" data-grenset>Rename</button><button class="more" data-gsetd>${sets[galSet].desc ? 'Edit description' : 'Add description'}</button>` : ''}</h2>
       ${sets[galSet].desc ? `<p class="sub setdesc">${esc(sets[galSet].desc)}</p>` : ''}
       ${ed ? `<div class="upbox${up && up.running ? ' on' : ''}" id="upbox">
         <label class="btn pri${driveOn() ? '' : ' dis'}">${ic('up')}Add photos or videos<input type="file" id="gfiles" multiple accept="image/*,.heic,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v" hidden${driveOn() ? '' : ' disabled'}></label>
         <span class="hint" id="upmsg">${up ? (up.running ? `Uploading ${up.done} of ${up.total}…` : `Last upload: ${up.total - up.fails} added${up.fails ? `, <b style="color:var(--red)">${up.fails} failed</b> (try those again)` : ''}`) : 'Or drag photos and videos here. They go straight into your Google Drive. Each video also gets a 30-second watermarked preview (made here, so keep this tab open).'}</span>
         <div class="upbar"><i id="upbar" style="width:${up && up.running ? Math.round(up.pct * 100) : 0}%"></i></div></div>` : ''}
-      ${(sets[galSet].files || []).length ? `<div class="row mb" style="gap:6px;align-items:center"><span class="hint">Team stars (only your team sees these):</span>${[0, 3, 4, 5].map(n => `<button class="chip${(+tabs.gstar || 0) === n ? ' on' : ''}" data-gstar="${n}">${n ? '★'.repeat(n) + (n < 5 ? '+' : '') : 'All'}</button>`).join('')}<span class="row gview" role="group" aria-label="Grid size and file names"><span class="hint">Size</span><button class="chip${tabs.gsz === 'l' ? '' : ' on'}" data-gsz="s">Small</button><button class="chip${tabs.gsz === 'l' ? ' on' : ''}" data-gsz="l">Large</button><button class="chip${tabs.gfn === 'off' ? '' : ' on'}" data-gfn aria-pressed="${tabs.gfn !== 'off'}">File names</button></span></div>` : ''}
+      ${(sets[galSet].files || []).length ? `<div class="row mb" style="gap:6px;align-items:center"><span class="hint">Team stars (only your team sees these):</span>${[0, 3, 4, 5].map(n => `<button class="chip${(+tabs.gstar || 0) === n ? ' on' : ''}" data-gstar="${n}">${n ? '★'.repeat(n) + (n < 5 ? '+' : '') : 'All'}</button>`).join('')}<span class="row gview" role="group" aria-label="Sort, grid size and file names">${ed ? `<label class="gsortl"><span class="hint">Sort by</span><select id="gsort" aria-label="Sort this set">${SORTS.map(([k, t]) => `<option value="${k}"${(sets[galSet].sort || 'name-az') === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}<span class="hint">Size</span><button class="chip${tabs.gsz === 'l' ? '' : ' on'}" data-gsz="s">Small</button><button class="chip${tabs.gsz === 'l' ? ' on' : ''}" data-gsz="l">Large</button><button class="chip${tabs.gfn === 'off' ? '' : ' on'}" data-gfn aria-pressed="${tabs.gfn !== 'off'}">File names</button></span></div>` : ''}
       ${ed && phSel.g === g.id && phSel.ids.size ? `<div class="gbulk" role="region" aria-label="Selected photos"><b>${phSel.ids.size} selected</b><button class="btn sm" id="pbsall">Select all ${(sets[galSet].files || []).length}</button><button class="btn sm" id="pbdl"${driveOn() ? '' : ' disabled title="Connect Google Drive first"'}>${ic('up')}Download${phSel.ids.size > 1 ? ' (zip)' : ''}</button>${phSel.ids.size === 1 ? '<button class="btn sm" id="pbcov">Make cover</button>' : ''}<span class="pbst" aria-label="Team stars">${[1, 2, 3, 4, 5].map(n => `<button class="tsb" data-pbst="${n}" aria-label="${n} stars">★</button>`).join('')}<button class="more" data-pbst="0">No stars</button></span>${sets.length > 1 ? `<label class="pbmv"><span class="sr">Move to set</span><select id="pbmv"><option value="">Move to set…</option>${sets.map((x, i) => i === galSet ? '' : `<option value="${i}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}<button class="btn sm del" id="pbdel">${ic('trash')}Remove</button><button class="btn sm" id="pbclr">Clear</button></div>` : ''}
       ${(sets[galSet].files || []).length ? `<div class="pgrid">${sets[galSet].files.filter(f => !+tabs.gstar || ((g.stars || {})[f.id] || 0) >= +tabs.gstar).map(f => `<figure data-ph="${f.id}" class="${f.id === g.cover ? 'cov' : ''}${phSel.ids.has(f.id) ? ' picked' : ''}">${ed ? `<button class="ppk" data-ppick="${esc(f.id)}" aria-pressed="${phSel.ids.has(f.id)}" aria-label="Select ${esc(f.n)}" title="Select">${ic('check')}</button>` : ''}${ed ? `<button class="dots" data-pmenu="${esc(f.id)}" aria-label="More options for ${esc(f.n)}" title="More">⋯</button>` : ''}${fImg(f)}<figcaption>${esc(f.n)}</figcaption>${f.id === g.cover ? '<em>Cover</em>' : ''}${(g.stars || {})[f.id] ? `<i class="tstar">${'★'.repeat(g.stars[f.id])}</i>` : ''}</figure>`).join('') || '<p class="empty">No photos with that many stars yet.</p>'}${upWaiting(g.id, sets[galSet].name).map(([x, i]) => upTileHTML(x, i)).join('')}</div>` : upWaiting(g.id, sets[galSet].name).length ? `<div class="pgrid upgrid">${upWaiting(g.id, sets[galSet].name).map(([x, i]) => upTileHTML(x, i)).join('')}</div>` : '<p class="empty">No photos in this set yet.</p>'}
     </section>`}`;
@@ -2569,7 +2570,8 @@ galView.after = () => {
   const ds = document.querySelector('[data-gdelset]'); if (ds) ds.onclick = async () => { const ss = sets(); if (ss[galSet].files.length && !await ask(`Delete the set “${ss[galSet].name}”? Its ${ss[galSet].files.length} photos move to “${ss[galSet ? 0 : 1].name}”.`)) return; const [gone] = ss.splice(galSet, 1); ss[0].files.push(...gone.files); galSet = 0; saveSets(ss); };
   if (phSel.g !== g.id) { phSel.g = g.id; phSel.ids.clear(); }
   const togglePh = id => { if (phSel.ids.has(id)) phSel.ids.delete(id); else phSel.ids.add(id); render(); };
-  document.querySelectorAll('[data-ph]').forEach(f => f.onclick = () => (phSel.ids.size ? togglePh(f.dataset.ph) : photoSheet(g.id, f.dataset.ph)));
+  document.querySelectorAll('[data-ph]').forEach(f => f.onclick = () => (phSel.ids.size ? togglePh(f.dataset.ph) : photoViewer(g.id, f.dataset.ph, [...document.querySelectorAll('[data-ph]')].map(x => x.dataset.ph))));
+  const gso = $('gsort'); if (gso) gso.onchange = () => sortSet(g.id, galSet, gso.value);
   document.querySelectorAll('[data-ppick]').forEach(b => b.onclick = e => { e.stopPropagation(); togglePh(b.dataset.ppick); });
   const pon = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
   pon('pbclr', () => { phSel.ids.clear(); render(); });
@@ -2577,7 +2579,7 @@ galView.after = () => {
   pon('pbdl', () => photosDownload(g.id, [...phSel.ids]));
   pon('pbcov', () => { photoCover(g.id, [...phSel.ids][0]); phSel.ids.clear(); });
   document.querySelectorAll('[data-pbst]').forEach(b => b.onclick = () => { const n = +b.dataset.pbst, stars = { ...(M.get(g.id).stars || {}) }; phSel.ids.forEach(id => { if (n) stars[id] = n; else delete stars[id]; }); M.save('gallery', g.id, { stars }); toast(n ? `${'★'.repeat(n)} on ${phSel.ids.size} photo${phSel.ids.size === 1 ? '' : 's'}` : 'Stars cleared', 'ok'); });
-  const mv = $('pbmv'); if (mv) mv.onchange = () => { if (mv.value === '') return; const to = +mv.value, ss = sets(), moving = ss[galSet].files.filter(x => phSel.ids.has(x.id)); ss[galSet].files = ss[galSet].files.filter(x => !phSel.ids.has(x.id)); ss[to].files.push(...moving); ss[to].files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })); phSel.ids.clear(); saveSets(ss); toast(`Moved ${moving.length} to ${ss[to].name}`, 'ok'); };
+  const mv = $('pbmv'); if (mv) mv.onchange = () => { if (mv.value === '') return; const to = +mv.value, ss = sets(), moving = ss[galSet].files.filter(x => phSel.ids.has(x.id)); ss[galSet].files = ss[galSet].files.filter(x => !phSel.ids.has(x.id)); ss[to].files = addSorted(ss[to].files, moving, ss[to].sort); phSel.ids.clear(); saveSets(ss); toast(`Moved ${moving.length} to ${ss[to].name}`, 'ok'); };
   pon('pbdel', async () => {
     const ids = [...phSel.ids], n = ids.length;
     if (!await ask(`Remove ${n} photo${n === 1 ? '' : 's'} from this gallery? ${n === 1 ? 'It goes' : 'They go'} to your Google Drive bin (you can restore them there for 30 days).`)) return;
@@ -2684,8 +2686,7 @@ async function galUpload(gid, fileList) {
       if (!pending.length) return;
       const cur = M.get(gid), ss = (cur.sets && cur.sets.length ? cur.sets : [{ name: setName, files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
       let s = ss.find(x => x.name === setName); if (!s) { s = { name: setName, files: [] }; ss.push(s); }
-      const adding = pending.map(r => r.item); s.files.push(...pending.map(({ item, ...r }) => r)); pending = [];
-      s.files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true }));
+      const adding = pending.map(r => r.item); s.files = addSorted(s.files, pending.map(({ item, ...r }) => r), s.sort); pending = [];
       const first = s.files.find(f => !f.v) || s.files.find(f => f.po);
       adding.forEach(x => { if (x) { x.st = 'added'; if (x.url) setTimeout(() => URL.revokeObjectURL(x.url), 5000); } });
       M.save('gallery', gid, { sets: ss, ...(cur.cover || !first ? {} : { cover: first.v ? first.po : first.id }) });
@@ -2744,6 +2745,63 @@ function updPaint() {
   $('updx').onclick = () => { if (u.running) toast('The upload carries on. Keep this page open until it finishes.'); updOpen = false; updPaint(); };
   el.querySelector('.updt').onclick = () => { if (arg !== u.gid || view !== 'gal') go('gal', u.gid); };
 }
+/** Re-order one set (what clients see too). Photos saved before the app kept dates get them from Google Drive first. */
+async function sortSet(gid, si, how) {
+  let g = M.get(gid); if (!g) return;
+  if (needsDates(how) && (g.sets || []).some(x => (x.files || []).some(f => !f.u))) {
+    if (g.folder && driveOn()) {
+      toast('Reading photo dates from Google Drive…');
+      try {
+        const m = await folderDates(store, g.folder); g = M.get(gid);
+        const ss = (g.sets || []).map(x => ({ ...x, files: (x.files || []).map(f => { const d = m.get(f.id); return d ? { ...f, u: f.u || d.u, ...(f.t || !d.t ? {} : { t: d.t }) } : f; }) }));
+        M.save('gallery', gid, { sets: ss }); g = M.get(gid);
+      } catch (e) { toast(e.message, 'error'); }
+    } else toast('Older photos have no dates saved. Connect Google Drive to read them; until then they go last.', 'error');
+  }
+  const ss = (g.sets || []).map(x => ({ ...x, files: [...(x.files || [])] }));
+  if (!ss[si]) return;
+  ss[si] = { ...ss[si], files: sortFiles(ss[si].files, how), sort: how };
+  M.save('gallery', gid, { sets: ss });
+  toast(`Sorted: ${sortName(how)}`, 'ok');
+}
+
+/** Full-screen photo viewer for the team: arrows, keyboard and swipe; stars, cover and download on the top bar. */
+function photoViewer(gid, fid, ids) {
+  const g0 = M.get(gid), byId = new Map(galleryFiles(g0).map(f => [f.id, f]));
+  const list = (ids && ids.length ? ids : [...byId.keys()]).filter(id => byId.has(id));
+  if (!list.length) return;
+  let i = Math.max(0, list.indexOf(fid));
+  const ov = document.createElement('div'); ov.className = 'gvx'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Photo viewer');
+  const last = document.activeElement;
+  const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
+  const close = () => { document.removeEventListener('keydown', key); ov.remove(); document.body.classList.remove('gvx-on'); if (last && last.focus) last.focus(); };
+  const go = d => { if (list.length < 2) return; i = (i + d + list.length) % list.length; draw(); };
+  const draw = () => {
+    const g = M.get(gid) || g0, f = byId.get(list[i]), st = (g.stars || {})[f.id] || 0, cov = g.cover === f.id || (f.v && f.po && g.cover === f.po), ed = can('gallery');
+    ov.innerHTML = `<div class="gvx-top"><button class="gvx-b" data-x aria-label="Close">✕</button><div class="gvx-n"><b>${esc(f.n)}</b><small>${i + 1} of ${list.length}${f.t ? ' · taken ' + esc(when(f.t)) : ''}</small></div>
+      <div class="gvx-act">${ed ? `<span class="gvx-st" role="group" aria-label="Team stars">${[1, 2, 3, 4, 5].map(n => `<button class="gvx-s${st >= n ? ' on' : ''}" data-s="${n}" aria-label="${n} star${n > 1 ? 's' : ''}" aria-pressed="${st >= n}">★</button>`).join('')}</span>
+      <button class="gvx-b t" data-cov${cov || (f.v && !f.po) ? ' disabled' : ''}>${cov ? 'Cover' : 'Make cover'}</button>` : ''}<button class="gvx-b" data-dl${driveOn() ? '' : ' disabled title="Connect Google Drive first"'} aria-label="Download" title="Download">${ic('up')}</button>${ed ? '<button class="gvx-b" data-more aria-label="More: move to a set, remove" title="More">⋯</button>' : ''}</div></div>
+      <div class="gvx-stage">${f.v ? `<iframe src="${videoPlayer(f.id)}" allow="autoplay; fullscreen" allowfullscreen title="${esc(f.n)}"></iframe>` : `<img src="${thumb(f.id, 2000)}" alt="${esc(f.n)}" draggable="false">`}</div>
+      ${list.length > 1 ? '<button class="gvx-nav p" data-p aria-label="Previous photo">‹</button><button class="gvx-nav n" data-n aria-label="Next photo">›</button>' : ''}`;
+    const q = s => ov.querySelector(s);
+    q('[data-x]').onclick = close;
+    if (q('[data-p]')) { q('[data-p]').onclick = () => go(-1); q('[data-n]').onclick = () => go(1); }
+    ov.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const n = +b.dataset.s, stars = { ...(M.get(gid).stars || {}) }; if (n === (stars[f.id] || 0)) delete stars[f.id]; else stars[f.id] = n; M.save('gallery', gid, { stars }); draw(); });
+    if (q('[data-cov]')) q('[data-cov]').onclick = () => { photoCover(gid, f.id); draw(); };
+    q('[data-dl]').onclick = () => photosDownload(gid, [f.id]);
+    if (q('[data-more]')) q('[data-more]').onclick = () => { close(); photoSheet(gid, f.id); };
+    const im = q('.gvx-stage img'); if (im) im.onerror = () => { im.onerror = null; im.src = `https://drive.google.com/thumbnail?id=${f.id}&sz=w2000`; };
+    const nx = byId.get(list[(i + 1) % list.length]); if (nx && !nx.v) new Image().src = thumb(nx.id, 2000);
+    q('[data-x]').focus();
+  };
+  let sx = null;
+  ov.addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  ov.addEventListener('touchend', e => { if (sx === null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
+  ov.addEventListener('click', e => { if (e.target === ov || e.target.classList.contains('gvx-stage')) close(); });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(ov); document.body.classList.add('gvx-on'); draw();
+}
+
 function photoSheet(gid, fid) {
   const g = M.get(gid), ss = (g.sets || []).map(s => ({ ...s, files: [...(s.files || [])] }));
   const si = ss.findIndex(s => s.files.some(f => f.id === fid)); if (si < 0) return;
@@ -2756,7 +2814,7 @@ function photoSheet(gid, fid) {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('pcv').onclick = () => { photoCover(gid, fid); close(); };
     sh.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { const n = +b.dataset.ts, stars = { ...(M.get(gid).stars || {}) }; if (n) stars[fid] = n; else delete stars[fid]; M.save('gallery', gid, { stars }); sh.querySelectorAll('.tsb').forEach(x => x.classList.toggle('on', +x.dataset.ts <= n)); });
-    const mv = $('mvs'); if (mv) mv.onchange = () => { const to = +mv.value; ss[si].files = ss[si].files.filter(x => x.id !== fid); ss[to].files.push(f); ss[to].files.sort((a, b) => a.n.localeCompare(b.n, undefined, { numeric: true })); M.save('gallery', gid, { sets: ss }); close(); toast('Moved to ' + ss[to].name, 'ok'); };
+    const mv = $('mvs'); if (mv) mv.onchange = () => { const to = +mv.value; ss[si].files = ss[si].files.filter(x => x.id !== fid); ss[to].files = addSorted(ss[to].files, [f], ss[to].sort); M.save('gallery', gid, { sets: ss }); close(); toast('Moved to ' + ss[to].name, 'ok'); };
     $('prm').onclick = () => { const p = photoRemove(gid, fid); p.then(ok => ok && close()); };
   });
 }

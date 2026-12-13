@@ -1,4 +1,5 @@
 import { getConfig } from './store.js';
+import { takenISO } from './gsort.js';
 // Google Drive from the browser: connect once (admin), then upload photos straight into George's Drive.
 // Each gallery is a folder inside "jOsei Studio Galleries", shared as "anyone with the link can view",
 // so clients' phones load the photos directly from Google.
@@ -121,9 +122,9 @@ export async function trashFile(store, id) {
   await call(store, `${API}/files/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
 }
 
-/** Upload one file (resumable, so big photos work). onProgress(0..1). Returns {id, n, w, h}. */
+/** Upload one file (resumable, so big photos work). onProgress(0..1). Returns {id, n, w, h, u (uploaded), t (taken, photos only)}. */
 export async function uploadFile(store, folderId, file, onProgress) {
-  const start = await call(store, `${UP}/files?uploadType=resumable&fields=id,name,imageMediaMetadata(width,height),videoMediaMetadata(width,height)`, {
+  const start = await call(store, `${UP}/files?uploadType=resumable&fields=id,name,createdTime,imageMediaMetadata(width,height,time),videoMediaMetadata(width,height)`, {
     method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': file.type || ({ mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' })[(file.name.split('.').pop() || '').toLowerCase()] || 'image/jpeg', 'x-upload-content-length': String(file.size) },
     body: JSON.stringify({ name: file.name, parents: [folderId] }),
   });
@@ -159,7 +160,22 @@ export async function uploadFile(store, folderId, file, onProgress) {
     }
   }
   const im = meta.imageMediaMetadata || meta.videoMediaMetadata || {};
-  return { id: meta.id, n: meta.name || file.name, w: im.width || 0, h: im.height || 0 };
+  const out = { id: meta.id, n: meta.name || file.name, w: im.width || 0, h: im.height || 0, u: meta.createdTime || new Date().toISOString() };
+  const t = takenISO((meta.imageMediaMetadata || {}).time); if (t) out.t = t;
+  return out;
+}
+
+/** Upload and taken dates of every file in a gallery folder, for photos saved before the app kept them. Map id → { u, t }. */
+export async function folderDates(store, folderId) {
+  const out = new Map(); let page = '';
+  do {
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+    const r = await call(store, `${API}/files?q=${q}&pageSize=1000&fields=nextPageToken,files(id,createdTime,imageMediaMetadata(time))${page ? '&pageToken=' + page : ''}`);
+    const j = await r.json();
+    for (const x of j.files || []) out.set(x.id, { u: x.createdTime || '', t: takenISO((x.imageMediaMetadata || {}).time) });
+    page = j.nextPageToken || '';
+  } while (page);
+  return out;
 }
 
 /**
