@@ -333,7 +333,7 @@ export function cardText(cardId, rates = [], biz = {}, { detail = false, groups 
   while (out[out.length - 1] === '') out.pop();
   out.push('—', '📌 *Good to know*', ...C.terms.map(t => `• ${t}`));
   const pay = payText(biz); if (pay) out.push('—', pay);
-  out.push('—', `📞 Book on WhatsApp: ${biz.whatsapp || biz.phones || ''}`.trim(), `*${biz.name || 'JOsei Media Hub'}*`, '_Your Precious Memories: Our Priority_');
+  out.push('—', biz.phones ? `📞 Call / WhatsApp: ${biz.phones}` : `📞 Book on WhatsApp: ${biz.whatsapp || ''}`.trim(), `*${biz.name || 'JOsei Media Hub'}*`, '_Your Precious Memories: Our Priority_');
   return out.filter(x => x !== undefined).join('\n').replace(/\n{3,}/g, '\n\n');
 }
 

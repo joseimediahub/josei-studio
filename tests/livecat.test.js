@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CAT26, CAT_KEYS, liveCat } from '../src/catalog.js';
-import { itemByKey, bestRates, cardFor, SESSIONS } from '../src/ratecards.js';
+import { itemByKey, bestRates, cardFor, SESSIONS, cardText } from '../src/ratecards.js';
 import { reqOf, jobFrom, serviceFor, etypeFor } from '../src/jobai.js';
 import { LISTS } from '../src/defaults.js';
 
@@ -76,6 +76,12 @@ describe('portraits, birthdays & maternity, and court weddings', () => {
     expect(cardFor({ service: 'Photography', etype: 'Kids photoshoot' })).toBe('studio');
     expect(cardFor({ etype: 'Birthday' })).toBe('party');
     expect(cardFor({ service: 'Portrait', etype: 'Studio Session', package: 'Family: Premium Experience' })).toBe('family');
+  });
+
+  it('puts the saved call / WhatsApp numbers on a rate card', () => {
+    expect(cardText('studio', [], { phones: '020 123 4414 / 024 705 1611', whatsapp: '233201234414', momo: '059 897 3557' })).toContain('📞 Call / WhatsApp: 020 123 4414 / 024 705 1611');
+    expect(cardText('studio', [], { phones: '020 123 4414 / 024 705 1611', momo: '059 897 3557' })).toContain('Mobile Money:* 059 897 3557');
+    expect(cardText('studio', [], { whatsapp: '233201234414' })).toContain('Book on WhatsApp: 233201234414');
   });
 
   it('has priority delivery per image on the portrait & maternity cards', () => {
