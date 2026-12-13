@@ -84,6 +84,15 @@ describe('portraits, birthdays & maternity, and court weddings', () => {
     expect(cardText('studio', [], { whatsapp: '233201234414' })).toContain('Book on WhatsApp: 233201234414');
   });
 
+  it('prices family photos from the 2026 family card', () => {
+    expect(bestRates({ card: 'family' }).options.map(o => [o.total, o.tag || ''])).toEqual([[500, ''], [1000, ''], [1500, 'Most popular'], [2500, '']]);
+    expect(itemByKey['family.add.out'].price).toBe(150);
+    expect(itemByKey['family.add.slide'].price).toBe(250);
+    const fam = liveCat([]).find(c => c.key === 'family');
+    expect(fam.pk.map(x => x[1])).toEqual([500, 1000, 1500, 2500]);
+    expect(fam.add.map(x => x[1])).toEqual([300, 400, 300, 150, 250]);
+  });
+
   it('has priority delivery per image on the portrait & maternity cards', () => {
     expect(itemByKey['studio.add.pri24']).toMatchObject({ price: 30, unit: 'per image', card: 'studio' });
     expect(itemByKey['studio.add.pri48']).toMatchObject({ price: 20, unit: 'per image', card: 'studio' });

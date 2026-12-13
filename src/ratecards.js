@@ -43,7 +43,8 @@ export const CARDS = {
   train: { title: 'Training & courses', short: 'Training (courses)', emoji: '🎓',
     intro: 'Hands-on, industry-focused training at the GNA Building, Tanzui, Bolgatanga. Each course runs 2 months: 1 month intensive training + 1 month practical attachment, with equipment use and mentorship.',
     terms: ['Daytime, evening and weekend classes', 'Learn from working industry professionals and build a portfolio-ready body of work', 'Train with professional tools and gear', 'Career guidance: internships, gigs and job opportunities'] },
-  family: { title: 'Family photography', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Family portraits at the studio or outdoors.', terms: ['70% deposit confirms your booking'] },
+  family: { title: 'Family photography packages', short: 'Family', emoji: '👨‍👩‍👧', dep: 0.7, intro: 'Beautiful photos of the people who matter most: family portraits at the studio, at home or outdoors.',
+    terms: ['70% deposit secures your date', '30% balance due before final delivery', 'Delivery within 5 to 10 working days', 'Colour correction and retouching included in every package', 'Prints and photobooks on request, at an extra cost'] },
   studio: { title: 'Portraits, birthdays & maternity', short: 'Portraits, birthdays & maternity', emoji: '📸', dep: 0.5,
     intro: 'Portrait, birthday and maternity photo sessions at the studio, at home or outdoors.',
     terms: ['50% booking deposit confirms your session', 'Packages are based on the number of professionally retouched images, not outfit changes', 'Standard delivery: 3–5 working days after you choose your images, through a secure online gallery', 'Extra person, makeup, gown styling, prints and frames: priced on request', 'Outside Bolgatanga: transport charge applies'] },
@@ -231,12 +232,17 @@ function build() {
   [['countdown', 'Countdown design', 30, 'each'], ['hype', 'Hype / teaser flyer', 40, 'each'], ['banner', 'Banner / backdrop design', 80, 'each'], ['booklet', 'Programme booklet', 15, 'per page'], ['thanks', 'Thank-you card', 30, 'each'], ['resize', 'Social media resize', 20, 'per size']]
     .forEach(([k, n, p, u]) => add('design', `design.add.${k}`, 'Graphic design · add-ons', n, p, { unit: u, group: 'Add-on designs' }));
 
-  [['classic', 'Classic session', 500], ['extended', 'Extended session', 800], ['premium', 'Premium experience', 1200], ['deluxe', 'Deluxe family story', 1800]]
-    .forEach(([k, n, p]) => add('family', `family.${k}`, 'Family photography', `Family photography · ${n}`, p, { unit: 'per session', parts: { photo: 1 }, group: 'Family photography' }));
+  // keys kept from the first family card, so saved prices and old bookings still line up
+  [['classic', 'Essential family session', 500, 'Up to 45 minutes · up to 5 family members · guided posing and natural candid moments · 10 professionally edited photos · private online gallery'],
+    ['extended', 'Signature family session', 1000, '1 hour session · immediate family · variety of poses and setups · 20 professionally edited photos · private online gallery'],
+    ['premium', 'Premium family experience', 1500, '1 to 2 hours · group, individual and couple portraits · lifestyle and candid photography · 30+ professionally edited photos · private online gallery'],
+    ['deluxe', 'Legacy family story', 2500, 'Up to 3 hours · extended family portraits included · lifestyle and storytelling photography · 50+ professionally edited photos · private online gallery']]
+    .forEach(([k, n, p, incl]) => add('family', `family.${k}`, 'Family photography', `Family photography · ${n}`, p, { unit: 'per session', incl, parts: { photo: 1 }, group: 'Family photography' }));
 
   [['A4', '8 × 12 (A4)', 200], ['A3', '12 × 16 (A3)', 300], ['A2', '16 × 20 (A2)', 420], ['2024', '20 × 24', 500], ['2030', '20 × 30', 600], ['2436', '24 × 36', 820], ['3648', '36 × 48', 1200]]
     .forEach(([k, n, p]) => add('frames', `frame.${k}`, 'Frames', `Frame ${n}`, p, { unit: 'each', parts: { frames: 1 }, group: 'Sizes & prices' }));
-  [['home', 'Home shoot (we bring the studio setup)', 300, 'each'], ['xhour', 'Additional hour of coverage', 400, 'per hour'], ['reel', 'Extra reel (30–90 s)', 300, 'each']]
+  [['home', 'Home shoot (we bring the studio setup)', 300, 'each'], ['xhour', 'Additional hour of coverage', 400, 'per hour'], ['reel', 'Extra reel (30–90 s)', 300, 'each'],
+    ['out', 'Outdoor location', 150, 'each'], ['slide', 'Highlight slideshow video', 250, 'each']]
     .forEach(([k, n, p, u]) => add('family', `family.add.${k}`, 'Family photography · add-ons', n, p, { unit: u, group: 'Add-ons' }));
 
   // portraits, birthdays & maternity (the packages on the booking page)
@@ -477,7 +483,7 @@ export function bestRates(req = {}, rates = []) {
     opt(`${n} course${n > 1 ? 's' : ''} · ${n * 2} months`, ls, { was: n * get('train.b1').price, note: names });
     if (n > 3) notes.push('More than 3 courses: priced as a 3-course package plus the rest.');
   } else if (req.card === 'family') {
-    ['classic', 'extended', 'premium', 'deluxe'].forEach((k, i) => opt(get(`family.${k}`).name, [line(`family.${k}`)], { level: i, tag: i === 1 ? 'Popular' : '' }));
+    ['classic', 'extended', 'premium', 'deluxe'].forEach((k, i) => opt(get(`family.${k}`).name, [line(`family.${k}`)], { level: i, tag: i === 2 ? 'Most popular' : '' }));
   } else if (req.card === 'studio') {
     const k = (SESSIONS.find(x => x[0] === req.session) || [])[0];
     if (!k) { notes.push('Choose the kind of session: kids birthday, birthday, portrait or maternity.'); return { options, notes }; }

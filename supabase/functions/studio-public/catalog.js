@@ -50,7 +50,7 @@ export const CAT26 = [
          ['Maternity: Luxe Experience', 2200, '3 hours • unlimited outfits • 50 edited photos • cinematic video • behind-the-scenes']],
     add: [['Home session', 250], ['Outdoor session', 200], ['Extra edited photo (each)', 70], ['Extra video reel', 200], ['Makeup', 0], ['Gown / dress styling', 0]],
     q: [] },
-  {key: "family", label: "👨‍👩‍👧 Family photos", title: "👨‍👩‍👧 Family photos", short: "Family", service: "Family", etype: "Studio Session", rcat: "Family", dep: 0.7, express: false, pk: [["Family: Classic Session",500,"In studio or at home"],["Family: Extended Session",800,"In studio or at home"],["Family: Premium Experience",1200,"In studio or at home","Most popular"],["Family: Deluxe Family Story",1800,"In studio or at home"]], add: [["Home shoot (we bring the studio setup)",300],["Additional hour of coverage",400],["Extra reel (30–90 s)",300]], q: []},
+  {key: "family", label: "👨‍👩‍👧 Family photos", title: "👨‍👩‍👧 Family photos", short: "Family", service: "Family", etype: "Studio Session", rcat: "Family", dep: 0.7, express: false, pk: [["Family: Essential Family Session",500,"Up to 45 minutes • up to 5 family members • 10 edited photos • private online gallery"],["Family: Signature Family Session",1000,"1 hour • immediate family • variety of poses and setups • 20 edited photos • private online gallery"],["Family: Premium Family Experience",1500,"1 to 2 hours • group, individual and couple portraits • 30+ edited photos • private online gallery","Most popular"],["Family: Legacy Family Story",2500,"Up to 3 hours • extended family included • storytelling photography • 50+ edited photos • private online gallery"]], add: [["Home shoot (we bring the studio setup)",300],["Additional hour of coverage",400],["Extra reel (30–90 s)",300],["Outdoor location",150],["Highlight slideshow video",250]], q: []},
   { key: 'event', label: '🏢 Conference, NGO or corporate event', title: '🏢 Event coverage', short: 'Event', service: 'Event Coverage', etype: 'Conference / Workshop', rcat: 'Event Coverage', dep: 0.7, express: false, multi: true,
     help: 'Tick everything you need, or pick a bundle and save.',
     pk: [['Event Photography: Basic', 2500, 'Photos • up to 3 hours'], ['Event Photography: Standard', 3500, 'Photos • up to 7 hours • full gallery'],
@@ -85,7 +85,7 @@ export const CAT_KEYS = {
   adult: { pk: LEVELS('adult'), add: ['studio.add.bhome', 'studio.add.bout', 'studio.add.photo', 'studio.add.reel', '', ''] },
   portrait: { pk: LEVELS('portrait'), add: ['studio.add.home', 'studio.add.out', 'studio.add.photo', 'studio.add.reel', ''] },
   maternity: { pk: LEVELS('maternity'), add: ['studio.add.home', 'studio.add.out', 'studio.add.photo', 'studio.add.reel', '', ''] },
-  family: { pk: ['classic', 'extended', 'premium', 'deluxe'].map(k => 'family.' + k), add: ['family.add.home', 'family.add.xhour', 'family.add.reel'] },
+  family: { pk: ['classic', 'extended', 'premium', 'deluxe'].map(k => 'family.' + k), add: ['family.add.home', 'family.add.xhour', 'family.add.reel', 'family.add.out', 'family.add.slide'] },
   event: { pk: ['photo.0', 'photo.1', 'photo.2', 'video.0', 'video.1', 'reels.0', 'reels.1', 'live.0', 'live.1', 'live.2', 'live.3', 'b0', 'b1', 'b2'].map(k => 'event.' + k), add: ['event.drone.1', 'event.drone.2'] },
   drone: { pk: ['drone.basic', 'drone.standard', 'drone.premium', 'event.drone.0', 'event.drone.1', 'event.drone.2'], add: ['drone.add.photos', 'drone.add.raw', 'drone.add.express', 'drone.add.reel', 'event.drone.0'] },
 };
