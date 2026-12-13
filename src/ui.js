@@ -4,6 +4,8 @@ import { okDate, todayISO, addDays, num } from './logic.js';
 
 export const $ = id => document.getElementById(id);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Only web, phone, email and in-page links: a saved link can never be a javascript: address that runs code when clicked.
+export const safeUrl = u => (/^(https?:\/\/|mailto:|tel:|#|\/(?!\/))/i.test(String(u ?? '').trim()) ? String(u).trim() : '');
 export const fmt = n => { const v = Math.round(num(n) * 100) / 100, a = Math.abs(v); return (v < 0 ? '−' : '') + 'GH₵ ' + a.toLocaleString('en-US', { minimumFractionDigits: a % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
 export const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export function dayLabel(s, long) {

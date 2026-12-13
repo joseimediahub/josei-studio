@@ -7,7 +7,7 @@
 // They talk to one edge function, studio-public, which only ever returns what is meant to be public.
 import { liveCat, SLOTS } from './catalog.js';
 import { getConfig } from './store.js';
-import { esc, fmt, coverBg, imgSrc } from './ui.js';
+import { esc, safeUrl, fmt, coverBg, imgSrc } from './ui.js';
 import { REVIEW_TAGS } from './model.js';
 import { todayISO, addDays, num, SHIRT_DEFAULTS } from './logic.js';
 import { galleryPage } from './gallery-public.js';
@@ -204,7 +204,7 @@ async function portfolio(el, id) {
     ${intro ? `<nav class="pfsubnav" aria-label="On this page">${menu.map(link).join('')}</nav>` : ''}
     ${intro && (intro.intro || stats.length) ? `<section class="pfsec pfabout"><div>${intro.about ? `<p class="pfk pfrv">ABOUT</p><h2 class="pfrv">${esc(intro.about)}</h2>` : ''}<div class="pfrv">${pfParas(intro.intro)}</div></div>${stats.length ? `<div class="pfstats">${stats.map(([k, v], i) => `<div class="pfrv" style="--i:${i}"><b data-count="${esc(k)}">${esc(k)}</b><small>${esc(v)}</small></div>`).join('')}</div>` : ''}</section>` : ''}
     ${logos ? `<div class="pfmarq" aria-label="Clients"><div>${[0, 1].map(n => `<span${n ? ' aria-hidden="true"' : ''}>${pfPhotos(logos).filter(p => p.src).map(p => `<img src="${esc(pfImg(p.src, 1))}" alt="${n ? '' : esc(p.cap.split(' — ')[0])}" loading="lazy">`).join('')}</span>`).join('')}</div></div>` : ''}
-    ${hasGal ? `<section class="pfsec" id="pf-galleries">${head('GALLERIES', 'Moments we have captured', 'Weddings, portraits, kids and studio sessions. Tap one to look through it.')}<div class="pfgal">${d.albums.map((a, i) => { const n = pfLines(a.photos).length; return `<a class="pfga" ${a.photos ? `href="#portfolio/al-${esc(a.id)}"` : a.link ? `href="${esc(a.link)}" target="_blank" rel="noopener"` : ''}><span class="pfgi" style="background:${esc(coverBg(pfImg(a.cover, 1) || a.cover, art(i)))}"></span><b>${esc(a.title)}</b>${n ? `<small>${n} photograph${n === 1 ? '' : 's'}</small>` : a.desc ? `<small>${esc(a.desc.split('\n')[0].slice(0, 60))}</small>` : ''}</a>`; }).join('')}</div></section>` : ''}
+    ${hasGal ? `<section class="pfsec" id="pf-galleries">${head('GALLERIES', 'Moments we have captured', 'Weddings, portraits, kids and studio sessions. Tap one to look through it.')}<div class="pfgal">${d.albums.map((a, i) => { const n = pfLines(a.photos).length; return `<a class="pfga" ${a.photos ? `href="#portfolio/al-${esc(a.id)}"` : safeUrl(a.link) ? `href="${esc(safeUrl(a.link))}" target="_blank" rel="noopener"` : ''}><span class="pfgi" style="background:${esc(coverBg(pfImg(a.cover, 1) || a.cover, art(i)))}"></span><b>${esc(a.title)}</b>${n ? `<small>${n} photograph${n === 1 ? '' : 's'}</small>` : a.desc ? `<small>${esc(a.desc.split('\n')[0].slice(0, 60))}</small>` : ''}</a>`; }).join('')}</div></section>` : ''}
     ${blocks.map(bl => `<section class="pfsec" id="pf-${bl.g}">${render[bl.g](bl)}${bl.extra.map(textBlock).join('')}</section>`).join('')}
     <section class="pfsec" id="pf-rates">${head('SESSIONS & RATES', 'Book the session that fits you', 'Every package, with what is included and the price, is on the booking page.')}
       <ol class="pfses">${sessions.map(x => `<li><a href="#book/${esc(x.key)}"><span class="pfsn">${String(x.i + 1).padStart(2, '0')}</span><span class="pfst"><b>${esc(x.name)}</b><small>${esc(x.what)}</small></span><span class="pfsp"><small>${x.n} package${x.n === 1 ? '' : 's'} from</small><b>${fmt(x.from)}</b></span><em aria-hidden="true">→</em></a></li>`).join('')}</ol>
@@ -295,7 +295,7 @@ export function pfWire(el, b) {
   el.querySelectorAll('a.pfcard').forEach(a => a.addEventListener('click', () => { pfData.back = window.scrollY; }));
   el.querySelectorAll('[data-watch]').forEach(x => x.onclick = () => {
     const u = x.dataset.watch, id = driveId(u);
-    if (!id) { window.open(u, '_blank', 'noopener'); return; }
+    if (!id) { if (safeUrl(u)) window.open(safeUrl(u), '_blank', 'noopener'); return; }
     const box = document.createElement('div'); box.className = 'pflb';
     box.innerHTML = `<button class="pflx" aria-label="Close">✕</button><div class="pfvid"><iframe src="https://drive.google.com/file/d/${esc(id)}/preview" allow="autoplay; fullscreen" allowfullscreen title="Film"></iframe><a href="${esc(u)}" target="_blank" rel="noopener">Open in Google Drive</a></div>`;
     const shut = () => { box.remove(); document.body.classList.remove('noscroll'); };

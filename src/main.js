@@ -7,7 +7,7 @@ import { thumb, folderUrl, videoPlayer, videoDownload, driveStatus, socialFn, dr
 import { parseBooks, booksText, parseFrames, framesText, FRAME_STYLES, parseAlbums, albumsText, parseCovers, coversText, parseCases, casesText, parseSpeeds, speedsText, parseShirtTypes, shirtTypesText, parseShirtColours, shirtColoursText, parseShirts, shirtsText, parseSizes } from './logic.js';
 import { pageHTML, coverSpread, bookGap, pbFonts } from './pbkit.js';
 import { framed, printSize } from './framekit.js';
-import { $, esc, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
+import { $, esc, safeUrl, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES } from './book.js';
@@ -57,7 +57,7 @@ const A = () => store.access;
 const money = () => seesMoney(A());
 const can = (k, isNew) => canWrite(A(), k, isNew);
 const ctx = () => ({ lists: M.lists, staffNames: M.staffNames(), readOnly: false });
-const initials = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const initials = n => esc(String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
 const ago = iso => { if (!iso) return 'not saved yet'; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' days ago'; };
 const cname = id => { const c = M.client(id); return c ? c.name : ''; };
 const dbadge = s => okDate(s) ? `<div class="dbadge"><b>${+s.slice(8)}</b><small>${MN[+s.slice(5, 7) - 1].slice(0, 3)}</small></div>` : '<div class="dbadge"><b>–</b><small>date</small></div>';
@@ -830,7 +830,7 @@ function jobView() {
     ${can('job') ? `<div class="tabs" role="group" aria-label="Move job">${flow.map(s => `<button data-set="${j.id}|status|${esc(s)}" aria-pressed="${s === j.status}">${esc(s)}</button>`).join('')}</div>` : ''}
     <div class="grid g2 mb">
       ${card('Details', `<div class="det">${D('Booking', b && b.code)}${D('Shoot date', b && b.sdate && dayLabel(b.sdate, true))}${D('Delivery due', due && dayLabel(due, true))}${D('Priority', j.prio)}${D('Photographer', j.photog)}${D('Videographer', j.videog)}${D('Editor', j.editor)}${D('Contract', ct ? `${ct.code} · ${ct.status}` : 'None yet')}${D('Questionnaire', qns.length ? qns.map(q => `${q.title}: ${q.status}`).join(', ') : '')}</div>
-        ${j.link ? `<p style="margin-top:10px"><a href="${esc(j.link)}" target="_blank" rel="noopener">${ic('link')} Delivery link</a></p>` : ''}${j.notes ? `<p class="note">${esc(j.notes)}</p>` : ''}
+        ${j.link ? `<p style="margin-top:10px"><a href="${esc(safeUrl(j.link))}" target="_blank" rel="noopener">${ic('link')} Delivery link</a></p>` : ''}${j.notes ? `<p class="note">${esc(j.notes)}</p>` : ''}
         <div class="row" style="margin-top:10px">${b ? `<button class="btn sm" data-go="booking" data-arg="${b.id}">Open booking</button>` : ''}${share ? `<a class="btn sm wa" href="${share}" target="_blank" rel="noopener">Send link to client</a>` : ''}${c && ['Delivered', 'Closed'].includes(j.status) && !M.L('review').some(r => r.job === j.id) ? `<a class="btn sm" href="${M.wa(c, M.reviewAsk(j))}" target="_blank" rel="noopener">${ic('star')}Ask for a review</a>` : ''}</div>`)}
       ${card('Tasks', listOr(ts, taskLi, 'No tasks for this job yet.'), can('task', true) ? `<button class="more" data-new="task" data-preset='${esc(JSON.stringify({ job: j.id }))}'>+ Add task</button>` : '')}
     </div>
@@ -1482,7 +1482,7 @@ function spostSheet(id, L, pre = {}) {
     <label class="fld wide"><span>Link to the post (after posting)</span><input name="link" type="url" value="${esc(p.link || '')}"></label>
     <p class="hint wide" style="margin:6px 0 0">Numbers from the post's insights (fill in 3–7 days after posting):</p>
     ${numf('views', 'Views / reach')}${numf('likes', 'Likes')}${numf('comments', 'Comments')}${numf('shares', 'Shares')}${numf('saves', 'Saves')}${numf('follows', 'New followers')}${numf('leads', 'Enquiries / DMs about booking')}
-    <div class="fa">${id ? '<button type="button" class="btn l del" id="spdel">Delete</button>' : ''}${p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener">Open post</a>` : ''}<button type="button" class="btn" id="spcap">✍️ Caption ideas</button><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
+    <div class="fa">${id ? '<button type="button" class="btn l del" id="spdel">Delete</button>' : ''}${p.link ? `<a class="btn" href="${esc(safeUrl(p.link))}" target="_blank" rel="noopener">Open post</a>` : ''}<button type="button" class="btn" id="spcap">✍️ Caption ideas</button><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></form>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('spcap').onclick = () => { close(); tabs.ct = 'cap'; go('content'); };
     $('spf').onsubmit = e => { e.preventDefault(); const f = e.target, d = {};
@@ -2111,7 +2111,7 @@ function gallery() {
   if (g === 'albums') {
     const al = M.L('album').sort((a, b) => num(a.order) - num(b.order));
     return head + (al.length ? `<div class="grid g3 gg">${al.map((a, i) => `<article class="gcard"><button class="gimg" data-open="${a.id}" style="background:${esc(coverBg(a.cover, art(i)))}"><span>${esc(a.title)}</span></button>
-      <div class="gmeta">${chip(a.show === 'No' ? 'c-grey' : 'c-green', a.show === 'No' ? 'Hidden' : 'On portfolio')}${a.link ? `<a class="btn sm" href="${esc(a.link)}" target="_blank" rel="noopener">Open</a>` : ''}</div></article>`).join('')}</div>`
+      <div class="gmeta">${chip(a.show === 'No' ? 'c-grey' : 'c-green', a.show === 'No' ? 'Hidden' : 'On portfolio')}${a.link ? `<a class="btn sm" href="${esc(safeUrl(a.link))}" target="_blank" rel="noopener">Open</a>` : ''}</div></article>`).join('')}</div>`
       : `<div class="card"><p class="empty">No albums yet. Add one per category (Weddings, Kids, Funerals, NGO…) with a cover photo and a link. They show on your public portfolio page.</p></div>`);
   }
   const gals = M.L('gallery');
@@ -2138,7 +2138,7 @@ function gallery() {
     + (old.length ? `<h2 class="sect2">Older delivery links (Pixo, Drive, WeTransfer)</h2><div class="grid g3">${old.map(({ j, b }, i) => {
       const c = b && M.clientOf(b), title = j.gtitle || (c ? c.name : j.code);
       const wa = c ? M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your ${(b && b.service) || 'photos'} gallery is ready 🎉\n\n${j.link}`)) : '';
-      return `<article class="gcard" data-row="gl"><a class="gimg" href="${esc(j.link)}" target="_blank" rel="noopener" style="background:${esc(coverBg(j.cover, art(i)))}"><span>${esc(title)}</span></a>
+      return `<article class="gcard" data-row="gl"><a class="gimg" href="${esc(safeUrl(j.link))}" target="_blank" rel="noopener" style="background:${esc(coverBg(j.cover, art(i)))}"><span>${esc(title)}</span></a>
       <div class="gmeta"><div><b>${esc(title)}</b><small>${esc(b && b.sdate ? dayLabel(b.sdate) : '')}${j.files ? ' · ' + num(j.files) + ' files' : ''}</small></div>
       <span class="row"><button class="btn sm" data-go="job" data-arg="${j.id}">Job</button>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Share</a>` : ''}</span></div></article>`; }).join('')}</div>` : '');
 }

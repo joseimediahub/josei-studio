@@ -16,6 +16,126 @@ const clean = (v: unknown, n = 300) => String(v ?? '').replace(/[\u0000-\u001f]/
 const phoneKey = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
 const intl = (p: string) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); if (d.length === 9) d = '233' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
 const sha = async (t: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+/* ---------- limits against abuse (counters live in studio_otp rows named rl:…, already expired so they never
+   count as live codes) ---------- */
+const ipOf = (req: Request) => clean((req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || '').split(',')[0], 60) || 'unknown';
+async function hitsIn(id: string, ms: number) {
+  const now = Date.now();
+  const { data } = await db.from('studio_otp').select('sent').eq('id', id).maybeSingle();
+  return ((data?.sent || []) as string[]).filter(t => now - Date.parse(t) < ms);
+}
+async function addHit(id: string, list: string[]) {
+  const now = Date.now();
+  await db.from('studio_otp').upsert({ id, phone: '-', hash: '-', tries: 0, sent: [...list.slice(-999), new Date(now).toISOString()], expires: new Date(now - 1000).toISOString() });
+  if (Math.random() < 0.02) await db.from('studio_otp').delete().like('id', 'rl:%').lt('expires', new Date(now - 2 * 86400_000).toISOString());
+}
+// true = allowed (and counted); false = over the limit
+async function allow(id: string, max: number, ms: number) {
+  const list = await hitsIn('rl:' + id, ms);
+  if (list.length >= max) return false;
+  await addHit('rl:' + id, list);
+  return true;
+}
+// Texts the public side can trigger to any number: per phone, per visitor's internet address and a daily total.
+async function smsAllowed(to: string, ip: string) {
+  return await allow('sms:' + to, 3, 3600_000) && await allow('smsday:' + to, 8, 86400_000)
+    && await allow('smsip:' + ip, 6, 3600_000) && await allow('smsall:' + today(), 300, 86400_000);
+}
+// PINs: after 10 wrong tries in an hour the PIN stops working for that hour, so it cannot be guessed.
+async function pinCheck(key: string, want: unknown, got: string): Promise<'ok' | 'bad' | 'locked'> {
+  const w = String(want ?? '').trim();
+  if (!w) return 'ok';
+  const id = 'rl:pin:' + key, fails = await hitsIn(id, 3600_000);
+  if (fails.length >= 10) return 'locked';
+  if (got === w) return 'ok';
+  if (got) await addHit(id, fails);
+  return 'bad';
+}
+const PIN_LOCKED = 'Too many wrong PINs. Please try again in an hour or WhatsApp us.';
+// First name for a text to a customer: letters only, so the name box cannot carry a link or a message.
+const firstName = (who: string) => (String(who || '').split(/\s+/)[0].match(/^[\p{L}'-]{1,20}/u)?.[0]) || 'there';
+// A one-time discount code is claimed before the order is saved; if two requests race, only one wins.
+async function claimCoupon(cp: Row) {
+  const { data } = await db.from('studio_rows').update({ data: { ...cp.data, uses: (+cp.data.uses || 0) + 1 } }).eq('id', cp.id).eq('updated_at', cp.updated_at).select('id');
+  return !!data?.length;
+}
+
+/* ---------- gallery photo codes ----------
+   In a gallery whose downloads are not open to everyone (balance owed, photos for sale, download PIN or downloads off),
+   the page never sees a photo's Google Drive id: with the id anyone can fetch the full-size original. It gets a code
+   instead (the id locked with a key only this server knows), sees the photos at screen size through this function
+   (GET ?gi=<code>&w=<width>), and gets the real ids only for photos it may download (action gorig). */
+const replyRaw = reply;
+let tkAes: CryptoKey | null = null, tkMac: CryptoKey | null = null;
+const tokCache = new Map<string, string>();
+async function tokKeys() {
+  if (!tkAes) {
+    const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const raw = async (p: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p + secret)));
+    tkAes = await crypto.subtle.importKey('raw', await raw('gallery-photo-aes:'), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    tkMac = await crypto.subtle.importKey('raw', await raw('gallery-photo-iv:'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  }
+}
+const b64u = (a: Uint8Array) => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const TOK = /^p_[\w-]{40,200}$/;
+async function tokOf(id: string) {
+  const hit = tokCache.get(id); if (hit) return hit;
+  await tokKeys();
+  const pt = new TextEncoder().encode(id);
+  const iv = new Uint8Array(await crypto.subtle.sign('HMAC', tkMac!, pt)).slice(0, 12); // the same photo always gets the same code (browsers can cache it)
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, tkAes!, pt));
+  const t = 'p_' + b64u(new Uint8Array([...iv, ...ct]));
+  if (tokCache.size > 50000) tokCache.clear();
+  tokCache.set(id, t);
+  return t;
+}
+async function idOf(t: string) {
+  if (!TOK.test(t)) return '';
+  try {
+    await tokKeys();
+    const a = unb64u(t.slice(2));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: a.slice(0, 12) }, tkAes!, a.slice(12)));
+  } catch { return ''; }
+}
+// Swap every photo id in a reply for its code (values and object keys).
+async function toCodes(v: unknown, ids: Set<string>): Promise<unknown> {
+  if (typeof v === 'string') return ids.has(v) ? await tokOf(v) : v;
+  if (Array.isArray(v)) return Promise.all(v.map(x => toCodes(x, ids)));
+  if (v && typeof v === 'object') {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) o[ids.has(k) ? await tokOf(k) : k] = await toCodes(x, ids);
+    return o;
+  }
+  return v;
+}
+// And back: codes the page sends become this gallery's photo ids again (anything else is left as it is).
+async function fromCodes(v: unknown, ids: Set<string>): Promise<unknown> {
+  const one = async (s: string) => { if (!TOK.test(s)) return s; const id = await idOf(s); return id && ids.has(id) ? id : s; };
+  if (typeof v === 'string') return one(v);
+  if (Array.isArray(v)) return Promise.all(v.map(x => fromCodes(x, ids)));
+  if (v && typeof v === 'object') {
+    const o: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) o[await one(k)] = await fromCodes(x, ids);
+    return o;
+  }
+  return v;
+}
+// GET ?gi=<code>&w=<width>: the photo at screen size (never the original), fetched from Drive here.
+async function photoByCode(url: URL) {
+  const id = await idOf(String(url.searchParams.get('gi') || ''));
+  if (!/^[\w-]{20,80}$/.test(id)) return new Response('Not found', { status: 404, headers: CORS });
+  const w = [200, 300, 400, 600, 800, 1024, 1280, 1600].find(x => x >= Math.round(+(url.searchParams.get('w') || 0) || 0)) || 1600;
+  for (const src of [`https://lh3.googleusercontent.com/d/${id}=w${w}`, `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`]) {
+    const r = await fetch(src).catch(() => null);
+    const type = r?.headers.get('content-type') || '';
+    if (r && r.ok && type.startsWith('image/')) {
+      return new Response(r.body, { status: 200, headers: { ...CORS, 'content-type': type, 'cache-control': 'public, max-age=2592000, immutable', 'x-content-type-options': 'nosniff' } });
+    }
+  }
+  return new Response('Not available', { status: 502, headers: CORS });
+}
+
 // SMS through Arkesel (Ghana). The API key is saved by the admin in Settings and kept in studio_private.
 async function sendSMS(to: string, message: string) {
   const { data } = await db.from('studio_private').select('value').eq('key', 'sms').maybeSingle();
@@ -131,7 +251,8 @@ async function payable(b: Record<string, any>) {
     const price = +(gr?.data?.dprice || 0), vid = clean(b.v, 40);
     if (!gr || !(price > 0) || !/^[a-z0-9-]{8,40}$/i.test(vid)) throw new Error('These photos are not for sale.');
     const have = new Set((gr.data.sets || []).flatMap((x: any) => (x.files || []).filter((f: any) => !f.v).map((f: any) => f.id)));
-    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => have.has(x)))].slice(0, 500);
+    const asked = await Promise.all((Array.isArray(b.ids) ? b.ids.slice(0, 2000) : []).map(async (x: unknown) => (TOK.test(String(x)) ? await idOf(String(x)) : String(x))));
+    const ids = [...new Set(asked.filter((x: string) => have.has(x)))].slice(0, 500);
     if (!ids.length) throw new Error('Please choose the photos first.');
     const all = +(gr.data.dall || 0), amount = all > 0 && ids.length * price >= all ? all : ids.length * price;
     return { amount, label: `${ids.length} digital photo${ids.length === 1 ? '' : 's'} from ${gr.data.title || 'your gallery'}`, meta: { for: 'photos', id: gr.id, vid, ids }, email: '' };
@@ -240,6 +361,7 @@ async function recordPay(tx: any) {
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'GET') { const u = new URL(req.url); if (u.searchParams.has('gi')) return photoByCode(u); }
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
   const raw = await req.text();
   // Paystack's webhook: signed with the secret key (HMAC SHA-512 of the body).
@@ -269,7 +391,8 @@ Deno.serve(async req => {
       if (!dr || dr.data.status === 'Closed') return reply(404, { error: GONE });
       const k = dr.data as Record<string, any>, s = await settings(), biz = s.business || {};
       if (k.expire && k.expire < today()) return reply(410, { error: 'This upload link has ended. Please WhatsApp us for a new one.' });
-      if (k.pin && clean(b.pin, 40) !== String(k.pin).trim()) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
+      const pv = await pinCheck('drop:' + dr.id, k.pin, clean(b.pin, 40)); if (pv === 'locked') return reply(429, { error: PIN_LOCKED });
+      if (pv === 'bad' || (k.pin && !b.pin)) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
       const files = Array.isArray(k.files) ? k.files : [];
       if (b.a === 'drop') return reply(200, { title: clean(k.title, 120), note: keepLines(k.note, 1000), count: files.length, studio: { name: biz.name || 'jOsei Media Hub', whatsapp: biz.whatsapp || '' } });
       const who = clean(b.name, 60);
@@ -280,6 +403,7 @@ Deno.serve(async req => {
         if (!(size > 0) || size > 5 * 1024 ** 3) return reply(400, { error: `${name} is too big (5 GB is the most).` });
         const origin = clean(req.headers.get('origin'), 200);
         if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        if (!await allow('dropup:' + ipOf(req), 400, 3600_000)) return reply(429, { error: 'That is a lot of uploads at once. Please try again in an hour or WhatsApp us.' });
         const tok = await driveToken();
         let folder = k.folder;
         if (!folder) {
@@ -313,7 +437,8 @@ Deno.serve(async req => {
       const { data: kr } = await db.from('studio_rows').select('id,data').eq('id', id).eq('kind', 'kit').eq('deleted', false).maybeSingle();
       if (!kr || kr.data.show === 'No') return reply(404, { error: 'This page was not found.' });
       const k = kr.data as Record<string, any>, s = await settings();
-      if (k.pin && clean(b.pin, 40) !== String(k.pin).trim()) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
+      const pv = await pinCheck('kit:' + kr.id, k.pin, clean(b.pin, 40)); if (pv === 'locked') return reply(429, { error: PIN_LOCKED });
+      if (pv === 'bad' || (k.pin && !b.pin)) return reply(200, { need: 'pin', wrong: !!b.pin, title: clean(k.title, 120) });
       const o: Record<string, string> = {};
       for (const [f, n] of [['title', 160], ['intro', 2000], ['logos', 4000], ['colours', 3000], ['fonts', 2000], ['photos', 12000], ['docs', 3000], ['rules', 4000]] as [string, number][]) if (k[f]) o[f] = keepLines(k[f], n);
       return reply(200, { ...o, studio: { name: s.business?.name || 'jOsei Media Hub', whatsapp: s.business?.whatsapp || '' } });
@@ -520,6 +645,7 @@ Deno.serve(async req => {
       if (!slot.free) return reply(409, { error: 'Sorry, someone just took that time. Please choose another.' });
       const name = clean(b.name, 80), phone = clean(b.phone, 30), key = phoneKey(phone);
       if (!name || !key) return reply(400, { error: 'Please add your name and a phone number.' });
+      if (!await allow('mini:' + ipOf(req), 4, 86400_000)) return reply(429, { error: 'You already have times at this mini session. WhatsApp us to change them.' });
       if (bks.filter(x => x.data.mphone === key).length >= 2) return reply(429, { error: 'You already have a time at this mini session. WhatsApp us to change it.' });
       const [clients, bookings] = await Promise.all([rows('client'), rows('booking')]);
       const client = clients.find(c => phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key);
@@ -635,6 +761,7 @@ Deno.serve(async req => {
         if (!(size > 0) || size > 40 * 1024 ** 2) return reply(400, { error: `${name} is too big (40 MB is the most).` });
         const origin = clean(req.headers.get('origin'), 200);
         if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        if (!await allow('pbup:' + ipOf(req), 300, 3600_000)) return reply(429, { error: 'That is a lot of uploads at once. Please try again in an hour or WhatsApp us.' });
         // One folder per book inside "Photobook orders", shared view-only by link so the order screen shows the pages.
         const { data: pr } = await db.from('studio_private').select('value').eq('key', 'pbook').maybeSingle();
         const px = (pr?.value || {}) as Record<string, any>, now = Date.now();
@@ -712,7 +839,7 @@ Deno.serve(async req => {
       // The client's SMS: the order code, with links to track it and to share the book (only to a page on our own site).
       const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
       const fmtD = (x: string) => new Date(x + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, we have your photobook. ${help ? 'We will design it and send it to you to approve.' : `It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}.`} Order code: ${track}.${link ? ` See your book: ${link}#photobook/proof/${track} Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
+      if (await smsAllowed(intl(phone), ipOf(req))) await sendSMS(intl(phone), `Hello ${firstName(who)}, we have your photobook. ${help ? 'We will design it and send it to you to approve.' : `It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}.`} Order code: ${track}.${link ? ` See your book: ${link}#photobook/proof/${track} Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
       return reply(200, { ok: true, code, track, ready, id, total: pr.total, payOn: !!(await psKey()) });
     }
 
@@ -735,6 +862,7 @@ Deno.serve(async req => {
         if (!(size > 0) || size > 40 * 1024 ** 2) return reply(400, { error: 'That file is too big (40 MB is the most).' });
         const origin = clean(req.headers.get('origin'), 200);
         if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        if (!await allow('sup:' + ipOf(req), 30, 3600_000)) return reply(429, { error: 'That is a lot of uploads at once. Please try again in an hour or WhatsApp us.' });
         const { data: pr } = await db.from('studio_private').select('value').eq('key', 'shirts').maybeSingle();
         const sx = (pr?.value || {}) as Record<string, any>, now = Date.now();
         sx.ups = (Array.isArray(sx.ups) ? sx.ups : []).filter((t: number) => now - t < 3600_000);
@@ -802,7 +930,7 @@ Deno.serve(async req => {
       if (to) await sendSMS(intl(to), `jOsei Studio: ${who} ordered ${n} T-shirt${n === 1 ? '' : 's'} (${code}), ${total} cedis, ${delivery === 'Delivery' ? 'delivery to ' + loc!.name : 'pick up'}.`).catch(() => {});
       const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
       const fmtD = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, we have your T-shirt order. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
+      if (await smsAllowed(intl(phone), ipOf(req))) await sendSMS(intl(phone), `Hello ${firstName(who)}, we have your T-shirt order. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''}`).catch(() => {});
       return reply(200, { ok: true, code, track, id, total, ready, delivery: delivery === 'Delivery', payOn: !!(await psKey()) });
     }
 
@@ -833,6 +961,7 @@ Deno.serve(async req => {
         if (!(size > 0) || size > 80 * 1024 ** 2) return reply(400, { error: 'That photo is too big (80 MB is the most).' });
         const origin = clean(req.headers.get('origin'), 200);
         if (!/^(https:\/\/joseimediahub\.github\.io|http:\/\/localhost:\d+)$/.test(origin)) return reply(400, { error: 'Bad page.' });
+        if (!await allow('fup:' + ipOf(req), 40, 3600_000)) return reply(429, { error: 'That is a lot of uploads at once. Please try again in an hour or WhatsApp us.' });
         // One Drive folder for all frame photos (shared view-only by link so the team's order screen shows them).
         const { data: pr } = await db.from('studio_private').select('value').eq('key', 'frames').maybeSingle();
         const fx = (pr?.value || {}) as Record<string, any>, now = Date.now();
@@ -891,7 +1020,7 @@ Deno.serve(async req => {
       // The client's SMS: the tracking code and link (only to a page on our own site).
       const link = /^(https:\/\/joseimediahub\.github\.io\/[\w-]+\/|http:\/\/localhost:\d+\/)$/.test(String(b.link || '')) ? String(b.link) : '';
       const fmtD = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
-      await sendSMS(intl(phone), `Hello ${who.split(' ')[0]}, your order has been placed. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. ${delivery === 'Delivery' ? 'Our delivery team will call you.' : 'We will call you when it is ready.'} Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''} - ${biz.name || 'jOsei Media Hub'}`).catch(() => {});
+      if (await smsAllowed(intl(phone), ipOf(req))) await sendSMS(intl(phone), `Hello ${firstName(who)}, your order has been placed. It should be ready between ${fmtD(ready.from)} and ${fmtD(ready.to)}. ${delivery === 'Delivery' ? 'Our delivery team will call you.' : 'We will call you when it is ready.'} Order code: ${track}.${link ? ` Track it: ${link}#frames/track/${track}` : ''} - ${biz.name || 'jOsei Media Hub'}`).catch(() => {});
       return reply(200, { ok: true, code, track, id, total, ready, delivery: delivery === 'Delivery', payOn: !!(await psKey()) });
     }
 
@@ -987,6 +1116,7 @@ Deno.serve(async req => {
       if (!(amounts.includes(amount) || (G.free !== false && amount >= Math.max(10, +G.min || 100) && amount <= 50000))) return reply(400, { error: 'Please choose an amount.' });
       const from = clean(b.from, 60), phone = clean(b.phone, 30), to = clean(b.to, 60);
       if (!from || phone.replace(/\D/g, '').length < 9 || !to) return reply(400, { error: 'Please fill in your name, your phone and who it is for.' });
+      if (!await allow('gift:' + ipOf(req), 10, 86400_000)) return reply(429, { error: 'That is a lot of gift vouchers. Please WhatsApp us.' });
       const gifts = await rows('gift'), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map(x => A[x % A.length]).join('');
       const exp = new Date(); exp.setMonth(exp.getMonth() + Math.max(1, Math.min(36, +G.months || 12)));
       const id = await insert('gift', { code: nextCode(gifts, 'GV-'), gcode: 'GIFT-' + rnd(4) + '-' + rnd(4), amount, from, phone, email: clean(b.email, 120), to, msg: clean(b.msg, 300), status: 'Unpaid', expires: exp.toISOString().slice(0, 10), made: today(), online: true });
@@ -1113,13 +1243,19 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface', 'gask'].includes(b.a)) {
+    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface', 'gask', 'gorig'].includes(b.a)) {
+      // Until we know the gallery's downloads are open to everyone, every photo id in a reply becomes a code.
+      let photoIds = new Set<string>(), hide = true;
+      const reply = async (status: number, body: unknown) => replyRaw(status, hide && photoIds.size ? await toCodes(body, photoIds) : body);
       const GONE = 'This gallery link is not valid. Please ask us for a new one.';
       const slug = clean(b.s, 24);
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
       const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', slug).limit(1).maybeSingle();
       if (!gr) return reply(404, { error: GONE });
       const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      photoIds = new Set<string>((g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => !f.v && f.id).map((f: any) => String(f.id)));
+      if (g.cover) photoIds.add(String(g.cover));
+      for (const k of Object.keys(b)) if (k !== 'a') b[k] = await fromCodes(b[k], photoIds);
       const look = { theme: ['light', 'dark', 'cream', 'rose', 'olive', 'sea', 'gold', 'plum', 'kente', 'blush', 'sage', 'night', 'mono', 'film', 'warm', 'ivory', 'charcoal'].includes(g.theme) ? g.theme : 'light', cstyle: ['center', 'left', 'split', 'frame', 'stripe', 'divider', 'journal', 'minimal', 'outline', 'bottom', 'stack'].includes(g.cstyle) ? g.cstyle : 'center', font: ['sans', 'serif', 'modern', 'classic', 'script', 'elegant', 'bold', 'syne', 'tenor', 'airy', 'raleway', 'futura'].includes(g.font) ? g.font : 'sans', grid: ['justified', 'square', 'masonry', 'large', 'mosaic', 'story', 'uniform'].includes(g.grid) ? g.grid : 'justified' };
       // A sent selection stays locked unless the studio pressed "Reopen" after it was sent.
       const selSent = (p: any) => p && p.sent && !(g.reopen && g.reopen[vid] && g.reopen[vid] > p.sent) ? p.sent : '';
@@ -1129,7 +1265,8 @@ Deno.serve(async req => {
       if (g.expire && g.expire < today()) return reply(410, { error: 'This gallery has ended. Please WhatsApp us if you need your photos again.', ...head });
       // Draft galleries (not published yet) open only for the team's preview link, which carries the gallery's private id.
       if (g.pub === 'No' && String(b.pv || '') !== gr.id) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'draft' });
-      if (g.pin && clean(b.pin, 40) !== String(g.pin).trim()) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
+      const pv = await pinCheck('gal:' + gr.id, g.pin, clean(b.pin, 40)); if (pv === 'locked') return reply(429, { error: PIN_LOCKED, ...head });
+      if (pv === 'bad' || (String(g.pin ?? '').trim() && !b.pin)) return reply(200, { ...head, need: 'pin', wrong: !!b.pin });
       // Locked until the booking is fully paid? 'Yes' hides the photos; 'dl' shows them but keeps downloads shut.
       let dlDue: { balance: number; payid: string } | null = null;
       if ((g.lock === 'Yes' || g.lock === 'dl') && g.job) {
@@ -1143,6 +1280,8 @@ Deno.serve(async req => {
           if (m.balance > 0) dlDue = { balance: m.balance, payid: (await psKey()) ? bk.id : '' };
         }
       }
+      // Downloads open to everyone (nothing owed, downloads on, no download PIN): the page may have the real ids.
+      hide = !(g.dl !== 'No' && !dlDue && !String(g.dpin ?? '').trim());
       // Photos and videos share the sets; videos (v: 1) are listed on their own and never count as photos.
       const files = (g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => !f.v);
       const vids = (g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => f.v);
@@ -1184,6 +1323,7 @@ Deno.serve(async req => {
         if (recent.length >= 3) return reply(429, { error: 'Too many codes for this phone. Please try again in an hour.' });
         const { count } = await db.from('studio_otp').select('id', { count: 'exact', head: true }).gte('expires', new Date(now).toISOString());
         if ((count ?? 0) >= 300) return reply(429, { error: 'Too many people are checking in right now. Please try again shortly.' });
+        if (!await smsAllowed(to, ipOf(req))) return reply(429, { error: 'Too many codes have been sent. Please try again later or WhatsApp us.' });
         const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
         await sendSMS(to, `${code} is your code to open "${clean(g.title, 60)}" from ${biz.name || 'jOsei Media Hub'}. It works for 10 minutes.`);
         await db.from('studio_otp').upsert({ id, phone: to, hash: await sha(code + ':' + id), tries: 0, sent: [...recent, new Date(now).toISOString()], expires: new Date(now + 600_000).toISOString() });
@@ -1259,6 +1399,7 @@ Deno.serve(async req => {
       if (b.a === 'gask') {
         const msg = clean(b.msg, 600), who = clean(b.name, 60), phone = clean(b.phone, 30), photo = clean(b.photo, 120);
         if (msg.length < 3) return reply(400, { error: 'Please write your message.' });
+        if (!await allow('gask:' + ipOf(req), 10, 3600_000)) return reply(429, { error: 'Message already sent. Please wait a while before sending another.' });
         st.asks = st.asks && typeof st.asks === 'object' ? st.asks : {};
         const k = vid || 'anon', last = Date.parse(st.asks[k] || '') || 0;
         if (Date.now() - last < 60000) return reply(429, { error: 'Message already sent. Please wait a minute before sending another.' });
@@ -1307,7 +1448,8 @@ Deno.serve(async req => {
       if (b.a === 'gdl') {
         if (g.dl === 'No') return reply(403, { error: 'Downloads are off for this gallery.' });
         if (dlDue) return reply(403, { error: 'Downloads open as soon as the balance is paid.' });
-        if (g.dpin && clean(b.dpin, 20) !== String(g.dpin).trim()) return reply(403, { error: 'That download PIN is not right.' });
+        const dv = await pinCheck('dl:' + gr.id, g.dpin, clean(b.dpin, 20)); if (dv === 'locked') return reply(429, { error: PIN_LOCKED });
+        if (dv === 'bad' || (String(g.dpin ?? '').trim() && !b.dpin)) return reply(403, { error: 'That download PIN is not right.' });
         const n = Math.max(0, Math.min(5000, Math.round(+b.n || 0)));
         if (n) {
           st.dls = (+st.dls || 0) + n;
@@ -1317,6 +1459,21 @@ Deno.serve(async req => {
           await saveVisitor({ dls: (+visitor?.dls || 0) + n });
         }
         return reply(200, { ok: true, folder: clean(g.folder, 80) });
+      }
+      if (b.a === 'gorig') {
+        // The real ids, only for the photos this visitor may download: all of them once downloads are open (and the
+        // download PIN is right), otherwise only the ones they bought.
+        let all = false;
+        if (g.dl !== 'No' && !dlDue) {
+          const dv = await pinCheck('dl:' + gr.id, g.dpin, clean(b.dpin, 20));
+          if (dv === 'locked') return reply(429, { error: PIN_LOCKED });
+          all = dv === 'ok';
+        }
+        const mine = new Set<string>(vid && st.bought ? (st.bought[vid] || []).map(String) : []);
+        const list = files.map((f: any) => String(f.id)).filter((id: string) => all || mine.has(id));
+        const map: Record<string, string> = {};
+        for (const id of list) map[hide ? await tokOf(id) : id] = id;
+        return replyRaw(200, { map });
       }
       if (b.a === 'gview') {
         // Photo opens ("impressions"), sent in small batches by the page.
@@ -1397,13 +1554,13 @@ Deno.serve(async req => {
           discount = r.off; coupon = String(cpRow!.data.ccode).toUpperCase();
         }
         const total = Math.round((subtotal - discount) * 100) / 100;
+        if (cpRow && !await claimCoupon(cpRow)) return reply(409, { error: 'That discount code was just used. Please try again.' });
         const code = nextCode(await rows('order'), 'OR-');
         await insert('order', {
           code, date: today(), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid,
           name, phone, email, delivery: b.delivery === 'delivery' ? 'Delivery' : 'Pickup', address: clean(b.address, 300), notes: clean(b.notes, 600),
           items, subtotal, discount: discount || '', coupon, total, paid: 0, status: 'New',
         });
-        if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
         const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
         return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
@@ -1412,10 +1569,11 @@ Deno.serve(async req => {
       const rating = Math.round(+b.rating);
       if (!(rating >= 1 && rating <= 5)) return reply(400, { error: 'Please choose 1 to 5 stars.' });
       const prev = await myReview();
+      if (!prev && !await allow('grate:' + ipOf(req), 5, 86400_000)) return reply(429, { error: 'Thank you! We already have your review.' });
       const data: Record<string, unknown> = {
         client: clean(g.client, 40), job: clean(g.job, 40), gallery: gr.id, vid, photo: clean(g.cover, 80),
         name: clean(b.name, 80) || visitor?.name || prev?.data?.name || 'Guest', phone: visitor?.phone || '', email: visitor?.email || '',
-        rating: String(rating), date: today(), show: rating >= 4 ? 'Yes' : 'No', source: 'Gallery',
+        rating: String(rating), date: today(), show: rating >= 4 && visitor ? 'Yes' : 'No', source: 'Gallery',
       };
       const text = clean(b.text, 1000); if (text) data.text = text;
       const tags = (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => clean(t, 40)).filter(Boolean).slice(0, 10).join(', '); if (tags) data.tags = tags;
@@ -1426,6 +1584,7 @@ Deno.serve(async req => {
 
     /* ----- discount code check (booking page and gallery basket) ----- */
     if (b.a === 'coupon') {
+      if (!await allow('coupon:' + ipOf(req), 30, 3600_000)) return reply(429, { error: 'Too many tries. Please wait a while.' });
       const where = b.where === 'prints' ? 'prints' : 'booking';
       const r = couponCheck(findCoupon((await rows('coupon')).map(x => x.data), clean(b.code, 40)), { amount: Math.max(0, +b.amount || 0), where, today: today() });
       return reply(200, { ok: r.ok, off: r.off, msg: r.msg });
@@ -1584,9 +1743,10 @@ Deno.serve(async req => {
         if (recent.length >= 3) return reply(429, { error: 'Too many codes for this phone. Please try again in an hour.' });
         const { count } = await db.from('studio_otp').select('id', { count: 'exact', head: true }).gte('expires', new Date(now).toISOString());
         if ((count ?? 0) >= 300) return reply(429, { error: 'Too many people are signing in right now. Please try again shortly.' });
+        if (!await smsAllowed(to, ipOf(req))) return reply(429, { error: 'Too many codes have been sent. Please try again later or WhatsApp us.' });
         const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
         try { await sendSMS(to, `${code} is your ${clean(biz.name, 40) || 'jOsei Media Hub'} sign-in code. It works for 10 minutes. Do not share it with anyone.`); }
-        catch (e) { return reply(502, { error: (e as Error).message }); }
+        catch (e) { console.error('acode sms', (e as Error).message); return reply(502, { error: 'We could not send the SMS. Please check the number or WhatsApp us.' }); }
         await db.from('studio_otp').upsert({ id, phone: to, hash: await sha(code + ':' + id), tries: 0, sent: [...recent, new Date(now).toISOString()], expires: new Date(now + 600_000).toISOString() });
         return reply(200, { ok: true });
       }
@@ -1678,6 +1838,7 @@ Deno.serve(async req => {
       // a friend's referral link (#ref/<their client code>)
       const refC = clean(b.ref, 20) ? clients.find(x => String(x.data.code || '').toUpperCase() === clean(b.ref, 20).toUpperCase() && x.id !== clientId) : undefined;
       const refBy = refC ? refC.id : '';
+      if (cpRow && !await claimCoupon(cpRow)) return reply(409, { error: 'That discount code was just used. Please try again.' });
       const code = nextCode(bookings, 'BK-');
       const bid = await insert('booking', {
         code, edate: today(), client: clientId, service: cat.service, etype: cat.etype, package: pk[0], qty: 1, sdate: date, stime: /^\d\d:\d\d$/.test(clean(b.time, 5)) ? clean(b.time, 5) : SLOT_START[b.slot] || '',
@@ -1685,7 +1846,6 @@ Deno.serve(async req => {
         discount: discount || '', coupon, refBy,
         status: 'New Enquiry', notes, by: 'Online form',
       });
-      if (cpRow) await db.from('studio_rows').update({ data: { ...cpRow.data, uses: (+cpRow.data.uses || 0) + 1 } }).eq('id', cpRow.id);
       const fus = await rows('followup');
       await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: clientId, related: code, reason: 'Quote follow-up', due: today(), status: 'Open', outcome: 'New online booking request. Reply on WhatsApp.' });
       return reply(200, { ok: true, code, id: bid, whatsapp: s.business?.whatsapp || '' });

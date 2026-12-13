@@ -25,9 +25,14 @@ async function api(body) {
   return j;
 }
 
-/* ---------- photo addresses (all allow the page to fetch the file) ---------- */
-const LH = (id, w) => `https://lh3.googleusercontent.com/d/${id}=w${w}`;
-const TH = (id, w) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
+/* ---------- photo addresses (all allow the page to fetch the file) ----------
+   In galleries whose downloads are not open to everyone, the server sends a code (p_…) instead of each photo's Drive id.
+   Those photos are shown at screen size through the studio's server; the real ids come only for photos the visitor may download. */
+const coded = id => /^p_[\w-]{40,}$/.test(String(id));
+const viaStudio = (id, w) => { const c = getConfig(); return c ? `${c.url}/functions/v1/studio-public?gi=${id}&w=${Math.min(+w || 1600, 1600)}` : ''; };
+const LHD = (id, w) => `https://lh3.googleusercontent.com/d/${id}=w${w}`;
+const LH = (id, w) => (coded(id) ? viaStudio(id, w) : LHD(id, w));
+const TH = (id, w) => (coded(id) ? viaStudio(id, w) : `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`);
 const ORIG = id => `https://lh3.googleusercontent.com/d/${id}=d`; // the exact original file, and the page may fetch it
 const DLNAV = id => `https://drive.google.com/uc?export=download&id=${id}`; // last resort: a normal browser download
 const VPLAY = id => `https://drive.google.com/file/d/${id}/preview`; // Drive's own streaming player
@@ -71,7 +76,7 @@ function clientReel(d, pool, favs) {
         const L = await import('./content.js');
         if (!L.canRecord()) throw new Error('This browser cannot make videos. Try Chrome.');
         const list = pick(fav.length >= 3 ? 15 : 12), M2 = L.MOODS[mood], clips = [];
-        for (let i = 0; i < list.length; i++) { out.innerHTML = `<p class="cgnote">Getting your photos… ${i + 1} of ${list.length}</p>`; const bm = await L.loadPhoto(list[i].id); if (bm) clips.push({ kind: 'photo', bm, dur: M2.secs, motion: i % 2 ? 'out' : M2.motion }); }
+        for (let i = 0; i < list.length; i++) { out.innerHTML = `<p class="cgnote">Getting your photos… ${i + 1} of ${list.length}</p>`; const bm = await L.loadPhoto(LH(list[i].id, 1600)); if (bm) clips.push({ kind: 'photo', bm, dur: M2.secs, motion: i % 2 ? 'out' : M2.motion }); }
         if (clips.length < 2) throw new Error('The photos could not be loaded. Check your connection and try again.');
         out.innerHTML = '<p class="cgnote">Making your reel… keep this screen open.</p><div class="cgprog"><i id="rlpg"></i></div>';
         const biz = d.biz || {}, cv = document.createElement('canvas');
@@ -308,7 +313,14 @@ export async function galleryPage(el, slug) {
   }));
 
   /* ---------- downloads: straight to Photos on phones, files or a zip on computers ---------- */
-  const sizeUrl = (id, size) => (size === 'orig' ? ORIG(id) : LH(id, +size || 2048));
+  // Real Drive ids for the photos this visitor may download (asked for once, again after buying more).
+  const realIds = new Map(), rid = id => realIds.get(id) || id;
+  const ensureOrig = async () => {
+    if (!all.some(x => coded(x.id)) || realIds.size >= (d.dl ? all.length : bought.size)) return;
+    const r = await api({ a: 'gorig', s: slug, v, pin, dpin: st.dpin });
+    Object.entries(r.map || {}).forEach(([t, i]) => realIds.set(t, i));
+  };
+  const sizeUrl = (id, size) => (size === 'orig' ? ORIG(rid(id)) : LHD(rid(id), +size || 2048));
   const sizes = d.sizes && d.sizes.length ? d.sizes : ['orig'];
   const sizeName = s => (s === 'orig' ? 'Original (full quality)' : s >= 3000 ? `High resolution (${s}px)` : `Web size (${s}px)`);
   let size = sizes[0];
@@ -341,7 +353,8 @@ export async function galleryPage(el, slug) {
       };
     });
   };
-  const pickSize = then => {
+  const pickSize = then => ensureOrig().then(() => pickSize2(then), e => toast(e.message));
+  const pickSize2 = then => {
     if (!d.dl) return then('orig'); // bought photos: the original
     if (sizes.length < 2) return then(sizes[0]);
     modal(`<h2>Choose a size</h2><div class="cgopts">${sizes.map(s => `<button class="cgb" data-z="${s}">${sizeName(s)}</button>`).join('')}</div>`, (m, done) => {
@@ -366,7 +379,7 @@ export async function galleryPage(el, slug) {
       return done;
     }
     try { toast('Downloading…'); const blob = await fetchFile(id, sz); saveBlob(blob, fileName(f, sz)); logDl(1); }
-    catch { location.href = DLNAV(id); logDl(1); }
+    catch { location.href = DLNAV(rid(id)); logDl(1); }
   }));
 
   const downloadMany = (list, label) => okPin(() => pickSize(sz => (list.length === 1 ? downloadOne(list[0].id) : canShareFiles() ? phoneBatches(list, sz, label) : isPhone() ? oneByOne(list, sz) : zipAll(list, sz, label))));
