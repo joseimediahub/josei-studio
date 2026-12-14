@@ -22,7 +22,7 @@ import { promoSend, driveQuota, ytPostConnect, folderDates } from './drive.js';
 import { SORTS, sortName, needsDates, sortFiles, addSorted } from './gsort.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
-import { ask, askText } from './ask.js';
+import { ask, askText, choose } from './ask.js';
 import { askSheet } from './jobai.js';
 
 /* ---------- icons (24px line icons) ---------- */
@@ -2672,15 +2672,25 @@ async function galUpload(gid, fileList) {
   // Duplicate check: same file name already anywhere in this gallery (or picked twice).
   const have = new Set(galleryFiles(M.get(gid)).map(f => String(f.n).toLowerCase())), seen = new Set();
   const dupes = files.filter(f => { const k = f.name.toLowerCase(), d = have.has(k) || seen.has(k); seen.add(k); return d; });
+  const rep = new Map(); // file -> the gallery copies it replaces
   if (dupes.length) {
-    const skip = await ask(`${dupes.length} of these ${dupes.length === 1 ? 'photo is' : 'photos are'} already in this gallery:\n${dupes.slice(0, 8).map(f => f.name).join('\n')}${dupes.length > 8 ? `\n…and ${dupes.length - 8} more` : ''}\n\nOK = skip them (recommended). Cancel = upload them again anyway.`);
-    if (skip) { files = files.filter(f => !dupes.includes(f)); if (!files.length) return toast('Nothing new to add — all of those are already here.'); }
+    const how = await dupeChoice(gid, files, dupes);
+    if (!how) return;
+    if (how === 'skip') { files = files.filter(f => !dupes.includes(f)); if (!files.length) return toast('Nothing new to add — all of those are already here.'); }
+    else if (how === 'both') { // new copies get a free name: Photo_1 (2).jpg
+      const used = new Set([...have, ...files.map(f => f.name.toLowerCase())]);
+      files = files.map(f => { if (!dupes.includes(f)) return f; const m = f.name.match(/^(.*?)(\.[^.]*)?$/); let n, k = 2; do n = `${m[1]} (${k++})${m[2] || ''}`; while (used.has(n.toLowerCase())); used.add(n.toLowerCase()); return new File([f], n, { type: f.type, lastModified: f.lastModified }); });
+    } else { // replace: one copy per name; each takes the place of the gallery photo with that name
+      const old = galleryFiles(M.get(gid)), once = new Set();
+      files = files.filter(f => { const k = f.name.toLowerCase(); if (once.has(k)) return false; once.add(k); return true; });
+      files.forEach(f => { const o = old.filter(x => String(x.n).toLowerCase() === f.name.toLowerCase()); if (o.length) rep.set(f, o); });
+    }
   }
   const setName = ((M.get(gid).sets || [])[galSet] || { name: 'Highlights' }).name;
   files = files.filter(upOk);
   if (!files.length) return toast('Those are not photos or videos.', 'error');
   // Pixieset-style: every picked file shows at once as a tile (with a preview), then "Processing", then joins the set.
-  const items = files.map((f, i) => ({ f, n: f.name, size: f.size, set: setName, p: 0, st: 'wait', url: i < 120 && /^image\/(jpe?g|png|webp|gif)$/i.test(f.type) ? URL.createObjectURL(f) : '' }));
+  const items = files.map((f, i) => ({ f, n: f.name, size: f.size, set: setName, p: 0, st: 'wait', rep: rep.get(f), url: i < 120 && /^image\/(jpe?g|png|webp|gif)$/i.test(f.type) ? URL.createObjectURL(f) : '' }));
   const byFile = new Map(items.map(x => [x.f, x]));
   const bytes = items.reduce((s, x) => s + x.size, 0) || 1;
   const up = ups[gid] = { gid, title: M.get(gid).title || 'Gallery', done: 0, total: files.length, pct: 0, fails: 0, running: true, items, bytes, t0: Date.now(), speed: 0, hist: [] };
@@ -2703,10 +2713,22 @@ async function galUpload(gid, fileList) {
       if (!pending.length) return;
       const cur = M.get(gid), ss = (cur.sets && cur.sets.length ? cur.sets : [{ name: setName, files: [] }]).map(s => ({ ...s, files: [...(s.files || [])] }));
       let s = ss.find(x => x.name === setName); if (!s) { s = { name: setName, files: [] }; ss.push(s); }
-      const adding = pending.map(r => r.item); s.files = addSorted(s.files, pending.map(({ item, ...r }) => r), s.sort); pending = [];
+      const adding = pending.map(r => r.item), swaps = pending.filter(r => r.item && r.item.rep), stars = { ...(cur.stars || {}) }, bin = [];
+      let cover = cur.cover;
+      s.files = addSorted(s.files, pending.filter(r => !(r.item && r.item.rep)).map(({ item, ...r }) => r), s.sort); pending = [];
+      swaps.forEach(({ item, ...r }) => { // the new photo sits where the old one was, keeping its stars and cover
+        const olds = new Set(item.rep.map(o => o.id)); let placed = false;
+        ss.forEach(x => { const i = x.files.findIndex(f => olds.has(f.id)); if (i >= 0 && !placed) { x.files[i] = r; placed = true; } x.files = x.files.filter(f => !olds.has(f.id)); });
+        if (!placed) s.files = addSorted(s.files, [r], s.sort);
+        const st = Math.max(0, ...item.rep.map(o => stars[o.id] || 0)); item.rep.forEach(o => delete stars[o.id]); if (st) stars[r.id] = st;
+        if (item.rep.some(o => o.id === cover || (o.po && o.po === cover))) cover = r.v ? r.po : r.id;
+        bin.push(...item.rep.flatMap(o => [o.id, o.po, o.pv]).filter(Boolean));
+      });
       const first = s.files.find(f => !f.v) || s.files.find(f => f.po);
+      if (!cover && first) cover = first.v ? first.po : first.id;
       adding.forEach(x => { if (x) { x.st = 'added'; if (x.url) setTimeout(() => URL.revokeObjectURL(x.url), 5000); } });
-      M.save('gallery', gid, { sets: ss, ...(cur.cover || !first ? {} : { cover: first.v ? first.po : first.id }) });
+      M.save('gallery', gid, { sets: ss, ...(swaps.length ? { stars } : {}), ...(cover !== cur.cover ? { cover } : {}) });
+      bin.forEach(id => trashFile(store, id).catch(() => {}));
     };
     await uploadMany(store, g.folder, files, (done, total, res, f) => {
       up.done = done;
@@ -2717,7 +2739,8 @@ async function galUpload(gid, fileList) {
     }, p => { up.pct = p; paint(); }, { wm: g.wmText || M.biz.name || 'jOsei Media', onFile: (f, p) => { const x = byFile.get(f); if (x && x.st !== 'done' && x.st !== 'fail') { x.p = p; x.st = p >= 1 ? 'proc' : 'up'; } } });
     clearTimeout(timer); commit();
     up.running = false; up.end = Date.now(); updPaint();
-    toast(up.fails ? `${up.total - up.fails} files added, ${up.fails} failed. Add the failed ones again.` : `${up.total} file${up.total === 1 ? '' : 's'} added`, up.fails ? 'error' : 'ok');
+    const swapped = items.filter(x => x.rep && x.st === 'added').length, nw = up.total - up.fails - swapped;
+    toast((up.fails ? `${up.total - up.fails} files done, ${up.fails} failed. Add the failed ones again.` : [nw && `${nw} file${nw === 1 ? '' : 's'} added`, swapped && `${swapped} replaced`].filter(Boolean).join(', ')) || 'Done', up.fails ? 'error' : 'ok');
   } catch (e) {
     up.running = false; up.end = Date.now(); up.error = e.message; items.forEach(x => { if (x.st !== 'added') x.st = 'fail'; }); toast(e.message, 'error');
   } finally {
@@ -2725,6 +2748,24 @@ async function galUpload(gid, fileList) {
     items.forEach(x => { if (x.st === 'fail' && x.url) { URL.revokeObjectURL(x.url); x.url = ''; } });
     render(); updPaint();
   }
+}
+/** Some picked files share a name with photos already here: skip them, replace the old ones, or keep both. */
+function dupeChoice(gid, files, dupes) {
+  const old = new Map(galleryFiles(M.get(gid)).map(x => [String(x.n).toLowerCase(), x])), urls = [];
+  const rows = dupes.slice(0, 6).map(f => { const o = old.get(f.name.toLowerCase()), img = /^image\/(jpe?g|png|webp|gif)$/i.test(f.type);
+    const b = img ? URL.createObjectURL(f) : ''; if (b) urls.push(b); return { name: f.name, a: o ? thumb(o.v ? o.po : o.id, 200) : '', b }; });
+  const n = dupes.length, fresh = files.length - n, one = n === 1;
+  return choose({
+    title: one ? 'This photo is already in the gallery' : `${n} photos are already in the gallery`,
+    msg: `${one ? 'A file' : 'These files'} with the same name ${one ? 'is' : 'are'} already here (left: in the gallery, right: what you picked).${fresh ? ` The other ${fresh} ${fresh === 1 ? 'file is' : 'files are'} new and will upload either way.` : ''}`,
+    rows, more: Math.max(0, n - 6),
+    options: [
+      { v: 'skip', rec: true, label: one ? 'Skip it' : `Skip these ${n}`, desc: fresh ? `Upload only the ${fresh} new ${fresh === 1 ? 'file' : 'files'}. Nothing in the gallery changes.` : 'Upload nothing. The gallery stays as it is.' },
+      { v: 'replace', label: one ? 'Replace the old one' : `Replace the old ${n}`, desc: 'The new file takes the old one\u2019s place, with its stars and cover. The old file goes to your Drive bin (30 days to restore). Client hearts on the old one are not carried over.' },
+      { v: 'both', label: 'Keep both', desc: `Upload as a new copy with a number added, e.g. ${(dupes[0].name.match(/^(.*?)(\.[^.]*)?$/) || []).slice(1).map((p, i) => i ? p || '' : p + ' (2)').join('')}` },
+    ],
+    cancel: 'Cancel upload',
+  }).finally(() => urls.forEach(u => setTimeout(() => URL.revokeObjectURL(u), 1000)));
 }
 /* ---- Upload panel and waiting tiles (like Pixieset: bottom-right card with items, MB and speed) ---- */
 const upOk = f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name) || /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
