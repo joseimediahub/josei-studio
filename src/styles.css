@@ -2086,6 +2086,7 @@ body.gvx-on{overflow:hidden}
 /* Selection (proofing) galleries: PREVIEW and the file name across every photo; no long-press save */
 .cgproof{position:absolute;inset:0;overflow:hidden;pointer-events:none;container-type:size;z-index:2}
 .cgproof>b{position:absolute;left:-50%;top:-50%;width:200%;height:200%;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;transform:rotate(-28deg);font-weight:400}
-.cgproof i{font:700 7cqw/1 system-ui,sans-serif;font-style:normal;letter-spacing:.08em;color:#fff6;text-shadow:0 0 2px #0003;padding:5cqw 6cqw;display:flex;flex-direction:column;align-items:center;gap:.3em}
-.cgproof small{font-size:.3em;font-weight:500;letter-spacing:.02em}
+.cgproof i{font:700 4.6cqw/1 system-ui,sans-serif;font-style:normal;letter-spacing:.22em;color:#fff;opacity:.42;text-shadow:0 1px 3px #0005;padding:4cqw 5cqw;display:flex;flex-direction:column;align-items:center;gap:.35em}
+.cgproof i::before{content:'';width:24cqw;aspect-ratio:480/347;background:url('./preview-mark.png') center/contain no-repeat;margin-bottom:.2em}
+.cgproof small{font-size:.48em;font-weight:500;letter-spacing:.04em}
 .cg-proof img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}

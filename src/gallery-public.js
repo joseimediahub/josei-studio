@@ -188,7 +188,7 @@ export async function galleryPage(el, slug) {
   const wmO = d.wm ? { text: d.wm, img: d.wmImg, type: d.wmType, scale: d.wmScale, op: d.wmOp, pos: d.wmPos, font: d.wmFont, color: d.wmColor } : null;
   const wmark = wmO ? wmHTML(wmO) : '';
   // Selection galleries: PREVIEW and the file name across the whole photo, and no saving with a long press or right click
-  const proofMark = n => (d.proof ? `<span class="cgproof" aria-hidden="true"><b>${`<i>PREVIEW<small>${esc(n)}</small></i>`.repeat(24)}</b></span>` : '');
+  const proofMark = n => (d.proof ? `<span class="cgproof" aria-hidden="true"><b>${`<i>PREVIEW<small>${esc(n)}</small></i>`.repeat(16)}</b></span>` : '');
   if (d.proof) { el.classList.add('cg-proof'); el.addEventListener('contextmenu', e => { if (e.target.closest('figure,.cglbw,img')) e.preventDefault(); }); }
   // Web-size downloads carry the watermark too when the studio turned that on (originals and high resolution stay clean).
   const stampSz = sz => !!(wmO && d.wmDl) && sz !== 'orig' && +sz < 3000;
