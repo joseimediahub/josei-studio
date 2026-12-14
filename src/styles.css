@@ -2071,3 +2071,6 @@ body.gvx-on{overflow:hidden}
 .wmpv0{aspect-ratio:3/2;background:linear-gradient(135deg,#9a8a7a,#4d5a66)}
 .wmset{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:20px;align-items:start}
 @media (max-width:760px){.wmset{grid-template-columns:1fr}.wmset #swpv{order:-1}}
+
+/* Logo watermark: a soft shadow so a light logo still shows on bright photos */
+.cgwm.wmx img{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.55)) drop-shadow(0 1px 3px rgba(0,0,0,.4))}

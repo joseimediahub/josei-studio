@@ -42,6 +42,8 @@ export async function wmStamp(blob, o = {}) {
   if (n.img) {
     const im = new Image(); im.src = n.img; await im.decode();
     mw = n.pos === 'tile' ? W / 3 * n.scale * 2.2 / 100 : Math.max(40, W * 0.94 * n.scale / 100); mh = mw * im.naturalHeight / im.naturalWidth;
+    // the same soft shadow as on screen, so a light logo still reads on white dresses and bright skies
+    x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = Math.max(2, mw * 0.012); x.shadowOffsetY = Math.max(1, mw * 0.004);
     draw = (px, py) => x.drawImage(im, px, py, mw, mh);
   } else {
     const fs = W * n.scale * 0.002 + 4, sans = n.font === 'sans', t = sans ? n.text.toUpperCase() : n.text;
