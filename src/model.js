@@ -299,7 +299,7 @@ export const FORMS = {
     ['book', 'Offer photobooks here?', 'yesno', { def: 'No', hint: 'Clients pick a book from your list in Settings and send their favourites as a photobook request (under Print orders)' }],
     ['slide', 'Slideshow button?', 'yesno', { def: 'Yes' }], ['social', 'Share button?', 'yesno', { def: 'Yes' }], ['creel', 'Clients can make a reel?', 'yesno', { def: 'Yes', hint: 'A 🎬 button lets the client make a short video of their photos, ending with your name, to post and tag you. Only shows when downloads are allowed.' }],
     ['s5', 'Photo selection (client chooses photos)', 'sect'],
-    ['sel', 'Ask the client to choose photos?', 'yesno', { def: 'No', hint: 'For albums, prints or editing. The client ticks photos, then taps “Send my selection”. The list locks until you reopen it.' }],
+    ['sel', 'Ask the client to choose photos?', 'yesno', { def: 'No', hint: 'For albums, prints or editing. The client ticks photos, then taps “Send my selection”. The list locks until you reopen it. Selection galleries cannot be downloaded: every photo shows PREVIEW and its file name.' }],
     ['selFor', 'The selection is for', 'select', { options: [['album', 'The album'], ['edit', 'Editing (retouching)'], ['prints', 'Prints and frames'], ['all', 'Album and editing']], def: 'album' }],
     ['selMax', 'Photos included', 'num', { hint: 'e.g. 40. Empty = no limit' }], ['selMin', 'They must choose at least', 'num'],
     ['selExtra', 'Price per extra photo (GH₵)', 'money', { hint: 'Empty = they cannot choose more than the included number' }], ['selDue', 'Choose by (date)', 'date'],

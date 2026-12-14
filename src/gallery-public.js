@@ -187,6 +187,9 @@ export async function galleryPage(el, slug) {
   const limit = +d.flimit || 0;
   const wmO = d.wm ? { text: d.wm, img: d.wmImg, type: d.wmType, scale: d.wmScale, op: d.wmOp, pos: d.wmPos, font: d.wmFont, color: d.wmColor } : null;
   const wmark = wmO ? wmHTML(wmO) : '';
+  // Selection galleries: PREVIEW and the file name across the whole photo, and no saving with a long press or right click
+  const proofMark = n => (d.proof ? `<span class="cgproof" aria-hidden="true"><b>${`<i>PREVIEW<small>${esc(n)}</small></i>`.repeat(24)}</b></span>` : '');
+  if (d.proof) { el.classList.add('cg-proof'); el.addEventListener('contextmenu', e => { if (e.target.closest('figure,.cglbw,img')) e.preventDefault(); }); }
   // Web-size downloads carry the watermark too when the studio turned that on (originals and high resolution stay clean).
   const stampSz = sz => !!(wmO && d.wmDl) && sz !== 'orig' && +sz < 3000;
 
@@ -257,7 +260,7 @@ export async function galleryPage(el, slug) {
     const fo = document.getElementById('fo'); if (fo) fo.setAttribute('aria-pressed', st.only);
     const sd = document.getElementById('setd'), sdt = !st.only && st.set >= 0 && sets[st.set] ? sets[st.set].desc || '' : '';
     if (sd) { sd.textContent = sdt; sd.hidden = !sdt; }
-    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}" class="${d.grid === 'mosaic' ? mosaicCls(x.id, r) : ''}${picked.has(x.id) ? ' cgpicked' : ''}"><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${gimg(x.id, x.n)}${wmark}
+    grid.innerHTML = f.length ? f.map((x, i) => { const r = x.w && x.h ? x.w / x.h : 1.5; return `<figure style="--r:${r.toFixed(3)}" data-i="${i}" class="${d.grid === 'mosaic' ? mosaicCls(x.id, r) : ''}${picked.has(x.id) ? ' cgpicked' : ''}"><i></i>${canDl(x.id) ? `<button class="cgpk" data-pk="${x.id}" aria-pressed="${picked.has(x.id)}" aria-label="Select this photo">${svg('check')}</button>` : ''}${gimg(x.id, x.n)}${wmark}${proofMark(x.n)}
       <span class="cgt">${d.favs ? `<button data-h="${x.id}" class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}${d.shop ? `<button data-o="${x.id}" aria-label="Order a print">${svg('cart')}</button>` : ''}${canDl(x.id) ? `<button data-d="${x.id}" aria-label="Download">${svg('down')}</button>` : sale ? `<button data-buy="${x.id}" class="cgbuyb" aria-label="Buy this photo">GH₵</button>` : ''}</span>${(pins[x.id] || []).length ? `<em class="cgpinc" title="${(pins[x.id] || []).length} marked spot(s)">📍${pins[x.id].length}</em>` : ''}${notes[x.id] && favs.has(x.id) ? `<em class="cgnoted" title="${esc(notes[x.id])}">${svg('note')}</em>` : ''}</figure>`; }).join('') + '<span class="cgfill"></span>'
       : !all.length && videos.length ? '' : `<p class="cgempty">${st.set === -1 ? 'We could not find you in these photos. Try another selfie in good light, facing the camera.' : st.only ? 'Tap the ♥ on the photos you love. They show here, and we see them too.' : 'Photos are on their way.'}</p>`;
     grid.querySelectorAll('figure').forEach(fg => fg.onclick = e => { if (e.target.closest('button')) return; const pk = fg.querySelector('[data-pk]'); if (picked.size && pk) return togglePick(pk.dataset.pk); lightbox(+fg.dataset.i); });
@@ -664,7 +667,7 @@ export async function galleryPage(el, slug) {
     const paint = () => {
       const x = list[at];
       if (seenQ[seenQ.length - 1] !== x.id) seenQ.push(x.id);
-      const one = (y, tag = '') => `<div class="cglbw" data-id="${y.id}">${tag}<img alt="${esc(y.n)}" draggable="false" src="${LH(y.id, cmp ? 1600 : 2400)}" onerror="this.onerror=null;this.src='${TH(y.id, 1600)}'">${wmark}${(pins[y.id] || []).map((p, k) => `<i class="cgpin" style="left:${p.x}%;top:${p.y}%" title="${esc(p.t)}">${k + 1}</i>`).join('')}</div>`;
+      const one = (y, tag = '') => `<div class="cglbw" data-id="${y.id}">${tag}<img alt="${esc(y.n)}" draggable="false" src="${LH(y.id, cmp ? 1600 : 2400)}" onerror="this.onerror=null;this.src='${TH(y.id, 1600)}'">${wmark}${proofMark(y.n)}${(pins[y.id] || []).map((p, k) => `<i class="cgpin" style="left:${p.x}%;top:${p.y}%" title="${esc(p.t)}">${k + 1}</i>`).join('')}</div>`;
       const cy = cmp && byId.get(cmp) && cmp !== x.id ? byId.get(cmp) : null;
       box.innerHTML = `<div class="cglbt"><span>${at + 1} / ${list.length}${d.favs ? ` · ♥ ${favs.size}${d.sel && d.sel.max ? ` of ${d.sel.max}` : ''}` : ''}</span><small>${esc(x.n)}</small><span class="cgic">
           ${d.favs ? `<button data-h class="${favs.has(x.id) ? 'on' : ''}" aria-label="Favourite">${svg('heart', favs.has(x.id))}</button>` : ''}

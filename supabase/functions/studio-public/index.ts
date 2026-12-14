@@ -1252,7 +1252,10 @@ Deno.serve(async req => {
       if (!/^[a-z0-9]{6,24}$/.test(slug)) return reply(404, { error: GONE });
       const { data: gr } = await db.from('studio_rows').select('id,data').eq('kind', 'gallery').eq('deleted', false).eq('data->>slug', slug).limit(1).maybeSingle();
       if (!gr) return reply(404, { error: GONE });
-      const g = gr.data as Record<string, any>, s = await settings(), biz = s.business || {};
+      const g = { ...(gr.data as Record<string, any>) }, s = await settings(), biz = s.business || {};
+      // Selection (proofing) galleries are for choosing only: never downloadable, and the page shows every photo marked PREVIEW.
+      const proof = g.sel === 'Yes';
+      if (proof) g.dl = 'No';
       photoIds = new Set<string>((g.sets || []).flatMap((x: any) => x.files || []).filter((f: any) => !f.v && f.id).map((f: any) => String(f.id)));
       if (g.cover) photoIds.add(String(g.cover));
       for (const k of Object.keys(b)) if (k !== 'a') b[k] = await fromCodes(b[k], photoIds);
@@ -1382,6 +1385,7 @@ Deno.serve(async req => {
         const selOn = g.sel === 'Yes' && g.favs !== 'No';
         const selMax = Math.max(0, +g.selMax || 0), selExtra = Math.max(0, +g.selExtra || 0);
         return reply(200, {
+          proof,
           ...head, cover: clean(g.cover, 80), folder: dl && !g.dpin ? clean(g.folder, 80) : '',
           sets: (g.sets || []).map((x: any) => ({ name: clean(x.name, 60), desc: clean(x.desc, 500), files: (x.files || []).filter((f: any) => !f.v).map((f: any) => ({ id: clean(f.id, 80), n: clean(f.n, 120), w: +f.w || 0, h: +f.h || 0 })) })).filter((x: any) => x.files.length),
           // While the balance is unpaid only the short watermarked preview is handed out, never the full video.
