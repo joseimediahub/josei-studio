@@ -2038,9 +2038,24 @@ const selWaiting = g => g.sel === 'Yes' ? Object.entries(gstat(g).fav || {}).fil
 const vLen = s => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
 const fImg = (f, w = 400) => (f.v ? `${tImg(f.po || f.id, w)}<b class="vbadge">▶ ${vLen(f.dur)}${f.pv ? '' : ' · no preview'}</b>` : tImg(f.id, w));
 const tImg = (id, w = 400, cls = '') => `<img${cls ? ` class="${cls}"` : ''} loading="lazy" alt="" src="${thumb(id, w)}" onerror="this.onerror=null;this.src='https://drive.google.com/thumbnail?id=${id}&sz=w${w}'">`;
+/** Selection galleries: short how-to steps added under the link in the message to the client. */
+const SEL_FOR = { album: 'your album', edit: 'editing', prints: 'prints and frames', all: 'your album and editing' };
+function selGuideMsg(g) {
+  if (g.sel !== 'Yes') return '';
+  const max = +g.selMax || 0, min = +g.selMin || 0, extra = +g.selExtra || 0;
+  const rules = [max ? `${max} photos are included${extra ? ` (each extra photo is ${fmt(extra)})` : ' (you can choose up to ' + max + ')'}` : '', min ? `please choose at least ${min}` : '', g.selDue ? `please send it by ${dayLabel(g.selDue, true)}` : ''].filter(Boolean);
+  const steps = [
+    `Please choose the photos for ${SEL_FOR[g.selFor] || 'your album'}:`,
+    `1. Open the link${g.pin ? ', type the password' : ''} and enter your name and phone number.`,
+    '2. Tap the ♥ on each photo you want. Tap a photo to see it big.',
+    g.fnotes !== 'No' ? '3. Want a change on a photo (e.g. "remove the person behind")? Open it and tap the note icon.' : '',
+    `${g.fnotes !== 'No' ? 4 : 3}. Tap "Chosen" to check your list, then tap "Send my selection". After sending, the list is locked so we can start work.`,
+  ].filter(Boolean);
+  return steps.join('\n') + (rules.length ? '\n\n' + rules.map(r => r[0].toUpperCase() + r.slice(1)).join('. ') + '.' : '');
+}
 function galShare(g) {
   const c = M.client(g.client); if (!c) return '';
-  return M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your photos are ready! 🎉\n\n${g.title}\n${galLink(g)}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\nTap a photo to see it big, and the heart to mark your favourites.`));
+  return M.wa(c, M.sign(`Hello ${(c.nick || c.name || '').split(' ')[0]}, your photos are ready! 🎉\n\n${g.title}\n${galLink(g)}${g.pin ? `\n\nPassword: ${g.pin}` : ''}\n\n${selGuideMsg(g) || 'Tap a photo to see it big, and the heart to mark your favourites.'}`));
 }
 /* Named gallery presets (Pixsilos-style): design + protection + download + selection settings, reused. */
 const PRESET_KEYS = ['cstyle', 'font', 'theme', 'grid', 'focus', 'showdate', 'wm', 'wmText', 'wmPos', 'reg', 'regq', 'otp', 'faces', 'lock', 'dl', 'sizes', 'favs', 'fnotes', 'flimit', 'ask', 'shop', 'slide', 'social', 'creel', 'sel', 'selFor', 'selMax', 'selMin', 'selExtra', 'dprice', 'dall', 'music', 'book'];
@@ -2239,7 +2254,8 @@ function galShareSheet(g) {
   const st = { tpl: (store.settings.system || {}).shareTpl || 'simple', pin: !!g.pin, dpin: false };
   const extras = () => [st.pin && g.pin ? `Password: ${g.pin}` : '', st.dpin && g.dpin ? `Download PIN: ${g.dpin}` : '', g.expire ? `The gallery is open until ${dayLabel(g.expire, true)}. Please download your photos before then.` : ''].filter(Boolean);
   const fill = t => t.replace(/\{first\}/g, first || 'there').replace(/\{title\}/g, g.title || 'Your gallery').replace(/\{link\}/g, link).replace(/\{studio\}/g, M.biz.name || 'jOsei Media Hub');
-  const msg = () => { const t = SHARE_TPL.find(x => x[0] === st.tpl) || SHARE_TPL[0]; const ex = extras(); return M.sign(fill(t[2]) + (ex.length ? '\n\n' + ex.join('\n') : '')); };
+  // selection galleries: the template's "mark your favourites" line gives way to the how-to steps
+  const msg = () => { const t = SHARE_TPL.find(x => x[0] === st.tpl) || SHARE_TPL[0]; const ex = extras(); let body = fill(t[2]); if (g.sel === 'Yes') body = body.replace(/\n\n(Tap a photo|Tap the heart|Mark your favourites)[^\n]*$/, ''); const guide = selGuideMsg(g); return M.sign(body + (ex.length ? '\n\n' + ex.join('\n') : '') + (guide ? '\n\n' + guide : '')); };
   const cover = g.cover ? `https://lh3.googleusercontent.com/d/${g.cover}=w800` : '';
   const draft = g.pub === 'No';
   open(`<div class="sh"><h2>Share “${esc(g.title || 'Gallery')}”</h2><button class="x" data-close aria-label="Close">×</button></div>

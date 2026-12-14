@@ -2074,3 +2074,11 @@ body.gvx-on{overflow:hidden}
 
 /* Logo watermark: a soft shadow so a light logo still shows on bright photos */
 .cgwm.wmx img{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.55)) drop-shadow(0 1px 3px rgba(0,0,0,.4))}
+
+/* Selection galleries: the "How to choose" guide */
+.cgguide{list-style:none;margin:14px 0;padding:0;display:grid;gap:10px;text-align:left}
+.cgguide li{display:flex;gap:12px;align-items:flex-start}
+.cgguide li>span{flex:0 0 32px;height:32px;border-radius:50%;background:#7a2e5c14;color:#7a2e5c;display:grid;place-items:center;font-weight:700}
+.cgguide li>span svg{width:17px;height:17px}
+.cgguide li p{margin:5px 0 0;font-size:14px;line-height:1.45}
+.cg .cgsel .cglk{font-size:13px}

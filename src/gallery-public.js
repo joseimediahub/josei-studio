@@ -217,7 +217,7 @@ export async function galleryPage(el, slug) {
 
   const grid = document.getElementById('grid');
   if (d.dlDue && d.dlDue.payid) wirePay(el, api, { for: 'booking', id: d.dlDue.payid, part: 'balance' });
-  const sel = d.sel; let selSent = sel ? sel.sent : '';
+  const sel = d.sel; let selSent = sel ? sel.sent : '', guideShown = false;
   const dueText = sel && sel.due ? new Date(sel.due + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '';
   const paintLimit = () => {
     const l = document.getElementById('lim'); if (!l) return;
@@ -226,7 +226,8 @@ export async function galleryPage(el, slug) {
     const over = sel.max && favs.size > sel.max ? favs.size - sel.max : 0;
     l.innerHTML = `<span><b>Choose your photos for ${esc(sel.for || 'your album')}</b>${sel.max ? ` · ${sel.max} included` : ''}${sel.min ? ` · at least ${sel.min}` : ''}${dueText ? ` · by ${dueText}` : ''}</span>
       <span><b>${favs.size}</b>${sel.max ? ` of ${sel.max}` : ''} chosen${over ? ` · ${over} extra × ${fmt(sel.extra)} = <b>${fmt(over * sel.extra)}</b>` : ''}</span>
-      <button class="cgb" id="selgo"${favs.size ? '' : ' disabled'}>Send my selection</button>`;
+      <button class="cglk" id="selhow">How to choose</button><button class="cgb" id="selgo"${favs.size ? '' : ' disabled'}>Send my selection</button>`;
+    document.getElementById('selhow').onclick = selGuide;
     document.getElementById('selgo').onclick = () => askName(() => modal(`<h2>Send your selection?</h2><p>You chose <b>${favs.size}</b> photo${favs.size === 1 ? '' : 's'}${over ? `, ${over} more than the ${sel.max} included (extra ${fmt(over * sel.extra)})` : ''}. After sending, the list is locked so we can start work.</p><button class="cgb" id="selok">Yes, send it</button> <button class="cgskip" id="selno">Not yet</button>`, (m, done) => {
       m.querySelector('#selno').onclick = done;
       m.querySelector('#selok').onclick = async e => {
@@ -236,6 +237,20 @@ export async function galleryPage(el, slug) {
       };
     }));
   };
+  /* Selection galleries: a short how-to, shown once on the first visit and from "How to choose" */
+  function selGuide() {
+    const rules = [sel.max ? `<b>${sel.max}</b> photos are included${sel.extra ? `; each extra photo is <b>${fmt(sel.extra)}</b>` : `; you can choose up to ${sel.max}`}` : '', sel.min ? `Choose at least <b>${sel.min}</b>` : '', dueText ? `Please send it by <b>${dueText}</b>` : ''].filter(Boolean);
+    const steps = [
+      [svg('heart', true), 'Tap the <b>♥</b> on each photo you want. Tap a photo to see it big and use the arrows to go through them.'],
+      d.comments ? [svg('note'), 'Want something changed on a photo (e.g. “remove the person behind”)? Open it and tap the <b>note</b> icon, or 📍 to point at the spot.'] : null,
+      [svg('check'), 'Tap <b>Chosen</b> to check your list. Tap the ♥ again to take a photo out.'],
+      ['✓', 'When you are happy, tap <b>Send my selection</b>. The list then locks so we can start work.'],
+    ].filter(Boolean);
+    modal(`<h2>How to choose your photos</h2><p>These photos are for <b>${esc(sel.for || 'your album')}</b>.${rules.length ? ' ' + rules.join(' · ') + '.' : ''}</p>
+      <ol class="cgguide">${steps.map(([i, t]) => `<li><span>${i}</span><p>${t}</p></li>`).join('')}</ol>
+      <p class="cgnote">Your choices save as you go, so you can close the page and come back later.${wa ? ` Questions? <a href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>.` : ''}</p>
+      <button class="cgb" id="selgot">Start choosing</button>`, (m, done) => { m.querySelector('#selgot').onclick = done; });
+  }
   const drawGrid = () => {
     const f = shown();
     document.querySelectorAll('#sets [data-s]').forEach(b => b.setAttribute('aria-pressed', !st.only && +b.dataset.s === st.set));
@@ -252,6 +267,7 @@ export async function galleryPage(el, slug) {
     grid.querySelectorAll('[data-o]').forEach(b => b.onclick = () => orderSheet(b.dataset.o));
     grid.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buySheet(b.dataset.buy));
     paintLimit(); paintFilter(); paintPick(); paintFavDl();
+    if (sel && !selSent && !guideShown) { guideShown = true; let seen = ''; try { seen = localStorage.getItem('jos-selg-' + slug) || ''; localStorage.setItem('jos-selg-' + slug, '1'); } catch { /* private mode */ } if (!seen) setTimeout(selGuide, 400); }
   };
   /* top bar: download my favourites (shows once something is hearted) */
   const paintFavDl = () => { const b = document.getElementById('dfv'); if (!b) return; const n = all.filter(x => favs.has(x.id) && canDl(x.id)).length; b.hidden = !n; document.getElementById('dfvc').textContent = n || ''; b.title = b.ariaLabel = `${isPhone() ? 'Save' : 'Download'} my ${n} favourite${n === 1 ? '' : 's'}`; };
