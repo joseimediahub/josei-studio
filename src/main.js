@@ -2230,6 +2230,7 @@ function galMenu(anchor, id) {
     ed && { label: 'Quick edit', icon: 'edit', fn: () => galQuick(g) },
     ed && { label: 'All settings', icon: 'set', fn: () => edit('gallery', id) },
     ed && { label: sel ? 'Switch to delivery gallery' : 'Switch to selection gallery', icon: 'swap', fn: () => { M.save('gallery', id, { sel: sel ? 'No' : 'Yes' }); toast(sel ? 'Now a delivery gallery' : 'Now a selection gallery: the client chooses photos', 'ok'); } },
+    galleryFiles(g).length && { label: 'Photobook teaser video', icon: 'gallery', fn: () => window.open(publicLink('photobook', 'teaser/' + encodeURIComponent(id)), '_blank', 'noopener') },
     ed && { label: g.gfold ? `Move to folder (in “${g.gfold}”)` : 'Move to folder', icon: 'archive', fn: () => galMoveTo([g]) },
     can('gallery', true) && { label: 'Duplicate', icon: 'copy', fn: () => galDuplicate(g) },
     galleryFiles(g).length && { label: `Download all (${galleryFiles(g).length} photos)`, icon: 'up', fn: () => galDownloadAll(g) },

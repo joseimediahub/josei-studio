@@ -108,13 +108,29 @@ function drawText(g, node, cs, fill, O) {
   g.restore();
 }
 
-const pickType = () => ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+const pickType = (audio = false) => [...(audio ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus'] : []), 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 export const canMakeVideo = () => !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && pickType());
+
+/** Which spreads a teaser shows: about n of them, spread evenly through the book (always the first one). */
+export const teaserPick = (total, n) => {
+  if (!n || n >= total) return Array.from({ length: total }, (_, i) => i + 1);
+  const out = new Set(); for (let j = 0; j < n; j++) out.add(1 + Math.round(j * (total - 1) / Math.max(1, n - 1)));
+  return [...out].sort((x, y) => x - y);
+};
+
+// lines of text wrapped to a width, for the title and closing cards
+const wrap = (g, text, maxW) => String(text || '').split('\n').flatMap(par => {
+  const words = par.split(/\s+/).filter(Boolean), lines = []; let cur = '';
+  words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
+  return cur || !words.length ? [...lines, cur] : lines;
+});
 
 /**
  * Make the flip-book video.
  * B: { n, spread(i) → [html…] (i = 0 is the cover: [back, front] or [front]), aspect: page width / height, brand }
- * opts: { fast, onStep(text, 0–1), stop() → true to cancel }. Returns { blob, type, ext }.
+ * opts: { fast, onStep(text, 0–1), stop() → true to cancel,
+ *   teaser extras: pick: [spread numbers to show], intro: { title, sub }, outro: { head, lines: [..], foot }, mark: 'PREVIEW', music: File }.
+ * Returns { blob, type, ext }.
  */
 export async function makeFlipVideo(B, opts = {}) {
   const step = opts.onStep || (() => {}), stopped = opts.stop || (() => false);
@@ -125,18 +141,32 @@ export async function makeFlipVideo(B, opts = {}) {
   const cov = B.spread(0);
   const front = await pic(cov[cov.length - 1]), back = cov.length > 1 ? await pic(cov[0]) : null;
   states.push([null, front]);
-  for (let i = 1; i < B.n; i++) {
+  const list = opts.pick && opts.pick.length ? opts.pick.filter(i => i >= 1 && i < B.n) : Array.from({ length: B.n - 1 }, (_, i) => i + 1);
+  for (let j = 0; j < list.length; j++) {
     if (stopped()) return null;
-    step(`Drawing spread ${i} of ${B.n - 1}…`, i / B.n * 0.5);
-    const [l, r] = B.spread(i);
+    step(`Drawing spread ${j + 1} of ${list.length}…`, (j + 1) / (list.length + 1) * 0.5);
+    const [l, r] = B.spread(list[j]);
     states.push([await pic(l), await pic(r)]);
   }
   if (back) states.push([back, null]);
 
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  const type = pickType(), stream = c.captureStream(30);
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000 });
+  const stream = c.captureStream(30);
+  // music: decoded here and played into the recording only (nothing is heard while it records), faded out at the end
+  let actx = null, gain = null, music = null;
+  if (opts.music) {
+    try {
+      actx = new AudioContext();
+      const buf = await actx.decodeAudioData(await opts.music.arrayBuffer());
+      const dest = actx.createMediaStreamDestination();
+      gain = actx.createGain(); gain.gain.value = 0.9; gain.connect(dest);
+      music = actx.createBufferSource(); music.buffer = buf; music.loop = true; music.connect(gain);
+      dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    } catch { if (actx) actx.close().catch(() => {}); actx = null; music = null; step('That music file could not be read: the video will be silent.', 0.5); }
+  }
+  const type = pickType(!!music) || pickType();
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000, ...(music ? { audioBitsPerSecond: 128000 } : {}) });
   const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const done = new Promise(r => { rec.onstop = r; });
   const cx = W / 2, top = Math.round((H - ph) / 2) - 14;
@@ -146,9 +176,18 @@ export async function makeFlipVideo(B, opts = {}) {
     if (B.brand) { g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '500 18px Poppins, sans-serif'; g.textAlign = 'center'; g.fillText(B.brand, cx, H - 22); }
   };
   const shadowRect = (x, w) => { g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30; g.shadowOffsetY = 12; g.fillStyle = '#000'; g.fillRect(x, top, w, ph); g.restore(); };
+  // a soft PREVIEW mark across each page, so the teaser cannot stand in for the book
+  const markPage = x => {
+    if (!opts.mark) return;
+    g.save(); g.beginPath(); g.rect(x, top, pw, ph); g.clip();
+    g.translate(x + pw / 2, top + ph / 2); g.rotate(-0.42);
+    g.font = `600 ${Math.round(pw / 7)}px Poppins, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 2;
+    g.fillText(opts.mark, 0, 0); g.strokeText(opts.mark, 0, 0); g.restore();
+  };
   const flat = ([l, r]) => {
-    if (l) { shadowRect(cx - pw, pw); g.drawImage(l, cx - pw, top, pw, ph); }
-    if (r) { shadowRect(cx, pw); g.drawImage(r, cx, top, pw, ph); }
+    if (l) { shadowRect(cx - pw, pw); g.drawImage(l, cx - pw, top, pw, ph); markPage(cx - pw); }
+    if (r) { shadowRect(cx, pw); g.drawImage(r, cx, top, pw, ph); markPage(cx); }
     if (l && r) { const s = g.createLinearGradient(cx - 26, 0, cx + 26, 0); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(0.5, 'rgba(0,0,0,.28)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = s; g.fillRect(cx - 26, top, 52, ph); }
   };
   // the page turning over the spine: its front squeezes to nothing, then its back opens out on the left
@@ -162,19 +201,44 @@ export async function makeFlipVideo(B, opts = {}) {
     g.drawImage(leaf, x, top - lift * 0.5, w, ph + lift); g.restore();
     g.fillStyle = `rgba(0,0,0,${(0.35 * Math.sin(ang)).toFixed(3)})`; g.fillRect(x, top - lift * 0.5, w, ph + lift);
   };
+  // title and closing cards: gold words on the dark background (plum and gold, like the studio)
+  const GOLD = '#d9b26a';
+  const card = (t, blocks) => {
+    const a = Math.min(1, t * 4, (1 - t) * 6); // fades in, holds, fades out (the closing card passes t ≤ 0.8 so it stays)
+    g.save(); g.globalAlpha = Math.max(0, a); g.textAlign = 'center';
+    let total = 0; const laid = blocks.map(b => { g.font = b.font; const ls = wrap(g, b.text, W - 200); total += ls.length * b.lh + (b.gap || 0); return { ...b, ls }; });
+    let y = H / 2 - total / 2;
+    laid.forEach(b => { g.font = b.font; g.fillStyle = b.color; b.ls.forEach(l => { y += b.lh; g.fillText(l, cx, y - b.lh * 0.25); }); y += b.gap || 0; });
+    g.restore();
+  };
   const hold = opts.fast ? 1000 : 1700, turnMs = opts.fast ? 600 : 900, ends = opts.fast ? 1200 : 1800;
   const play = async (ms, paint) => { const t0 = performance.now(); for (;;) { const t = Math.min(1, (performance.now() - t0) / ms); bg(); paint(t); if (t >= 1) return; await sleep(1000 / 30); } };
   bg(); flat(states[0]);
   rec.start(500);
+  if (music) { music.start(); if (actx.state === 'suspended') await actx.resume().catch(() => {}); }
+  const I = opts.intro;
+  if (I && (I.title || I.sub)) {
+    step('Recording: the title…', 0.5);
+    await play(2600, t => card(t, [{ text: I.title || '', font: '600 58px "Playfair Display", Georgia, serif', color: GOLD, lh: 70, gap: 10 }, { text: I.sub || '', font: '400 26px Poppins, sans-serif', color: 'rgba(255,255,255,.85)', lh: 36 }]));
+  }
   const total = states.length;
   for (let i = 0; i < total; i++) {
-    if (stopped()) { rec.stop(); await done; return null; }
-    step(`Recording: ${i === 0 ? 'cover' : i === total - 1 && back ? 'back cover' : 'spread ' + i}…`, 0.5 + i / total * 0.5);
+    if (stopped()) { rec.stop(); await done; if (actx) actx.close().catch(() => {}); return null; }
+    step(`Recording: ${i === 0 ? 'cover' : i === total - 1 && back ? 'back cover' : 'spread ' + i}…`, 0.5 + i / total * 0.45);
     await play(i === 0 || i === total - 1 ? ends : hold, () => flat(states[i]));
     if (i < total - 1) await play(turnMs, t => turn(states[i], states[i + 1], t));
   }
+  const O = opts.outro;
+  if (O && (O.head || (O.lines || []).length)) {
+    step('Recording: the closing card…', 0.97);
+    const ms = 4200;
+    if (gain) gain.gain.setTargetAtTime(0, actx.currentTime + ms / 1000 - 1.6, 0.5);
+    await play(ms, t => card(Math.min(t, 0.8), [{ text: O.head || '', font: '600 50px "Playfair Display", Georgia, serif', color: GOLD, lh: 62, gap: 14 }, ...(O.lines || []).filter(Boolean).map(l => ({ text: l, font: '500 28px Poppins, sans-serif', color: '#fff', lh: 40 })), ...(O.foot ? [{ text: O.foot, font: '500 22px Poppins, sans-serif', color: 'rgba(255,255,255,.7)', lh: 34, gap: 0 }] : [])]));
+  } else if (gain) { gain.gain.setTargetAtTime(0, actx.currentTime, 0.25); await sleep(800); }
   rec.stop(); await done;
   stream.getTracks().forEach(t => t.stop());
+  if (music) { try { music.stop(); } catch { /* already stopped */ } }
+  if (actx) actx.close().catch(() => {});
   states.flat().forEach(b => b && b.close && b.close());
   const base = type.split(';')[0];
   return { blob: new Blob(parts, { type: base }), type: base, ext: base === 'video/mp4' ? 'mp4' : 'webm' };

@@ -128,7 +128,7 @@ export function newAlbumDialog(onFiles, start = '') {
     studio: ['From my studio galleries', 'Pick an album. Its photos come straight into your new book.', 'Search by name or code'],
     link: ['Paste a link', 'Your gallery link, a shared Google Drive folder, or links to photos (one on each line).', 'Paste the link here'],
   };
-  const panel = s => {
+  const panel = (s, pre = '') => { // pre: a studio gallery to pick straight away (the teaser button in the studio app)
     const [h, p, ph] = HELP[s];
     main.hidden = true; pan.hidden = false;
     pan.innerHTML = `<button class="pbnbk">← Other ways</button><h3>${h}</h3><p class="pbnhelp">${p}</p>
@@ -222,12 +222,20 @@ export function newAlbumDialog(onFiles, start = '') {
         };
         inp.oninput = () => { draw(); if (found) { found = null; go.hidden = true; } };
         draw();
+        const b0 = pre && x.querySelector(`[data-g="${CSS.escape(pre)}"]`);
+        if (b0) { // a teaser needs a book's worth of photos, not the whole shoot: at most 90, taken evenly through the gallery
+          b0.click();
+          const all = found.items, n = Math.min(all.length, 90);
+          if (all.length > n) found = { ...found, items: Array.from({ length: n }, (_, j) => all[Math.floor(j * all.length / n)]) };
+          go.click();
+        } else if (pre) say('That gallery has no photos yet, or it is not yours to open. Pick one below.', true);
       }).catch(e => say(e.message, true));
     }
     inp.onkeydown = e => { if (e.key === 'Enter' && s !== 'link') { e.preventDefault(); go.click(); } };
     pan.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'pbnpin') { e.preventDefault(); go.click(); } };
   };
   m.querySelectorAll('[data-s]').forEach(x => x.onclick = () => panel(x.dataset.s));
-  if (HELP[start]) panel(start);
+  const [s0, pre] = String(start).split(':');
+  if (HELP[s0]) panel(s0, pre);
   return close;
 }

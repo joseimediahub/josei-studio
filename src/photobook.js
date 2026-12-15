@@ -9,7 +9,7 @@
 // order the client gets a tracking code and a link to share the book, pin notes on spreads and approve it.
 import { esc, fmt } from './ui.js';
 import { COVER_TYPES, leadTime, PB_LAYOUTS, PB_GAPS, PB_FX, genLayouts, randomLayout, cleanRects, layoutOf, pbSpace, albumPrice, autoBuild, slotDpi, pageRects, layoutFit, fillPage, spreadOptions, storyOrder, markDups } from './logic.js';
-import { makeFlipVideo, makeBookPDF, canMakeVideo } from './pbvideo.js';
+import { makeFlipVideo, makeBookPDF, canMakeVideo, teaserPick } from './pbvideo.js';
 import { COVER_DESIGNS, COVER_COLOURS, coverPages } from './pbcover.js';
 import { pageHTML, coverHTML, coverSpread, coverFace, COVER_INFO, pageBg, bookGap, GAP_CM, PB_TEX, PB_FONTS, pbFonts } from './pbkit.js';
 import { api, visitor } from './frames.js';
@@ -203,6 +203,13 @@ export async function photobookPage(el, id) {
   try {
     if (id === 'proof') return await proofPage(el, b, location.hash.split('/')[2] || '');
     if (!(data.albums || []).length) { el.innerHTML = `${top(b)}<p class="empty">Our photobook list is on its way. Please WhatsApp us for prices.</p>`; return; }
+    if (id === 'teaser') { // from a gallery in the studio app: its photos go into a new book marked as a client teaser
+      const gid = decodeURIComponent(location.hash.split('/')[2] || '');
+      history.replaceState(null, '', '#photobook');
+      await landing(el, b);
+      if (gid) { teaseNext = true; newAlbum('studio:' + gid); }
+      return;
+    }
     if (id === 'new') return await specs(el, b);
     if (id === 'edit' && album()) return await editor(el, b);
     return await landing(el, b);
@@ -305,7 +312,7 @@ function catalogue(b) {
 /** New album: choose the photos (this device, the online gallery, Google Drive or a link), then choose the book. */
 const newAlbum = start => newAlbumDialog(async (list, title) => {
   if (P.pages.length || P.photos.length) await newBook(); // the book that was open stays on the shelf
-  pending = list; P.help = false;
+  pending = list; P.help = false; P.teaser = teaseNext; teaseNext = false;
   P.title = P.title || String(title || '').replace(/[_-]+/g, ' ').trim().slice(0, 60);
   location.hash = '#photobook/new';
 }, start);
@@ -459,6 +466,7 @@ const momentsOf = list => { // photos cut into moments wherever 20 minutes pass 
   return out;
 };
 const clock = t => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+let teaseNext = false; // the next new album is a teaser for a client (opened from a gallery in the studio app)
 let pending = null; // photos chosen from Create → New album, read once the editor opens
 let coverTab = 'design', panel = 'layout', bgTab = 'plain', bgWhich = 'both', stripMode = 'spreads', leftTab = 'photos', filt = 'all', sortBy = 'old', query = '', everySp = true;
 const hist = { list: [], at: -1 };
@@ -1002,6 +1010,7 @@ function editor(el, b) {
       cur = 1; sel = null; shuf = null; close(); save(); commit('Auto build'); draw(true);
       const n = P.pages.flatMap(p => p.s).filter(Boolean).length, blank = P.pages.filter(p => !p.s.some(Boolean)).length;
       hint(`Done in ${((performance.now() - t0) / 1000).toFixed(2)} s: ${spr} spreads, ${n + (P.cs ? 1 : 0)} photos.${blank ? ` ${blank} pages at the end are empty.` : ''} Tap 🔀 Shuffle to try other layouts.`);
+      if (P.teaser) { setTimeout(() => preview(a), 500); return; } // teaser: straight to the flip-through, where 📤 Send the book → Flip-book video makes it
       if (!localStorage.getItem('pbtour')) setTimeout(() => tour(el), 400);
     };
   };
@@ -1038,7 +1047,7 @@ function editor(el, b) {
   ro.observe(sp.parentElement);
   draw(true);
   window.scrollTo(0, 0);
-  if (pending) { const l = pending; pending = null; pendURLs(true); setTimeout(() => addFiles(l), 60); }
+  if (pending) { const l = pending; pending = null; pendURLs(true); setTimeout(async () => { await addFiles(l); if (P.teaser && !P.pages.some(p => p.s.some(Boolean))) autoDialog(); }, 60); }
 
   /* ----- the menu bar: File, Edit, View, Album, Spread, Help ----- */
   const view = { l: true, r: true, st: true };
@@ -1209,36 +1218,63 @@ function pdfDialog(B) {
     } catch (e) { m.querySelector('.cgprog').hidden = true; m.querySelector('#vx').textContent = 'Close'; m.querySelector('#vmsg').textContent = 'The PDF could not be made here. Please try Chrome. (' + (e.message || e) + ')'; }
   })();
 }
-/** The flip book as a video: choose the speed, watch it being made, then share it (WhatsApp on a phone) or save it. */
+/** The flip book as a video: choose the speed, watch it being made, then share it (WhatsApp on a phone) or save it.
+ *  For the studio there is also a teaser: a few spreads only, an opening title, a soft PREVIEW mark, music, and a
+ *  closing card with the book's price and the studio's numbers, to send a client so they want the printed book. */
 function videoDialog(B) {
   const m = document.createElement('div'); m.className = 'cgm pbvid';
-  let stop = false, url = '';
-  const close = () => { stop = true; if (url) URL.revokeObjectURL(url); m.remove(); };
+  let stop = false, url = '', music = null;
+  const T = B.teaser || null, spr = B.n - 1;
+  const closing = T ? [`Love what you see?`, `Order your ${T.book}${T.price ? ` from ${fmt(T.price)}` : ''}`, T.phones ? `Call / WhatsApp: ${T.phones}` : ''].filter(Boolean).join('\n') : '';
   m.innerHTML = `<div class="cgmb" role="dialog" aria-modal="true"><h2>🎬 Flip book video</h2>
-    <p class="cgnote">A video of every page turning, from the front cover to the back. Send it on WhatsApp or post it. It is made here on your ${/Mobi/.test(navigator.userAgent) ? 'phone' : 'computer'}: keep this page open while it records.</p>
+    <p class="cgnote">A video of the pages turning, from the front cover to the back. Send it on WhatsApp or post it. It is made here on your ${/Mobi/.test(navigator.userAgent) ? 'phone' : 'computer'}: keep this page open while it records.</p>
+    ${T ? `<label class="pbtz"><input type="checkbox" id="vtz"${T.on ? ' checked' : ''}> <b>Teaser for the client</b> <small>a few spreads, a title, a PREVIEW mark and a closing card that asks them to order the book</small></label>
+    <div id="vtzo" class="pbtzo">
+      <label>Spreads to show <select id="vtn">${[4, 6, 8, 10].filter(n => n < spr).map(n => `<option value="${n}"${n === 6 ? ' selected' : ''}>${n} of ${spr}</option>`).join('')}<option value="0"${spr <= 6 ? ' selected' : ''}>All ${spr}</option></select></label>
+      <label>Opening title <input id="vtt" value="${esc(T.title || '')}" placeholder="e.g. Ama & Kofi"></label>
+      <label>Under the title <input id="vts" value="${esc(T.sub || 'Your story, in a book')}"></label>
+      <label>Closing card <textarea id="vtc" rows="3">${esc(closing)}</textarea><small>The first line is big and gold; the rest goes under it.</small></label>
+      <label class="pbtz"><input type="checkbox" id="vtm" checked> PREVIEW mark on the pages</label>
+    </div>` : ''}
+    <label class="pbmus">🎵 Music (optional) <input type="file" id="vmu" accept="audio/*"><small id="vmn">An MP3 or M4A you have the right to use. It fades out at the end.</small></label>
     <div class="pbseg" id="vsp"><button data-f="0" aria-pressed="true">Normal speed</button><button data-f="1" aria-pressed="false">Quick</button></div>
     <p class="pbmute" id="vlen"></p>
     <div class="cgprog" hidden><i id="vbar"></i></div><p class="cgnote" id="vmsg"></p><div id="vout"></div>
     <button class="cgb gold" id="vgo">Make the video</button> <button class="cgskip" id="vx">Close</button></div>`;
   document.body.appendChild(m);
+  const $v = q => m.querySelector(q);
   let fast = false;
-  const len = () => { const s = B.n * (fast ? 1.6 : 2.6) + 1; m.querySelector('#vlen').textContent = `About ${s < 60 ? Math.round(s) + ' seconds' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s'} long, and it takes about that long to make.`; };
+  const teasing = () => !!(T && $v('#vtz').checked);
+  const shown = () => (teasing() ? teaserPick(spr, +$v('#vtn').value).length : spr);
+  const len = () => {
+    const extra = teasing() ? 2.6 + ($v('#vtc').value.trim() ? 4.2 : 0) : 0;
+    const s = (shown() + 2) * (fast ? 1.6 : 2.6) + 1 + extra;
+    $v('#vlen').textContent = `About ${s < 60 ? Math.round(s) + ' seconds' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s'} long, and it takes about that long to make.`;
+  };
   m.querySelectorAll('[data-f]').forEach(x => x.onclick = () => { fast = x.dataset.f === '1'; m.querySelectorAll('[data-f]').forEach(y => y.setAttribute('aria-pressed', y === x)); len(); });
+  if (T) { const sync = () => { $v('#vtzo').hidden = !teasing(); len(); }; $v('#vtz').onchange = sync; $v('#vtn').onchange = len; $v('#vtc').oninput = len; sync(); }
+  $v('#vmu').onchange = e => { music = e.target.files[0] || null; $v('#vmn').textContent = music ? `${music.name} · it fades out at the end` : 'An MP3 or M4A you have the right to use.'; };
   len();
-  m.querySelector('#vx').onclick = close;
-  m.querySelector('#vgo').onclick = async () => {
-    const go = m.querySelector('#vgo'), bar = m.querySelector('#vbar'), msg = m.querySelector('#vmsg');
-    go.disabled = true; m.querySelector('#vsp').hidden = true; bar.parentElement.hidden = false; m.querySelector('#vx').textContent = 'Cancel';
+  const close = () => { stop = true; if (url) URL.revokeObjectURL(url); m.remove(); };
+  $v('#vx').onclick = close;
+  $v('#vgo').onclick = async () => {
+    const go = $v('#vgo'), bar = $v('#vbar'), msg = $v('#vmsg');
+    const opts = { fast, music, stop: () => stop, onStep: (t, f) => { msg.textContent = t; bar.style.width = Math.round(f * 100) + '%'; } };
+    if (teasing()) {
+      const [head, ...lines] = $v('#vtc').value.split('\n').map(x => x.trim()).filter(Boolean);
+      Object.assign(opts, { pick: teaserPick(spr, +$v('#vtn').value), intro: { title: $v('#vtt').value.trim(), sub: $v('#vts').value.trim() }, outro: head ? { head, lines } : null, mark: $v('#vtm').checked ? 'PREVIEW' : '' });
+    }
+    go.disabled = true; $v('#vsp').hidden = true; if (T) { $v('#vtz').disabled = true; $v('#vtzo').hidden = true; } $v('.pbmus').hidden = true; bar.parentElement.hidden = false; $v('#vx').textContent = 'Cancel';
     try {
-      const r = await makeFlipVideo(B, { fast, stop: () => stop, onStep: (t, f) => { msg.textContent = t; bar.style.width = Math.round(f * 100) + '%'; } });
+      const r = await makeFlipVideo(B, opts);
       if (!r) return;
       url = URL.createObjectURL(r.blob);
-      const file = new File([r.blob], fileName(B, r.ext).replace('.' + r.ext, '-flipbook.' + r.ext), { type: r.type });
-      bar.parentElement.hidden = true; go.hidden = true; m.querySelector('#vx').textContent = 'Close';
-      msg.textContent = `Ready: ${(r.blob.size / 1048576).toFixed(1)} MB.${r.ext === 'webm' ? ' (WebM: plays on Android and computers. For iPhones, make it in Chrome or Safari on a phone for MP4.)' : ''}`;
+      const file = new File([r.blob], fileName(B, r.ext).replace('.' + r.ext, (opts.pick ? '-teaser.' : '-flipbook.') + r.ext), { type: r.type });
+      bar.parentElement.hidden = true; go.hidden = true; $v('#vx').textContent = 'Close';
+      msg.textContent = `Ready: ${(r.blob.size / 1048576).toFixed(1)} MB.${r.blob.size > 16 * 1048576 ? ' That is over WhatsApp’s 16 MB video limit: choose fewer spreads or Quick, or send it as a document.' : ''}${r.ext === 'webm' ? ' (WebM: plays on Android and computers. For iPhones, make it in Chrome or Safari on a phone for MP4.)' : ''}`;
       fileReady(m, file, url, `<video src="${url}" controls playsinline class="pbvv"></video>`);
     } catch (e) {
-      bar.parentElement.hidden = true; go.disabled = false; go.textContent = 'Try again'; m.querySelector('#vx').textContent = 'Close';
+      bar.parentElement.hidden = true; go.disabled = false; go.textContent = 'Try again'; $v('#vx').textContent = 'Close';
       msg.textContent = 'This browser could not make the video. Please try Chrome. (' + (e.message || e) + ')';
     }
   };
@@ -1253,6 +1289,7 @@ function preview(a) {
   const nums = numbering(P.pages, P.cs);
   const v = bookViewer(m.querySelector('#pbvh'), {
     n: spreads(), aspect: a.w / a.h, cm: { w: a.w, h: a.h }, title: P.title || a.name, brand: (data.biz && data.biz.name) || 'jOsei Media Hub',
+    teaser: studioSignedIn() || P.teaser ? { on: !!P.teaser, title: P.title || '', sub: P.sub || '', book: a.name, price: a.price, phones: (data.biz && data.biz.phones) || '' } : null,
     spread: (i, on) => (i === 0 ? coverSpread(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1, gap: bookGap(P, a), nums: on ? nums : null }))),
     label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
   });
