@@ -1359,6 +1359,7 @@ body.vdbody .pubbg{background:#0b0b0c}body.vdbody.vd-clean .pubbg{background:#ff
 .cvd .cvt small{display:block;font-family:Poppins,system-ui,sans-serif;font-size:1.5cqw;letter-spacing:.32em;text-transform:uppercase;margin-top:1.6cqw;opacity:.8}
 .cvd .cv-sm{font-size:2.6cqw;top:47%}.cvd .cv-sm small{font-size:1.1cqw;margin-top:1cqw}
 .cvd .cv-mid{top:50%;transform:translateY(-50%)}
+.cvd .cv-deco{font-family:'Bebas Neue',Montserrat,sans-serif;font-size:8.2cqw;letter-spacing:.01em;line-height:1}.cvd .cv-deco small{display:block;margin-top:1.2cqw;font-family:Montserrat,Poppins,sans-serif;font-size:1.6cqw;letter-spacing:.3em;text-transform:uppercase;font-weight:600}
 .cvd .cv-caps{font-family:Montserrat,Poppins,sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.14em;font-size:4.2cqw}
 .cvd .cv-spaced{font-family:'Playfair Display',serif;text-transform:uppercase;letter-spacing:.28em;font-size:3.6cqw}
 .cvd .cv-script{font-family:'Great Vibes',cursive;font-size:8.4cqw}

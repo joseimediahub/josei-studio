@@ -1,4 +1,4 @@
-// Cover designs for the photobook maker: a wrap-around cover (back + front) in 25 looks. Everything is drawn with
+// Cover designs for the photobook maker: a wrap-around cover (back + front) in 26 looks. Everything is drawn with
 // HTML and CSS sized in container units (cqw), so a design looks the same in the editor, a thumbnail and the print file.
 // P: { title, sub (the date line), cs (main photo), cx: [second, third photo], cd: design id, cc: cover colour }.
 import { esc } from './ui.js';
@@ -7,7 +7,7 @@ export const COVER_DESIGNS = {
   plain: 'Plain', window: 'Window', circle: 'Circle', bignum: 'The big letter', diagonal: 'Diagonal', signature: 'Signature',
   lines: 'Between the lines', neon: 'Neon sign', candy: 'Candy stripes', either: 'Either side', mono: 'Monogram', two: 'Two photos',
   initials: 'Two initials', headline: 'Headline', stripes: 'Stripes', column: 'Column', inname: 'Photo in the name', wave: 'Wave',
-  gallery: 'Gallery', travel: 'Travel poster', full: 'Full photo', wrap: 'Wrap-around', fine: 'Fine frame', arch: 'Arch', titlelines: 'Title between lines',
+  gallery: 'Gallery', travel: 'Travel poster', full: 'Full photo', wrap: 'Wrap-around', fine: 'Fine frame', arch: 'Arch', titlelines: 'Title between lines', band: 'Trio band',
 };
 export const COVER_COLOURS = ['#c9d3dc', '#f3efe8', '#b9b2a8', '#24303f', '#1b1b1d', '#4a0154', '#6b1420'];
 const DARK = c => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return false; const n = parseInt(m[1], 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140; };
@@ -61,6 +61,14 @@ export function coverPages(P, album, src, opts = {}) {
     case 'fine': back = small(); front = ph(0, 'left:20%;top:14%;width:60%;height:52%', 'cv-fine') + T('cv-serif', 'top:74%'); break;
     case 'arch': back = small(); front = ph(0, 'left:28%;top:10%;width:44%;height:56%', 'cv-arch') + T('cv-serif', 'top:72%'); break;
     case 'titlelines': back = small(); front = ph(0, 'left:36%;top:16%;width:28%;height:30%', 'cv-mat') + `<div class="cvrule" style="top:56%;background:${ink}"></div><div class="cvrule" style="top:72%;background:${ink}"></div>` + T('cv-caps', 'top:59%'); break;
+    case 'band': { // a colour band with an accent line, three rounded photos sitting on it, the names in tall letters below
+      const ac = '#c8742c', dk = '#1d2430', R = 'border-radius:1.6cqw;overflow:hidden';
+      const top = `<div class="cvfill" style="height:56%;background:${col}"></div><div class="cvfill" style="top:56%;height:1.3cqw;background:${ac}"></div>`;
+      back = top + `<div class="cvt cv-sm" style="color:${dk};top:70%">${title}${date ? `<small>${date}</small>` : ''}</div>`;
+      front = top + ph(0, `left:9%;top:14%;width:26.5%;height:50%;${R}`) + ph(1, `left:36.75%;top:14%;width:26.5%;height:50%;${R}`) + ph(2, `left:64.5%;top:14%;width:26.5%;height:50%;${R}`)
+        + `<div class="cvt cv-deco" style="color:${dk};top:69%">${title}${date ? `<small>${date}</small>` : ''}</div><div class="cvrule" style="top:89%;left:30%;right:30%;background:${ac};opacity:1"></div>`;
+      return [page(back, 'back', '#f1f0ed'), page(front, 'front', '#f1f0ed')];
+    }
     default: back = small(); front = ph(0, 'left:0;top:0;width:100%;height:100%') + T('cv-band', 'top:72%');
   }
   return [page(back, 'back'), page(front, 'front')];

@@ -2,7 +2,6 @@
 // where the browser can, else WebM) or as a PDF (one page per spread, at the book's real size). Both are made on the
 // phone or computer from the same page drawings; nothing is uploaded.
 
-const W = 1280, H = 720;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Pages are painted straight onto a canvas from the laid-out page (an SVG picture of HTML would lock the canvas, and
@@ -43,7 +42,7 @@ async function paintPage(html, w, aspect) {
   page.querySelectorAll('.pbn,.pbs.em>span').forEach(x => x.remove());
   page.querySelectorAll('.pbs.on').forEach(x => x.classList.remove('on'));
   try {
-    await Promise.all([...page.querySelectorAll('img')].map(im => im.decode().catch(() => {})));
+    await Promise.all([...page.querySelectorAll('img')].map(im => Promise.race([im.decode().catch(() => {}), new Promise(r => { if (im.complete) setTimeout(r, 1500); else { im.onload = im.onerror = () => setTimeout(r, 50); setTimeout(r, 8000); } })]))); // decode() can wait for ever in a page that is not being drawn
     await document.fonts.ready;
     const O = page.getBoundingClientRect();
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -128,14 +127,23 @@ const wrap = (g, text, maxW) => String(text || '').split('\n').flatMap(par => {
 /**
  * Make the flip-book video.
  * B: { n, spread(i) → [html…] (i = 0 is the cover: [back, front] or [front]), aspect: page width / height, brand }
- * opts: { fast, onStep(text, 0–1), stop() → true to cancel,
- *   teaser extras: pick: [spread numbers to show], intro: { title, sub }, outro: { head, lines: [..], foot }, mark: 'PREVIEW', music: File }.
+ * opts: { fast, onStep(text, 0–1), stop() → true to cancel, vertical (9:16 for WhatsApp status, TikTok, Reels),
+ *   teaser extras, shown the way photobook printers film their books (ideas from Butterfly Print's TikToks):
+ *   pick: [spread numbers to show], intro: { title, sub }, theme: 'dark' | 'warm',
+ *   hero: { caption, chip } (the closed book: its thickness, light running over the cover),
+ *   covers: [{ name, html }] (the cover line-up, each with the client's names on it),
+ *   flip: caption over the turning pages, closeup: caption over a slow zoom into one page (the print quality),
+ *   outro: { head, lines: [..], foot }, mark: 'PREVIEW', music: File }.
  * Returns { blob, type, ext }.
  */
 export async function makeFlipVideo(B, opts = {}) {
   const step = opts.onStep || (() => {}), stopped = opts.stop || (() => false);
-  const ph = Math.min(560, Math.round(1140 / 2 / B.aspect)), pw = Math.round(ph * B.aspect); // page size on the video
-  const pic = async html => createImageBitmap(await paintPage(html, pw, B.aspect));
+  const V = !!opts.vertical, W = V ? 720 : 1280, H = V ? 1280 : 720;
+    // page size on the video: an open spread fills the width (vertical) or most of the height (landscape)
+  let pw, ph;
+  if (V) { pw = Math.floor((W - 28) / 2); ph = Math.round(pw / B.aspect); if (ph > H * 0.42) { ph = Math.round(H * 0.42); pw = Math.round(ph * B.aspect); } }
+  else { ph = Math.min(540, Math.round(1140 / 2 / B.aspect)); pw = Math.round(ph * B.aspect); }
+  const pic = async (html, w = pw) => createImageBitmap(await paintPage(html, Math.round(w), B.aspect));
   // the states of the book: closed on the front cover, each spread open, closed on the back cover
   const states = [];
   const cov = B.spread(0);
@@ -144,11 +152,22 @@ export async function makeFlipVideo(B, opts = {}) {
   const list = opts.pick && opts.pick.length ? opts.pick.filter(i => i >= 1 && i < B.n) : Array.from({ length: B.n - 1 }, (_, i) => i + 1);
   for (let j = 0; j < list.length; j++) {
     if (stopped()) return null;
-    step(`Drawing spread ${j + 1} of ${list.length}…`, (j + 1) / (list.length + 1) * 0.5);
+    step(`Drawing spread ${j + 1} of ${list.length}…`, (j + 1) / (list.length + 3) * 0.5);
     const [l, r] = B.spread(list[j]);
     states.push([await pic(l), await pic(r)]);
   }
   if (back) states.push([back, null]);
+  // the teaser's extra pictures, drawn bigger so they stay sharp: the closed book, the cover line-up, one page up close
+  const heroW = V ? W * 0.74 : Math.min(H * 0.62 * B.aspect, W * 0.42), heroH = heroW / B.aspect;
+  const hero = opts.hero ? await pic(cov[cov.length - 1], heroW) : null;
+  const lineup = [];
+  for (const c of (opts.covers || []).slice(0, 6)) { if (stopped()) return null; step(`Drawing the ${c.name} cover…`, 0.42); lineup.push({ name: c.name, bm: await pic(c.html, heroW * 0.8) }); }
+  let close = null;
+  if (opts.closeup && list.length) {
+    step('Drawing a page up close…', 0.48);
+    const mid = B.spread(list[Math.floor(list.length / 2)]);
+    close = await pic(mid[1] || mid[0], V ? W * 1.1 : W * 0.75);
+  }
 
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -166,28 +185,54 @@ export async function makeFlipVideo(B, opts = {}) {
     } catch { if (actx) actx.close().catch(() => {}); actx = null; music = null; step('That music file could not be read: the video will be silent.', 0.5); }
   }
   const type = pickType(!!music) || pickType();
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000, ...(music ? { audioBitsPerSecond: 128000 } : {}) });
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: V ? 7_000_000 : 6_000_000, ...(music ? { audioBitsPerSecond: 128000 } : {}) });
   const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const done = new Promise(r => { rec.onstop = r; });
-  const cx = W / 2, top = Math.round((H - ph) / 2) - 14;
+
+  // colours: a warm cream table (a product shoot), a soft grey mock-up wall, or a dark studio; gold words on each (the jOsei look)
+  const TH = { warm: { a: '#f7eee3', b: '#d6c0a6', gold: '#9a6a2a', ink: '#3a2618', soft: 'rgba(58,38,24,.62)', brand: 'rgba(58,38,24,.55)', shade: 'rgba(80,50,20,.35)' },
+    grey: { a: '#ececee', b: '#b4b4b8', gold: '#8a5a1e', ink: '#24242a', soft: 'rgba(36,36,42,.65)', brand: 'rgba(36,36,42,.5)', shade: 'rgba(0,0,0,.38)' },
+    dark: { a: '#2b2530', b: '#0d0b10', gold: '#d9b26a', ink: '#fff', soft: 'rgba(255,255,255,.85)', brand: 'rgba(255,255,255,.55)', shade: 'rgba(0,0,0,.55)' } }[opts.theme] || null;
+  const light = opts.theme === 'warm' || opts.theme === 'grey';
+  const TT = TH || { a: '#2b2530', b: '#0d0b10', gold: '#d9b26a', ink: '#fff', soft: 'rgba(255,255,255,.85)', brand: 'rgba(255,255,255,.55)', shade: 'rgba(0,0,0,.55)' };
+  const cx = W / 2, top = Math.round((H - ph) / 2) + (V ? 30 : -14);
   const bg = () => {
-    const gr = g.createRadialGradient(cx, H / 2, 80, cx, H / 2, W * 0.75); gr.addColorStop(0, '#2b2530'); gr.addColorStop(1, '#0d0b10');
+    const gr = g.createRadialGradient(cx, H * 0.45, 80, cx, H / 2, Math.max(W, H) * 0.75); gr.addColorStop(0, TT.a); gr.addColorStop(1, TT.b);
     g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    if (B.brand) { g.fillStyle = 'rgba(255,255,255,.55)'; g.font = '500 18px Poppins, sans-serif'; g.textAlign = 'center'; g.fillText(B.brand, cx, H - 22); }
+    if (opts.theme === 'warm') { const fl = g.createLinearGradient(0, H * 0.72, 0, H); fl.addColorStop(0, 'rgba(255,255,255,0)'); fl.addColorStop(1, 'rgba(120,80,40,.18)'); g.fillStyle = fl; g.fillRect(0, H * 0.72, W, H * 0.28); }
+    if (B.brand) { g.fillStyle = TT.brand; g.font = `500 ${V ? 22 : 18}px Poppins, sans-serif`; g.textAlign = 'center'; g.fillText(B.brand, cx, H - (V ? 60 : 22)); }
   };
-  const shadowRect = (x, w) => { g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30; g.shadowOffsetY = 12; g.fillStyle = '#000'; g.fillRect(x, top, w, ph); g.restore(); };
+  // a caption across the top, like the printers' videos ("A4 Photobooks", "Some of our cover options")
+  const caption = (text, a = 1) => {
+    if (!text) return;
+    g.save(); g.globalAlpha = a; g.textAlign = 'center'; g.font = `600 ${V ? 38 : 30}px Poppins, sans-serif`;
+    g.shadowColor = light ? 'rgba(255,255,255,.6)' : 'rgba(0,0,0,.6)'; g.shadowBlur = 8; g.fillStyle = TT.ink;
+    wrap(g, text, W - 80).forEach((l, i) => g.fillText(l, cx, (V ? 170 : 70) + i * (V ? 48 : 38)));
+    g.restore();
+  };
+  const chip = (text, y) => { // a small label under the book: "Brown leather cover"
+    if (!text) return;
+    g.save(); g.font = `500 ${V ? 28 : 22}px Poppins, sans-serif`; g.textAlign = 'center';
+    const w = g.measureText(text).width + 44, h = V ? 52 : 42;
+    g.fillStyle = light ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.1)'; g.strokeStyle = TT.gold; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(cx - w / 2, y, w, h, h / 2); g.fill(); g.stroke();
+    g.fillStyle = TT.ink; g.fillText(text, cx, y + h * 0.66); g.restore();
+  };
+  const shadowRect = (x, y, w, h) => { g.save(); g.shadowColor = TT.shade; g.shadowBlur = 30; g.shadowOffsetY = 14; g.fillStyle = '#000'; g.fillRect(x, y, w, h); g.restore(); };
+  // the edge of the page block under the pages, so the book reads as a thick, real book
+  const pagesEdge = (x, y, w, h, n = 5) => { for (let k = n; k > 0; k--) { g.fillStyle = k % 2 ? '#ece7df' : '#d9d2c6'; g.fillRect(x + k * 0.6, y + h, w - k * 1.2, k * 1.6); } };
   // a soft PREVIEW mark across each page, so the teaser cannot stand in for the book
-  const markPage = x => {
+  const markPage = (x, y, w, h) => {
     if (!opts.mark) return;
-    g.save(); g.beginPath(); g.rect(x, top, pw, ph); g.clip();
-    g.translate(x + pw / 2, top + ph / 2); g.rotate(-0.42);
-    g.font = `600 ${Math.round(pw / 7)}px Poppins, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.translate(x + w / 2, y + h / 2); g.rotate(-0.42);
+    g.font = `600 ${Math.round(w / 7)}px Poppins, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = 'rgba(255,255,255,.22)'; g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 2;
     g.fillText(opts.mark, 0, 0); g.strokeText(opts.mark, 0, 0); g.restore();
   };
   const flat = ([l, r]) => {
-    if (l) { shadowRect(cx - pw, pw); g.drawImage(l, cx - pw, top, pw, ph); markPage(cx - pw); }
-    if (r) { shadowRect(cx, pw); g.drawImage(r, cx, top, pw, ph); markPage(cx); }
+    if (l) { shadowRect(cx - pw, top, pw, ph); pagesEdge(cx - pw, top, pw, ph); g.drawImage(l, cx - pw, top, pw, ph); markPage(cx - pw, top, pw, ph); }
+    if (r) { shadowRect(cx, top, pw, ph); pagesEdge(cx, top, pw, ph); g.drawImage(r, cx, top, pw, ph); markPage(cx, top, pw, ph); }
     if (l && r) { const s = g.createLinearGradient(cx - 26, 0, cx + 26, 0); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(0.5, 'rgba(0,0,0,.28)'); s.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = s; g.fillRect(cx - 26, top, 52, ph); }
   };
   // the page turning over the spine: its front squeezes to nothing, then its back opens out on the left
@@ -201,16 +246,48 @@ export async function makeFlipVideo(B, opts = {}) {
     g.drawImage(leaf, x, top - lift * 0.5, w, ph + lift); g.restore();
     g.fillStyle = `rgba(0,0,0,${(0.35 * Math.sin(ang)).toFixed(3)})`; g.fillRect(x, top - lift * 0.5, w, ph + lift);
   };
-  // title and closing cards: gold words on the dark background (plum and gold, like the studio)
-  const GOLD = '#d9b26a';
+  // the closed book: a little turned, with its page block showing on the side and a band of light running over the cover
+  const closedBook = (bm, x, y, w, h, rot, sheen) => {
+    g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(rot);
+    const d = Math.max(6, w * 0.035);
+    g.save(); g.shadowColor = TT.shade; g.shadowBlur = 40; g.shadowOffsetY = 24; g.fillStyle = '#ddd5c9'; g.fillRect(-w / 2, -h / 2 + 3, w + d * 0.9, h - 6); g.restore();
+    for (let k = 0; k < 7; k++) { g.fillStyle = k % 2 ? '#efe9e0' : '#ddd5c9'; g.fillRect(-w / 2 + d * 0.4, -h / 2 + 3 + k * 0.4, w + d * (k / 7), h - 6); }
+    g.drawImage(bm, -w / 2, -h / 2, w, h);
+    const sp = g.createLinearGradient(-w / 2, 0, -w / 2 + w * 0.05, 0); sp.addColorStop(0, 'rgba(0,0,0,.25)'); sp.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sp; g.fillRect(-w / 2, -h / 2, w * 0.05, h); // the spine hinge
+    if (sheen != null) { // light sliding across the cover
+      g.save(); g.beginPath(); g.rect(-w / 2, -h / 2, w, h); g.clip();
+      const sx = -w / 2 - w * 0.6 + sheen * w * 2.2, sh = g.createLinearGradient(sx, -h / 2, sx + w * 0.45, h / 2);
+      sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,.28)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = sh; g.fillRect(-w / 2, -h / 2, w, h); g.restore();
+    }
+    if (opts.mark) markPage(-w / 2, -h / 2, w, h);
+    g.restore();
+  };
+  // the spine standing beside the cover, as in photobook mock-ups, with the words running down it
+  let spineCol = null, spineInk = null;
+  const spine = (bm, x, y, w, h, text) => {
+    if (spineCol === null) { // one colour, from the bottom of the cover (white on most designed covers, as in the mock-ups)
+      const t = new OffscreenCanvas(1, 1).getContext('2d'); t.drawImage(bm, 0, bm.height * 0.7, bm.width * 0.3, bm.height * 0.28, 0, 0, 1, 1);
+      const [r, gg, b] = t.getImageData(0, 0, 1, 1).data; spineCol = `rgb(${r},${gg},${b})`; spineInk = (r * 299 + gg * 587 + b * 114) / 1000 < 140 ? '#f4efe6' : '#2a2a30';
+    }
+    g.save(); g.shadowColor = TT.shade; g.shadowBlur = 26; g.shadowOffsetX = 8; g.shadowOffsetY = 14; g.fillStyle = spineCol; g.fillRect(x, y, w, h); g.restore();
+    const gl = g.createLinearGradient(x, 0, x + w, 0); gl.addColorStop(0, 'rgba(255,255,255,.18)'); gl.addColorStop(0.5, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,.14)'); g.fillStyle = gl; g.fillRect(x, y, w, h);
+    if (!text) return;
+    g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(Math.PI / 2); g.fillStyle = spineInk; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const words = String(text).toUpperCase(); let fs = Math.max(9, Math.round(w * 0.3)); const fit = () => { g.font = `600 ${fs}px Montserrat, Poppins, sans-serif`; if ('letterSpacing' in g) g.letterSpacing = `${Math.round(fs * 0.25)}px`; return g.measureText(words).width; };
+    while (fs > 8 && fit() > h * 0.82) fs--;
+    g.fillText(words, 0, 0); g.restore();
+  };
+  // title and closing cards: gold words on the background
   const card = (t, blocks) => {
     const a = Math.min(1, t * 4, (1 - t) * 6); // fades in, holds, fades out (the closing card passes t ≤ 0.8 so it stays)
     g.save(); g.globalAlpha = Math.max(0, a); g.textAlign = 'center';
-    let total = 0; const laid = blocks.map(b => { g.font = b.font; const ls = wrap(g, b.text, W - 200); total += ls.length * b.lh + (b.gap || 0); return { ...b, ls }; });
+    let total = 0; const laid = blocks.map(b => { g.font = b.font; const ls = wrap(g, b.text, W - (V ? 100 : 200)); total += ls.length * b.lh + (b.gap || 0); return { ...b, ls }; });
     let y = H / 2 - total / 2;
     laid.forEach(b => { g.font = b.font; g.fillStyle = b.color; b.ls.forEach(l => { y += b.lh; g.fillText(l, cx, y - b.lh * 0.25); }); y += b.gap || 0; });
     g.restore();
   };
+  const ease = t => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
   const hold = opts.fast ? 1000 : 1700, turnMs = opts.fast ? 600 : 900, ends = opts.fast ? 1200 : 1800;
   const play = async (ms, paint) => { const t0 = performance.now(); for (;;) { const t = Math.min(1, (performance.now() - t0) / ms); bg(); paint(t); if (t >= 1) return; await sleep(1000 / 30); } };
   bg(); flat(states[0]);
@@ -219,27 +296,62 @@ export async function makeFlipVideo(B, opts = {}) {
   const I = opts.intro;
   if (I && (I.title || I.sub)) {
     step('Recording: the title…', 0.5);
-    await play(2600, t => card(t, [{ text: I.title || '', font: '600 58px "Playfair Display", Georgia, serif', color: GOLD, lh: 70, gap: 10 }, { text: I.sub || '', font: '400 26px Poppins, sans-serif', color: 'rgba(255,255,255,.85)', lh: 36 }]));
+    await play(2600, t => card(t, [{ text: I.title || '', font: `600 ${V ? 64 : 58}px "Playfair Display", Georgia, serif`, color: TT.gold, lh: V ? 78 : 70, gap: 10 }, { text: I.sub || '', font: `400 ${V ? 30 : 26}px Poppins, sans-serif`, color: TT.soft, lh: 40 }]));
+  }
+  const heroY = (H - heroH) / 2 + (V ? 10 : 20), heroX = cx - heroW / 2;
+  if (hero) { // the closed book, turning gently into place while the light runs over it
+    step('Recording: the book…', 0.52);
+    const sw = opts.hero.spine != null ? Math.max(18, heroW * 0.075) : 0, gap = sw ? heroW * 0.1 : 0; // the spine stands to the left
+    await play(3600, t => {
+      const e = ease(Math.min(1, t * 1.4)), sc = 0.9 + 0.1 * e, w = heroW * sc, h = heroH * sc, bx = cx - w / 2 + (sw + gap) / 2 * sc, by = heroY + (heroH - h) / 2;
+      if (sw) { g.save(); g.globalAlpha = Math.min(1, t * 2.5); spine(hero, bx - (gap + sw) * sc - (1 - e) * 40, by, sw * sc, h, opts.hero.spine); g.restore(); }
+      closedBook(hero, bx, by, w, h, sw ? -0.03 * (1 - e) : -0.1 + 0.07 * e, Math.max(0, (t - 0.25) / 0.75));
+      caption(opts.hero.caption, Math.min(1, t * 3)); chip(opts.hero.chip, heroY + heroH + (V ? 70 : 28));
+    });
+  }
+  if (lineup.length > 1) { // the cover line-up: each cover slides in with its name
+    const cw = heroW * 0.8, ch = cw / B.aspect, cy = (H - ch) / 2;
+    for (let j = 0; j < lineup.length; j++) {
+      if (stopped()) break;
+      step(`Recording: the ${lineup[j].name} cover…`, 0.54);
+      const prev = j ? lineup[j - 1] : null, cur = lineup[j];
+      await play(opts.fast ? 1100 : 1500, t => {
+        const e = ease(Math.min(1, t * 2.2));
+        if (prev) closedBook(prev.bm, cx - cw / 2 - e * W * 0.9, cy, cw, ch, -0.04, null);
+        closedBook(cur.bm, cx - cw / 2 + (1 - e) * W * 0.9, cy, cw, ch, -0.04, e >= 1 ? (t - 0.45) / 0.55 : null);
+        caption(opts.coverCaption || 'Choose your cover'); chip(cur.name, cy + ch + (V ? 70 : 26));
+      });
+    }
   }
   const total = states.length;
   for (let i = 0; i < total; i++) {
     if (stopped()) { rec.stop(); await done; if (actx) actx.close().catch(() => {}); return null; }
-    step(`Recording: ${i === 0 ? 'cover' : i === total - 1 && back ? 'back cover' : 'spread ' + i}…`, 0.5 + i / total * 0.45);
-    await play(i === 0 || i === total - 1 ? ends : hold, () => flat(states[i]));
-    if (i < total - 1) await play(turnMs, t => turn(states[i], states[i + 1], t));
+    step(`Recording: ${i === 0 ? 'cover' : i === total - 1 && back ? 'back cover' : 'spread ' + i}…`, 0.56 + i / total * 0.36);
+    await play(i === 0 || i === total - 1 ? ends : hold, t => { flat(states[i]); caption(opts.flip, i === 0 ? t : 1); });
+    if (i < total - 1) await play(turnMs, t => { turn(states[i], states[i + 1], t); caption(opts.flip); });
+  }
+  if (close) { // one page up close: a slow push in, so the print quality shows
+    step('Recording: a page up close…', 0.93);
+    await play(opts.fast ? 2400 : 3200, t => {
+      const k = Math.max(W / close.width, H / close.height) * (1.02 + 0.22 * t), w = close.width * k, h = close.height * k;
+      g.drawImage(close, cx - w / 2 - (w - W) * 0.15 * t, H / 2 - h / 2, w, h);
+      if (opts.mark) markPage(0, 0, W, H);
+      const vg = g.createLinearGradient(0, 0, 0, H * 0.3); vg.addColorStop(0, 'rgba(0,0,0,.45)'); vg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H * 0.3);
+      const was = TT.ink; TT.ink = '#fff'; caption(opts.closeup, Math.min(1, t * 3)); TT.ink = was;
+    });
   }
   const O = opts.outro;
   if (O && (O.head || (O.lines || []).length)) {
     step('Recording: the closing card…', 0.97);
     const ms = 4200;
     if (gain) gain.gain.setTargetAtTime(0, actx.currentTime + ms / 1000 - 1.6, 0.5);
-    await play(ms, t => card(Math.min(t, 0.8), [{ text: O.head || '', font: '600 50px "Playfair Display", Georgia, serif', color: GOLD, lh: 62, gap: 14 }, ...(O.lines || []).filter(Boolean).map(l => ({ text: l, font: '500 28px Poppins, sans-serif', color: '#fff', lh: 40 })), ...(O.foot ? [{ text: O.foot, font: '500 22px Poppins, sans-serif', color: 'rgba(255,255,255,.7)', lh: 34, gap: 0 }] : [])]));
+    await play(ms, t => card(Math.min(t, 0.8), [{ text: O.head || '', font: `600 ${V ? 54 : 50}px "Playfair Display", Georgia, serif`, color: TT.gold, lh: V ? 66 : 62, gap: 14 }, ...(O.lines || []).filter(Boolean).map(l => ({ text: l, font: `500 ${V ? 30 : 28}px Poppins, sans-serif`, color: TT.ink, lh: V ? 44 : 40 })), ...(O.foot ? [{ text: O.foot, font: '500 22px Poppins, sans-serif', color: TT.soft, lh: 34, gap: 0 }] : [])]));
   } else if (gain) { gain.gain.setTargetAtTime(0, actx.currentTime, 0.25); await sleep(800); }
   rec.stop(); await done;
   stream.getTracks().forEach(t => t.stop());
   if (music) { try { music.stop(); } catch { /* already stopped */ } }
   if (actx) actx.close().catch(() => {});
-  states.flat().forEach(b => b && b.close && b.close());
+  [...states.flat(), hero, close, ...lineup.map(x => x.bm)].forEach(b => b && b.close && b.close());
   const base = type.split(';')[0];
   return { blob: new Blob(parts, { type: base }), type: base, ext: base === 'video/mp4' ? 'mp4' : 'webm' };
 }

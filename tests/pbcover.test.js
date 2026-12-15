@@ -6,8 +6,8 @@ const src = k => `blob:${k}`;
 const P = { title: 'Ama <b>& Kofi', sub: '28 November 2026', cs: { k: 'a', x: 50, y: 40, z: 1 }, pages: [{ s: [{ k: 'b' }, { k: 'c' }] }] };
 
 describe('photobook cover designs', () => {
-  it('has 25 designs, each drawing a back and a front page', () => {
-    expect(Object.keys(COVER_DESIGNS)).toHaveLength(25);
+  it('has 26 designs, each drawing a back and a front page', () => {
+    expect(Object.keys(COVER_DESIGNS)).toHaveLength(26);
     for (const cd of Object.keys(COVER_DESIGNS)) {
       const [back, front] = coverPages({ ...P, cd }, album, src);
       expect(back).toContain('class="pbp pbcov cvd cv-' + cd + ' back');
