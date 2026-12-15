@@ -505,7 +505,8 @@ function editor(el, b) {
 
   el.innerHTML = `<div class="pbx2">
     <header class="pbbar"><a href="#photobook" class="pbx" aria-label="Back to the shelf">←</a><nav class="pbmenu" id="pbmenu"></nav><div class="pbtt"><b>${esc(P.title || a.name)}</b><small id="pbinfo"></small></div>
-      <div class="pbur"><button class="pbic2" id="pbun1" title="Undo (Ctrl+Z)">↶</button><button class="pbic2" id="pbre1" title="Redo (Ctrl+Y)">↷</button><button class="pbic2" id="pbprev" title="Flip through the book">👁</button></div>
+      <div class="pbur"><button class="pbic2" id="pbun1" title="Undo (Ctrl+Z)">↶</button><button class="pbic2" id="pbre1" title="Redo (Ctrl+Y)">↷</button></div>
+      <button class="pbb" id="pbprev" title="Flip through the book">👁 Flip through</button>${canMakeVideo() ? '<button class="pbb" id="pbvid" title="Make a flip-book video: a teaser for WhatsApp status, TikTok or the client">🎬 Video</button>' : ''}
       <button class="pbb" id="pbauto">✨ Auto build</button><a class="pbb" href="#photobook/new">⚙ Book & cover</a><button class="pbb gold" id="pbord">Check & order</button><button class="pbb pbmt" id="pbmt">Tools</button></header>
     <aside class="pbL"><div class="pbtabs2"><button data-lt="photos">Photos</button><button data-lt="hist">History</button><label class="pbadd2" title="Add photos">＋<input type="file" id="pbin" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div>
       <div id="pblb"></div></aside>
@@ -1030,6 +1031,7 @@ function editor(el, b) {
   el.querySelectorAll('[data-lt]').forEach(x => x.onclick = () => { leftTab = x.dataset.lt; lb.innerHTML = ''; draw(); });
   el.querySelectorAll('[data-sm]').forEach(x => x.onclick = () => { stripMode = x.dataset.sm; draw(true); });
   $('#pbprev').onclick = () => preview(a);
+  if ($('#pbvid')) $('#pbvid').onclick = () => { if (!P.pages.some(p => p.s.some(Boolean))) return hint('Lay out the pages first: press ✨ Auto build.'); videoNow(a); };
   $('#pbord').onclick = () => check(a, b, n => { cur = n; sel = null; draw(); });
   const key = e => {
     if (!document.body.contains(sp)) return window.removeEventListener('keydown', key);
@@ -1059,7 +1061,7 @@ function editor(el, b) {
     document.body.appendChild(m); m.onclick = e => { if (e.target === m || e.target.closest('button')) m.remove(); };
   };
   const MENU = [
-    ['File', [['Add photos', () => $('#pbin').click(), 'Ctrl+O'], ['New album', () => { location.hash = '#photobook'; }], ['Flip through the book', () => preview(a)], ['-'], ['Check & order', () => $('#pbord').click()], ['Close album', () => { location.hash = '#photobook'; }]]],
+    ['File', [['Add photos', () => $('#pbin').click(), 'Ctrl+O'], ['New album', () => { location.hash = '#photobook'; }], ['Flip through the book', () => preview(a)], ['🎬 Make a video', () => videoNow(a)], ['-'], ['Check & order', () => $('#pbord').click()], ['Close album', () => { location.hash = '#photobook'; }]]],
     ['Edit', [['Undo', () => goHist(hist.at - 1), 'Ctrl+Z', () => hist.at > 0], ['Redo', () => goHist(hist.at + 1), 'Ctrl+Y', () => hist.at < hist.list.length - 1], ['-'], ['Take the photo off', () => { setSlot(sel.pg, sel.j, null); done('Took a photo off'); }, 'Del', () => sel && slotAt(sel.pg, sel.j)], ['Swap the two pages', () => $('#pbswp').click(), '', onSpread]]],
     ['View', [[() => (view.l ? '✓ ' : '') + 'Photos panel', () => { view.l = !view.l; applyView(); }], [() => (view.r ? '✓ ' : '') + 'Tools panel', () => { view.r = !view.r; applyView(); }], [() => (view.st ? '✓ ' : '') + 'Spreads strip', () => { view.st = !view.st; applyView(); }], ['History', () => { leftTab = 'hist'; view.l = true; applyView(); }], ['-'], ['All spreads', overview], ['Preview', () => preview(a)], ['Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}), 'F11']]],
     ['Album', [['Size, cover and spacing', () => { location.hash = '#photobook/new'; }], ['Cover design', () => { cur = 0; sel = null; coverTab = 'design'; draw(); }], ['Names and date', () => { cur = 0; sel = null; coverTab = 'names'; draw(); }], ['-'], ['Auto build', autoDialog], ['Same spacing on every spread', () => { cur = Math.max(1, cur); panel = 'layout'; draw(); }]]],
@@ -1300,18 +1302,25 @@ function videoDialog(B) {
 /** Number every photo in the order it appears in the book (the cover photo is 0), for feedback by number. */
 const numbering = (pages, cs) => { const m = new Map(); if (cs) m.set(cs.k, 0); let n = 0; pages.forEach(p => p.s.forEach(s => { if (s && !m.has(s.k)) m.set(s.k, ++n); })); return m; };
 
+/** The open book for the viewer and the video/PDF makers: its spreads, size, and (for the studio) the teaser defaults. */
+function bookData(a, nums = null) {
+  return {
+    n: spreads(), aspect: a.w / a.h, cm: { w: a.w, h: a.h }, title: P.title || a.name, brand: (data.biz && data.biz.name) || 'jOsei Media Hub',
+    teaser: studioSignedIn() || P.teaser ? { on: true, title: P.title || '', sub: P.sub || '', book: a.name, spine: /wed|marri|bride|nikah/i.test(P.title + ' ' + (P.album || '')) ? 'Wedding photobook' : 'Photobook', size: `${a.w} × ${a.h} cm`, price: a.price, phones: (data.biz && data.biz.phones) || '', days: (leadTime(data.days || '5-7') || {}).words || '',
+      cover: cover() ? cover().name : '', covers: (data.covers || []).filter(c => !c.out).map(c => ({ name: c.name, html: () => { const f = coverSpread(P, a, c, src); return f[f.length - 1]; } })) } : null,
+    spread: (i, on) => (i === 0 ? coverSpread(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1, gap: bookGap(P, a), nums: on ? nums : null }))),
+    label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
+  };
+}
+/** Straight to the video window (the 🎬 Video button), without opening the flip-through first. */
+const videoNow = a => videoDialog(bookData(a));
+
 function preview(a) {
   const m = document.createElement('div'); m.className = 'cgm pbpv';
   m.innerHTML = '<div class="pbpvb"><button class="pbpx" aria-label="Close">×</button><div id="pbvh"></div><p class="pbpvh">Swipe or use ← → to turn the pages.</p></div>';
   document.body.appendChild(m);
   const nums = numbering(P.pages, P.cs);
-  const v = bookViewer(m.querySelector('#pbvh'), {
-    n: spreads(), aspect: a.w / a.h, cm: { w: a.w, h: a.h }, title: P.title || a.name, brand: (data.biz && data.biz.name) || 'jOsei Media Hub',
-    teaser: studioSignedIn() || P.teaser ? { on: !!P.teaser, title: P.title || '', sub: P.sub || '', book: a.name, spine: /wed|marri|bride|nikah/i.test(P.title + ' ' + (P.album || '')) ? 'Wedding photobook' : 'Photobook', size: `${a.w} × ${a.h} cm`, price: a.price, phones: (data.biz && data.biz.phones) || '', days: (leadTime(data.days || '5-7') || {}).words || '',
-      cover: cover() ? cover().name : '', covers: (data.covers || []).filter(c => !c.out).map(c => ({ name: c.name, html: () => { const f = coverSpread(P, a, c, src); return f[f.length - 1]; } })) } : null,
-    spread: (i, on) => (i === 0 ? coverSpread(P, a, cover(), src) : [2 * i - 2, 2 * i - 1].map(p => pageHTML(P.pages[p], a, src, { pg: p, num: p + 1, gap: bookGap(P, a), nums: on ? nums : null }))),
-    label: i => (i === 0 ? 'Cover' : `Spread ${i} · pages ${2 * i - 1}–${2 * i}`),
-  });
+  const v = bookViewer(m.querySelector('#pbvh'), bookData(a, nums));
   const key = e => { if (e.key === 'ArrowRight') v.go(1); if (e.key === 'ArrowLeft') v.go(-1); if (e.key === 'Escape') close(); };
   const close = () => { m.remove(); window.removeEventListener('keydown', key); };
   m.querySelector('.pbpx').onclick = close;
