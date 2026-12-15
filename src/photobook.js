@@ -1234,6 +1234,10 @@ function videoDialog(B) {
       <label>Opening title <input id="vtt" value="${esc(T.title || '')}" placeholder="e.g. Ama & Kofi"></label>
       <label>Under the title <input id="vts" value="${esc(T.sub || 'Your story, in a book')}"></label>
       <label>Look <select id="vtl"><option value="grey">Mock-up wall (soft grey, the spine beside the cover)</option><option value="warm">Warm table (cream, like a product shoot)</option><option value="dark">Dark studio</option></select></label>
+      <label class="pbtz"><input type="checkbox" id="vbx" checked> <b>Open it from a keepsake box</b> <small>the lid lifts off and the book rises out, with the names on the lid</small></label>
+      <div id="vbxo" class="pbtzo2"><label>Box <select id="vbm"><option value="leather">Leather</option><option value="suede">Suede</option><option value="linen">Linen</option></select></label>
+        <label>Colour <span class="pbsw">${[['#c98f4a', 'Tan'], ['#6b3f22', 'Brown'], ['#1d1d1f', 'Black'], ['#1f2c4d', 'Navy'], ['#6b1420', 'Wine'], ['#e9e1d3', 'Ivory']].map(([c, n], i) => `<button type="button" data-bc="${c}" title="${n}" aria-pressed="${i === 0}" style="background:${c}"></button>`).join('')}</span></label>
+        <label>Words on the lid <input id="vbt" value="${esc(T.title || '')}" placeholder="e.g. Samuel & Susan"></label><label>Under the names <input id="vbs" value="${esc(T.sub || '')}" placeholder="e.g. 05.05.2026"></label></div>
       <label>Words on the spine <input id="vsn" value="${esc(T.spine)}" placeholder="e.g. WEDDING PHOTOBOOK"><small>Leave empty to hide the spine.</small></label>
       <label>Caption over the closed book <input id="vc1" value="${esc(`${T.book} photobook`)}"></label>
       ${T.covers.length > 1 ? `<label class="pbtz"><input type="checkbox" id="vco" checked> Show the cover options (${T.covers.length}), each with their names on it</label>` : ''}
@@ -1254,13 +1258,15 @@ function videoDialog(B) {
   const teasing = () => !!(T && $v('#vtz').checked);
   const shown = () => (teasing() ? teaserPick(spr, +$v('#vtn').value).length : spr);
   const len = () => {
-    const extra = teasing() ? 2.6 + 3.4 + ($v('#vco') && $v('#vco').checked ? T.covers.slice(0, 6).length * (fast ? 1.1 : 1.5) : 0) + ($v('#vc3').value.trim() ? 3 : 0) + ($v('#vtc').value.trim() ? 4.2 : 0) : 0;
+    const extra = teasing() ? 2.6 + 3.4 + ($v('#vbx').checked ? (fast ? 3.6 : 4.4) : 0) + ($v('#vco') && $v('#vco').checked ? T.covers.slice(0, 6).length * (fast ? 1.1 : 1.5) : 0) + ($v('#vc3').value.trim() ? 3 : 0) + ($v('#vtc').value.trim() ? 4.2 : 0) : 0;
     const s = (shown() + 2) * (fast ? 1.6 : 2.6) + 1 + extra;
     $v('#vlen').textContent = `About ${s < 60 ? Math.round(s) + ' seconds' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s'} long, and it takes about that long to make.`;
   };
   let vertical = true;
   m.querySelectorAll('[data-v]').forEach(x => x.onclick = () => { vertical = x.dataset.v === '1'; m.querySelectorAll('[data-v]').forEach(y => y.setAttribute('aria-pressed', y === x)); });
   m.querySelectorAll('[data-f]').forEach(x => x.onclick = () => { fast = x.dataset.f === '1'; m.querySelectorAll('[data-f]').forEach(y => y.setAttribute('aria-pressed', y === x)); len(); });
+  let boxCol = '#c98f4a';
+  if (T) { m.querySelectorAll('[data-bc]').forEach(x => x.onclick = () => { boxCol = x.dataset.bc; m.querySelectorAll('[data-bc]').forEach(y => y.setAttribute('aria-pressed', y === x)); }); $v('#vbx').onchange = () => { $v('#vbxo').hidden = !$v('#vbx').checked; len(); }; }
   if (T) { const sync = () => { $v('#vtzo').hidden = !teasing(); len(); }; $v('#vtz').onchange = sync; $v('#vtn').onchange = len; $v('#vtc').oninput = len; $v('#vc3').oninput = len; if ($v('#vco')) $v('#vco').onchange = len; sync(); }
   $v('#vmu').onchange = e => { music = e.target.files[0] || null; $v('#vmn').textContent = music ? `${music.name} · it fades out at the end` : 'An MP3 or M4A you have the right to use.'; };
   len();
@@ -1272,7 +1278,8 @@ function videoDialog(B) {
     if (teasing()) {
       const [head, ...lines] = $v('#vtc').value.split('\n').map(x => x.trim()).filter(Boolean);
       Object.assign(opts, { pick: teaserPick(spr, +$v('#vtn').value), intro: { title: $v('#vtt').value.trim(), sub: $v('#vts').value.trim() }, outro: head ? { head, lines } : null, mark: $v('#vtm').checked ? 'PREVIEW' : '',
-        theme: $v('#vtl').value, hero: { caption: $v('#vc1').value.trim(), chip: T.cover ? `${T.cover} cover` : '', spine: $v('#vsn').value.trim() || null }, flip: $v('#vc2').value.trim(), closeup: $v('#vc3').value.trim(),
+        theme: $v('#vtl').value, box: $v('#vbx').checked ? { colour: boxCol, type: $v('#vbm').value, title: $v('#vbt').value.trim(), sub: $v('#vbs').value.trim(), brand: B.brand, caption: 'Unboxing your album' } : null,
+        hero: { caption: $v('#vc1').value.trim(), chip: T.cover ? `${T.cover} cover` : '', spine: $v('#vsn').value.trim() || null }, flip: $v('#vc2').value.trim(), closeup: $v('#vc3').value.trim(),
         covers: $v('#vco') && $v('#vco').checked ? T.covers.map(c => ({ name: c.name, html: c.html() })) : [] });
     }
     go.disabled = true; $v('#vsp').hidden = true; if (T) { $v('#vtz').disabled = true; $v('#vtzo').hidden = true; } $v('.pbmus').hidden = true; bar.parentElement.hidden = false; $v('#vx').textContent = 'Cancel';

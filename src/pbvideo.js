@@ -130,7 +130,8 @@ const wrap = (g, text, maxW) => String(text || '').split('\n').flatMap(par => {
  * opts: { fast, onStep(text, 0–1), stop() → true to cancel, vertical (9:16 for WhatsApp status, TikTok, Reels),
  *   teaser extras, shown the way photobook printers film their books (ideas from Butterfly Print's TikToks):
  *   pick: [spread numbers to show], intro: { title, sub }, theme: 'dark' | 'warm',
- *   hero: { caption, chip } (the closed book: its thickness, light running over the cover),
+ *   box: { colour, type: leather|suede|linen, title, sub, brand, caption } (unboxing from a keepsake box, before the book),
+ *   hero: { caption, chip, spine } (the closed book: its thickness, light running over the cover, the spine beside it),
  *   covers: [{ name, html }] (the cover line-up, each with the client's names on it),
  *   flip: caption over the turning pages, closeup: caption over a slow zoom into one page (the print quality),
  *   outro: { head, lines: [..], foot }, mark: 'PREVIEW', music: File }.
@@ -162,6 +163,41 @@ export async function makeFlipVideo(B, opts = {}) {
   const hero = opts.hero ? await pic(cov[cov.length - 1], heroW) : null;
   const lineup = [];
   for (const c of (opts.covers || []).slice(0, 6)) { if (stopped()) return null; step(`Drawing the ${c.name} cover…`, 0.42); lineup.push({ name: c.name, bm: await pic(c.html, heroW * 0.8) }); }
+  // the keepsake box (drawn, not photographed): a lid in leather, suede or linen with the names foiled inside a frame,
+  // and the tray the book lies in. Made once here, then lifted and moved on every frame.
+  let lid = null, tray = null;
+  if (opts.box && hero) {
+    const X = opts.box, bw = Math.round(heroW), bh = Math.round(heroH), col = /^#[0-9a-f]{6}$/i.test(X.colour || '') ? X.colour : '#c98f4a';
+    const n = parseInt(col.slice(1), 16), dark = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140;
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const material = (q, w, h, shade = 0) => {
+      q.fillStyle = col; q.fillRect(0, 0, w, h);
+      if (shade) { q.fillStyle = `rgba(0,0,0,${shade})`; q.fillRect(0, 0, w, h); }
+      if (X.type === 'linen') { for (let i = 0; i < w; i += 3) { q.fillStyle = 'rgba(0,0,0,.05)'; q.fillRect(i, 0, 1, h); } for (let j = 0; j < h; j += 3) { q.fillStyle = 'rgba(255,255,255,.05)'; q.fillRect(0, j, w, 1); } }
+      else if (X.type === 'suede') { for (let i = 0; i < 900; i++) { q.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},.05)`; q.beginPath(); q.ellipse(rnd() * w, rnd() * h, 6 + rnd() * 18, 3 + rnd() * 8, rnd() * 3, 0, 7); q.fill(); } }
+      else { for (let i = 0; i < w * h / 60; i++) { q.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},${0.04 + rnd() * 0.05})`; q.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } }
+      const hl = q.createRadialGradient(w * 0.3, h * 0.2, 10, w * 0.3, h * 0.2, w * 0.9); hl.addColorStop(0, 'rgba(255,255,255,.14)'); hl.addColorStop(1, 'rgba(255,255,255,0)'); q.fillStyle = hl; q.fillRect(0, 0, w, h);
+    };
+    const L = new OffscreenCanvas(bw, bh), q = L.getContext('2d');
+    material(q, bw, bh);
+    const foil = dark ? (() => { const f = q.createLinearGradient(0, bh * 0.35, 0, bh * 0.65); f.addColorStop(0, '#f3d79a'); f.addColorStop(0.5, '#c9a14f'); f.addColorStop(1, '#8f6a2a'); return f; })() : '#1f2c4d';
+    const fw = bw * 0.6, fh = bh * 0.26, fx = (bw - fw) / 2, fy = bh * 0.37; // the frame around the names
+    q.strokeStyle = foil; q.lineWidth = Math.max(1.5, bw * 0.004); q.beginPath(); q.roundRect(fx, fy, fw, fh, fh * 0.18); q.stroke();
+    q.lineWidth = Math.max(1, bw * 0.0022); q.beginPath(); q.roundRect(fx + bw * 0.012, fy + bw * 0.012, fw - bw * 0.024, fh - bw * 0.024, fh * 0.14); q.stroke();
+    [fx, fx + fw].forEach(x0 => { q.fillStyle = foil; q.beginPath(); const r = bw * 0.012; q.moveTo(x0, fy + fh / 2 - r); q.lineTo(x0 + r, fy + fh / 2); q.lineTo(x0, fy + fh / 2 + r); q.lineTo(x0 - r, fy + fh / 2); q.closePath(); q.fill(); });
+    q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillStyle = foil;
+    let fs = Math.round(bh * 0.1); const name = X.title || ''; const fitN = () => { q.font = `italic 600 ${fs}px "Playfair Display", Georgia, serif`; return q.measureText(name).width; };
+    while (fs > 10 && fitN() > fw * 0.86) fs--;
+    q.fillText(name, bw / 2, fy + fh * (X.sub ? 0.42 : 0.5));
+    if (X.sub) { q.font = `600 ${Math.round(bh * 0.035)}px Montserrat, Poppins, sans-serif`; if ('letterSpacing' in q) q.letterSpacing = `${Math.round(bh * 0.008)}px`; q.fillText(X.sub, bw / 2, fy + fh * 0.76); if ('letterSpacing' in q) q.letterSpacing = '0px'; }
+    if (X.brand) { q.font = `500 ${Math.round(bh * 0.03)}px Montserrat, Poppins, sans-serif`; q.globalAlpha = 0.8; q.fillText(X.brand, bw / 2, bh * 0.9); q.globalAlpha = 1; }
+    lid = L;
+    const T2 = new OffscreenCanvas(bw, bh), r2 = T2.getContext('2d');
+    material(r2, bw, bh, 0.12);
+    const m4 = bw * 0.04; r2.fillStyle = 'rgba(0,0,0,.35)'; r2.fillRect(m4, m4, bw - 2 * m4, bh - 2 * m4); // the recess the book lies in
+    const ish = r2.createLinearGradient(0, m4, 0, m4 + bh * 0.08); ish.addColorStop(0, 'rgba(0,0,0,.35)'); ish.addColorStop(1, 'rgba(0,0,0,0)'); r2.fillStyle = ish; r2.fillRect(m4, m4, bw - 2 * m4, bh * 0.08);
+    tray = T2;
+  }
   let close = null;
   if (opts.closeup && list.length) {
     step('Drawing a page up close…', 0.48);
@@ -299,6 +335,30 @@ export async function makeFlipVideo(B, opts = {}) {
     await play(2600, t => card(t, [{ text: I.title || '', font: `600 ${V ? 64 : 58}px "Playfair Display", Georgia, serif`, color: TT.gold, lh: V ? 78 : 70, gap: 10 }, { text: I.sub || '', font: `400 ${V ? 30 : 26}px Poppins, sans-serif`, color: TT.soft, lh: 40 }]));
   }
   const heroY = (H - heroH) / 2 + (V ? 10 : 20), heroX = cx - heroW / 2;
+  if (lid) { // unboxing: the box sits closed while the light runs over it, the lid lifts away, the book rises out of the tray
+    step('Recording: the box…', 0.5);
+    const bx = cx - heroW / 2, by = heroY, th = heroH * 0.035;
+    const drawLid = (x, y, rot, a, sheen) => {
+      g.save(); g.globalAlpha = a; g.translate(x + heroW / 2, y + heroH / 2); g.rotate(rot);
+      g.save(); g.shadowColor = TT.shade; g.shadowBlur = 40; g.shadowOffsetY = 26; g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(-heroW / 2, -heroH / 2 + th, heroW, heroH); g.restore();
+      g.drawImage(lid, -heroW / 2, -heroH / 2, heroW, heroH);
+      g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(-heroW / 2, heroH / 2 - th, heroW, th); // the lid's edge
+      if (sheen != null) { g.save(); g.beginPath(); g.rect(-heroW / 2, -heroH / 2, heroW, heroH); g.clip(); const sx = -heroW / 2 - heroW * 0.6 + sheen * heroW * 2.2, sh = g.createLinearGradient(sx, -heroH / 2, sx + heroW * 0.45, heroH / 2); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,.22)'); sh.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = sh; g.fillRect(-heroW / 2, -heroH / 2, heroW, heroH); g.restore(); }
+      g.restore();
+    };
+    await play(opts.fast ? 3600 : 4400, t => {
+      const k1 = ease(Math.max(0, Math.min(1, (t - 0.3) / 0.38))), k2 = ease(Math.max(0, Math.min(1, (t - 0.68) / 0.32)));
+      if (t > 0.28) { // the tray and the book in it
+        g.save(); g.globalAlpha = 1 - k2;
+        g.save(); g.shadowColor = TT.shade; g.shadowBlur = 36; g.shadowOffsetY = 22; g.drawImage(tray, bx, by, heroW, heroH); g.restore(); g.restore();
+        const w = heroW * 0.9, h = heroH * 0.9;
+        const sp = opts.hero && opts.hero.spine != null, shift = sp ? (Math.max(18, heroW * 0.075) + heroW * 0.1) / 2 * 0.9 : 0; // end where the next scene starts
+        closedBook(hero, cx - w / 2 + shift * k2, by + (heroH - h) / 2, w, h, (sp ? -0.03 : -0.1) * k2, null);
+      }
+      if (k1 < 1) drawLid(bx, by - k1 * (H * 0.7), -0.12 * k1, 1 - k1 * 0.4, t < 0.3 ? t / 0.3 : null);
+      caption(opts.box.caption, Math.min(1, t * 3, (1 - t) * 5));
+    });
+  }
   if (hero) { // the closed book, turning gently into place while the light runs over it
     step('Recording: the book…', 0.52);
     const sw = opts.hero.spine != null ? Math.max(18, heroW * 0.075) : 0, gap = sw ? heroW * 0.1 : 0; // the spine stands to the left
