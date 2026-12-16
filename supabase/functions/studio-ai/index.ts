@@ -27,7 +27,7 @@ const CARD_IDS = [...Object.keys(CARDS), 'own'];
 const str = (description: string) => ({ type: 'string', description });
 const JOB = {
   type: 'object', additionalProperties: false,
-  required: ['title', 'card', 'photo', 'video', 'reels', 'drone', 'live', 'hours', 'date', 'start', 'end', 'location', 'occasion', 'events', 'same_day', 'days', 'rush', 'corporate', 'design_kind', 'courses', 'session', 'items', 'unpriced', 'budget'],
+  required: ['title', 'card', 'photo', 'video', 'reels', 'drone', 'live', 'hours', 'date', 'start', 'end', 'location', 'occasion', 'events', 'same_day', 'days', 'rush', 'corporate', 'design_kind', 'courses', 'session', 'items', 'unpriced', 'budget', 'wants', 'plan'],
   properties: {
     title: str('A short name for this job, e.g. "White wedding, photo + video"'),
     card: { type: 'string', enum: CARD_IDS, description: 'Which rate card prices this job (see the card guide)' },
@@ -56,6 +56,16 @@ const JOB = {
       items: { type: 'object', additionalProperties: false, required: ['name', 'qty', 'unit'], properties: { name: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string' } } },
     },
     budget: { type: 'number', description: "The client's budget in GH₵ if they gave one, else 0" },
+    wants: {
+      type: 'object', additionalProperties: false, required: ['minutes', 'photos', 'outfits', 'reels', 'video', 'place'],
+      description: 'Studio and family sessions: what the client asked for, so the app can shape a package to fit. 0, false or "" for anything not asked',
+      properties: {
+        minutes: { type: 'number', description: 'Length of the session in minutes' }, photos: { type: 'integer', description: 'Edited photos wanted' },
+        outfits: { type: 'integer' }, reels: { type: 'integer', description: 'Short video reels wanted' }, video: { type: 'boolean', description: 'A longer cinematic video' },
+        place: { type: 'string', enum: ['', 'home', 'outdoor'], description: 'Where, when not at the studio' },
+      },
+    },
+    plan: { type: 'array', items: { type: 'string' }, description: 'Only when a plan or a custom package is asked for: 3 to 8 short lines describing the session for the client (no prices); else []' },
   },
 };
 const SCHEMA = {
@@ -112,6 +122,7 @@ Card guide (the "card" field):
 - books: photobooks, printed photos and canvas prints, as items (book.*).
 - rent: equipment rental, as items (rent.*), with days = rental days.
 - own: the studio's own extra prices only (keys starting with "rt."), as items.
+Custom packages (studio and family sessions): when the client asks for something particular (how long, how many edited photos, outfits, reels, a video, at home or outdoors), or asks for a custom package or a plan, fill "wants" with what they asked for; the app then builds a package to fit from the saved packages and add-ons. Fill only what the request says or plainly needs: a toddler's shoot is short, so keep it short. When a plan or a custom package is asked for, also write "plan": 3 to 8 short lines a client can read (the length, set-ups or themes, outfits, what they receive, tips such as nap time and snacks for small children), never with prices. For other cards leave wants at 0, false and "" and plan empty.
 Add-ons for any job (for example the wedding add-ons, a photobook with a baptism, or one of the studio's own prices) go in that job's items.`;
 
 function studioInfo() {

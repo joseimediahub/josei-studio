@@ -49,6 +49,7 @@ export function jobFrom(x = {}) {
     courses: (x.courses || []).filter(c => COURSES.some(([k]) => k === c)), session: SESSIONS.some(([k]) => k === x.session) ? x.session : '', budget: +x.budget || 0,
     items: (x.items || []).map(i => ({ key: i.key, qty: +i.qty || 1, w: +i.width_ft || 0, h: +i.height_ft || 0 })),
     unpriced: (x.unpriced || []).map(u => ({ name: String(u.name || '').slice(0, 120), qty: +u.qty || 1, unit: String(u.unit || '').slice(0, 30), price: '', save: false })),
+    wants: wantsOf(x.wants || W0), plan: (Array.isArray(x.plan) ? x.plan : []).map(s => String(s || '').slice(0, 200)).filter(Boolean).slice(0, 10),
     chosen: null,
   };
 }
@@ -90,6 +91,77 @@ export function alreadyIn(o, itemOf) {
   return out;
 }
 
+/* ---------- made to fit: a package shaped to what the client asked for, from the saved packages and add-ons ---------- */
+/** What a package's "what's included" text promises: minutes, edited photos, outfits, reels, video. */
+export function inclOf(t) {
+  const s = String(t || '');
+  let mins = 0, m;
+  if ((m = /(\d+)\s*(?:to|–|-)\s*(\d+)\s*hours?/i.exec(s))) mins = +m[2] * 60;
+  else if ((m = /(\d+)?\s*½\s*hours?/i.exec(s))) mins = ((+m[1] || 0) + 0.5) * 60;
+  else if ((m = /(\d+(?:\.\d+)?)\s*hours?/i.exec(s))) mins = +m[1] * 60;
+  else if ((m = /(\d+)\s*min/i.exec(s))) mins = +m[1];
+  const photos = +((/(\d+)\+?\s*(?:professionally\s+)?(?:edited|retouched)\s+photos/i.exec(s) || [])[1] || 0);
+  const outfits = /unlimited outfits/i.test(s) ? 99 : +((/(?:\d+\s*to\s*)?(\d+)\s*outfits?/i.exec(s) || [])[1] || 0);
+  return { mins, photos, outfits, reels: /reel|cinematic video|slideshow/i.test(s) ? 1 : 0, video: /cinematic video/i.test(s) };
+}
+const FIT = {
+  studio: j => ({ levels: [0, 1, 2, 3, 4].map(i => `studio.${j.session}.${i}`), photo: 'studio.add.photo', reel: 'studio.add.reel', hour: '',
+    home: ['kids', 'adult'].includes(j.session) ? 'studio.add.bhome' : 'studio.add.home', outdoor: ['kids', 'adult'].includes(j.session) ? 'studio.add.bout' : 'studio.add.out' }),
+  family: () => ({ levels: ['classic', 'extended', 'premium', 'deluxe'].map(k => `family.${k}`), photo: '', reel: 'family.add.reel', hour: 'family.add.xhour', home: 'family.add.home', outdoor: 'family.add.out' }),
+};
+export const fitCards = j => !!FIT[j.card] && (j.card !== 'studio' || !!j.session);
+const W0 = { minutes: 0, photos: 0, outfits: 0, reels: 0, video: false, place: '' };
+export const wantsOf = (x = {}) => ({ minutes: Math.max(0, +x.minutes || 0), photos: Math.max(0, Math.round(+x.photos || 0)), outfits: Math.max(0, Math.round(+x.outfits || 0)),
+  reels: Math.max(0, Math.round(+x.reels || 0)), video: !!x.video, place: ['home', 'outdoor'].includes(x.place) ? x.place : '' });
+export const asksAny = w => !!(w && (w.minutes || w.photos || w.outfits || w.reels || w.video || w.place));
+const dur = m => { if (m < 60) return `${m} mins`; const h = Math.round(m / 30) / 2, w = Math.floor(h); return `${w}${h > w ? '½' : ''} hour${h > 1 ? 's' : ''}`; };
+/** The "what's included" lines of a made-to-fit package: what was asked for, then the base package's extras. */
+export function fitIncl(w, base) {
+  const P = inclOf(base), L = [];
+  L.push(dur(Math.max(w.minutes, P.mins) || P.mins || 30) + ' session');
+  const of = Math.max(w.outfits, 0) || P.outfits; if (of) L.push(of >= 99 ? 'Unlimited outfits' : `${of} outfit${of > 1 ? 's' : ''}`);
+  const ph = Math.max(w.photos, P.photos); if (ph) L.push(`${ph} professionally edited photos`);
+  const rl = Math.max(w.reels, P.reels); if (rl) L.push(`${rl} short video reel${rl > 1 ? 's' : ''}`);
+  if (w.video || P.video) L.push('Cinematic video');
+  if (w.place) L.push(w.place === 'home' ? 'At your home (we bring the studio setup)' : 'Outdoors');
+  // the rest of the base package (themes, behind-the-scenes, …) that is not about time, outfits, photos or reels
+  String(base || '').split(/\s*[·\n]\s*/).map(s => s.trim()).filter(s => s && !/min|hour|outfit|photos|reel|cinematic video/i.test(s)).forEach(s => L.push(s[0].toUpperCase() + s.slice(1)));
+  L.push('Private online gallery');
+  return [...new Set(L)].join('\n');
+}
+/**
+ * The cheapest saved package plus add-ons that gives the client at least what they asked for (time, edited photos,
+ * outfits, reels, video, at home or outdoors). Every price is a saved one. itemOf(key) → the priced item or undefined.
+ * → { title, tag, lines, total, was, note, incl, fit: true } or null
+ */
+export function madeToFit(j, itemOf) {
+  if (!fitCards(j) || !asksAny(j.wants)) return null;
+  const w = wantsOf(j.wants), F = FIT[j.card](j), L = (key, qty = 1) => { const i = itemOf(key); return i ? { key, name: i.name, price: +i.price || 0, qty } : null; };
+  let best = null;
+  F.levels.forEach((key, lv) => {
+    const it = itemOf(key); if (!it) return;
+    const P = inclOf(it.incl), ls = [L(key)], miss = [];
+    if (w.minutes > P.mins) { const h = Math.ceil((w.minutes - P.mins) / 60); if (F.hour && itemOf(F.hour)) ls.push(L(F.hour, h)); else miss.push('time'); }
+    if (w.outfits > P.outfits) miss.push('outfits');
+    if (w.video && !P.video) miss.push('video');
+    if (w.photos > P.photos) { if (F.photo && itemOf(F.photo)) ls.push(L(F.photo, w.photos - P.photos)); else miss.push('photos'); }
+    if (w.reels > P.reels) { if (F.reel && itemOf(F.reel)) ls.push(L(F.reel, w.reels - P.reels)); else miss.push('reels'); }
+    if (w.place && F[w.place] && itemOf(F[w.place])) ls.push(L(F[w.place]));
+    const total = ls.reduce((s, l) => s + l.price * l.qty, 0), c = { key, it, lv, ls, total, miss };
+    // a package that covers everything wins; among those, the cheapest; if none covers it all, the one that misses least
+    if (!best || (!!best.miss.length - !!c.miss.length || best.miss.length - c.miss.length || best.total - c.total) > 0) best = c;
+  });
+  if (!best) return null;
+  const used = new Set(best.ls.map(l => l.key));
+  const extra = (j.items || []).filter(x => x.key && +x.qty > 0 && !used.has(x.key) && !F.levels.includes(x.key)).map(x => L(x.key, +x.qty)).filter(Boolean);
+  const lines = [...best.ls, ...extra], total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const note = best.miss.length ? `Your largest package still has less ${best.miss.join(', ')} than asked: add a line or change the price.`
+    : best.lv === 0 && inclOf(best.it.incl).mins > w.minutes && w.minutes ? 'Smaller than your smallest package, so it starts from that package.' : `Built on ${best.it.name}${best.ls.length > 1 ? ' with add-ons' : ''}.`;
+  const plan = (j.plan || []).filter(Boolean);
+  return { title: `Made to fit · ${best.it.name.replace(/ · .*/, '')}`, tag: 'Made to fit', lines, total, was: 0, note, fit: true,
+    incl: plan.length ? plan.join('\n') : fitIncl(w, best.it.incl) };
+}
+
 /** A client already in the app with this phone number or exactly this name (matched here, never sent anywhere). */
 export function matchClient(clients, name, phone) {
   if (phone) { const hit = findByPhone(clients, phone); if (hit) return hit; }
@@ -109,7 +181,7 @@ const nearClients = (clients, name) => {
  */
 export function askSheet(ctx, pre = {}) {
   const { M, toast } = ctx;
-  const st = { jobs: [], cur: 0, read: null, ans: '', qs: [], summary: '', paid: 0, discount: 0, depp: '', editP: false, edits: {}, busy: false, usage: null, month: null,
+  const st = { jobs: [], cur: 0, read: null, ans: '', qs: [], summary: '', paid: 0, discount: 0, depp: '', editP: false, edits: {}, busy: false, usage: null, month: null, incl: null,
     client: { id: '', name: '', phone: '', ctype: '', org: '', touched: false } };
   if (pre.client) Object.assign(st.client, { id: pre.client.id, name: pre.client.name || '', phone: pre.client.phone || pre.client.wa || '', ctype: pre.client.ctype || '', org: pre.client.org || '', touched: true });
   const clients = () => M.L('client');
@@ -228,6 +300,14 @@ export function askSheet(ctx, pre = {}) {
       if (k === 'train') h += chk(COURSES, 'data-course', c => j.courses.includes(c));
       if (['funeral', 'print', 'design'].includes(k)) h += `<label class="row" style="gap:6px"><input type="checkbox" id="ajrush"${j.rush ? ' checked' : ''}> ${k === 'funeral' ? 'Booked less than 7 days before (+15%)' : 'Express (+30%)'}</label>`;
       if (['short', 'event'].includes(k)) h += `<label class="row" style="gap:6px"><input type="checkbox" id="ajcorp"${j.corporate ? ' checked' : ''}> Corporate / NGO / institutional client</label>`;
+      if (FIT[k]) {
+        const w = j.wants = wantsOf(j.wants);
+        h += `<div class="aifit"><b>What the client asked for</b> <small class="hint">fill in what they want and the app makes a package to fit, from your saved packages and add-ons</small>
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">${num2('awmin', 'Minutes', w.minutes, 90, 15)}${num2('awph', 'Edited photos', w.photos, 110)}${num2('awout', 'Outfits', w.outfits, 80)}${num2('awreel', 'Reels', w.reels, 70)}
+          <label class="fld" style="width:150px"><span>Where</span><select id="awplace"><option value="">At the studio</option><option value="home"${w.place === 'home' ? ' selected' : ''}>At home</option><option value="outdoor"${w.place === 'outdoor' ? ' selected' : ''}>Outdoors</option></select></label>
+          <label class="row" style="gap:6px;margin-bottom:8px"><input type="checkbox" id="awvid"${w.video ? ' checked' : ''}> Cinematic video</label></div>
+          ${j.plan.length ? `<details open><summary class="hint">The assistant’s plan for the session (goes on the quote as “what’s included”)</summary><ul class="aiplan">${j.plan.map(p => `<li>${esc(p)}</li>`).join('')}</ul></details>` : ''}</div>`;
+      }
       h += `<h3 style="margin:10px 0 4px">${MAIN_ITEMS.includes(k) ? 'Items' : 'Add-ons and extra items'}</h3><div id="ajitems">${j.items.map((x, i) => {
         const it = itemOf(x.key);
         return `<div class="row prow" data-it="${i}" style="gap:6px;flex-wrap:wrap;align-items:end"><select class="aik">${itemOpts()}</select>
@@ -254,14 +334,15 @@ export function askSheet(ctx, pre = {}) {
         if (k === 'studio') j.session = v('ajsess') || '';
         if ($s('#ajrush')) j.rush = $s('#ajrush').checked;
         if ($s('#ajcorp')) j.corporate = $s('#ajcorp').checked;
+        if ($s('#awmin')) j.wants = wantsOf({ minutes: v('awmin'), photos: v('awph'), outfits: v('awout'), reels: v('awreel'), place: v('awplace'), video: $s('#awvid').checked });
         sh.querySelectorAll('#ajitems .prow').forEach(r => { const x = j.items[+r.dataset.it]; x.key = r.querySelector('.aik').value; x.qty = +r.querySelector('.aiqty').value || 0; x.w = +(r.querySelector('.aiw') || {}).value || 0; x.h = +(r.querySelector('.aih') || {}).value || 0; });
         sh.querySelectorAll('#ajun .prow').forEach(r => { const u = j.unpriced[+r.dataset.un]; u.name = r.querySelector('.aun').value; u.qty = +r.querySelector('.auq').value || 0; u.price = r.querySelector('.aup').value; u.save = r.querySelector('.aus').checked; });
-        st.edits = {};
+        st.edits = {}; st.incl = null;
         drawOpts();
       };
       sh.querySelectorAll('#aijob input, #aijob select').forEach(x => { if (x.id !== 'ajcard') x.onchange = x.oninput = sync; });
       sh.querySelectorAll('#ajitems .aik').forEach(x => x.onchange = () => { sync(); drawJob(); }); // per-sq-ft items need a size
-      $s('#ajcard').onchange = () => { j.card = $s('#ajcard').value; j.chosen = null; st.edits = {}; drawJob(); };
+      $s('#ajcard').onchange = () => { j.card = $s('#ajcard').value; j.chosen = null; j._fit = undefined; st.edits = {}; st.incl = null; drawJob(); };
       $s('#ajadd').onclick = () => {
         sync(); const all = allItems(rates());
         if (k === 'own' && !all.some(i => i.card === 'own')) return toast('You have no prices of your own yet. Add them under Settings → Rates (+ Package).', 'error');
@@ -275,14 +356,22 @@ export function askSheet(ctx, pre = {}) {
     }
 
     /* ---------- the options, from the saved rates ---------- */
-    const optionsOf = j => bestRates(reqOf(j, ctype()), rates());
+    // the made-to-fit package (when the client asked for something particular) comes first, then the saved packages
+    const optionsOf = j => {
+      const r = bestRates(reqOf(j, ctype()), rates()), fit = madeToFit(j, itemOf);
+      if (fit) r.options.unshift(fit);
+      return r;
+    };
     function drawOpts() {
       const j = J(); if (!j) return;
-      const r = optionsOf(j); j.options = r.options;
+      const r = optionsOf(j), fitOn = !!(r.options[0] && r.options[0].fit);
+      if (j.chosen !== null && j._fit !== undefined && j._fit !== fitOn) j.chosen = Math.max(-1, j.chosen + (fitOn ? 1 : -1)); // keep the same package chosen
+      if (j.chosen === -1) j.chosen = null;
+      j._fit = fitOn; j.options = r.options;
       if (j.chosen !== null && j.chosen >= r.options.length) j.chosen = null;
       const C = CARDS[j.card] || {};
       $s('#aiopts').innerHTML = `${r.notes.map(n => `<p class="hint">💡 ${esc(n)}</p>`).join('')}${r.options.length ? `<h3 style="margin:12px 0 4px">Options from your rates</h3>` : ''}<div class="popts">${r.options.map((o, i) => {
-        const main = o.lines[0] && itemOf(o.lines[0].key), incl = main && main.incl;
+        const main = o.lines[0] && itemOf(o.lines[0].key), incl = o.incl || (main && main.incl);
         return `<div class="popt${j.chosen === i ? ' best' : ''}">
           <div class="row" style="justify-content:space-between;gap:8px;align-items:start"><div><b>${esc(o.title)}</b>${o.tag ? ` <span class="chip ${i === 0 ? 'c-green' : 'c-grey'}">${esc(o.tag)}</span>` : ''}${o.note ? `<br><small class="hint">${esc(o.note)}</small>` : ''}</div>
           <div style="text-align:right"><b class="ptot">${money(o.total)}</b>${o.was > o.total ? `<br><small class="hint">save ${money(o.was - o.total)}</small>` : ''}</div></div>
@@ -292,7 +381,7 @@ export function askSheet(ctx, pre = {}) {
           ${C.dep && C.dep < 1 ? `<small class="hint">${Math.round(C.dep * 100)}% deposit: ${money(o.total * C.dep)}</small>` : ''}
           <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm ${j.chosen === i ? 'pri' : ''}" data-pick="${i}">${j.chosen === i ? '✓ Chosen' : 'Choose this'}</button></div></div>`;
       }).join('')}</div>`;
-      sh.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { j.chosen = j.chosen === +b.dataset.pick ? null : +b.dataset.pick; st.edits = {}; drawOpts(); if (st.jobs.length > 1) draw(); });
+      sh.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { j.chosen = j.chosen === +b.dataset.pick ? null : +b.dataset.pick; st.edits = {}; st.incl = null; drawOpts(); if (st.jobs.length > 1) draw(); });
       drawBasket();
     }
 
@@ -310,6 +399,9 @@ export function askSheet(ctx, pre = {}) {
       return out;
     };
     const mainJob = () => { let best = null, tot = -1; st.jobs.forEach(j => { const o = j.chosen !== null && j.options ? j.options[j.chosen] : null; if (o && o.total > tot) { tot = o.total; best = j; } }); return best || J(); };
+    // "what's included" on the quote, invoice and booking: the chosen package's (made-to-fit or saved), or George's own words
+    const inclDefault = () => { const j = mainJob(), o = j && j.chosen !== null && j.options ? j.options[j.chosen] : null, first = o && o.lines[0] && itemOf(o.lines[0].key); return (o && o.incl) || (first && first.incl) || ''; };
+    const inclNow = () => st.incl !== null ? st.incl : inclDefault();
     const deppOf = () => { if (st.depp !== '') return num(st.depp) / 100; const C = CARDS[(mainJob() || {}).card] || {}; return C.dep || num(M.S.depositPct ?? 0.7); };
     const totals = () => { const ls = basket(), sub = ls.reduce((s, l) => s + l.qty * l.price, 0), total = Math.max(0, sub - num(st.discount)), dep = Math.round(total * deppOf() * 100) / 100; return { ls, sub, total, dep, bal: Math.max(0, total - num(st.paid)) }; };
     function drawBasket() {
@@ -320,6 +412,7 @@ export function askSheet(ctx, pre = {}) {
         ${st.editP ? '<p class="hint">Changes here are for this quote only. Your saved rates stay the same. <button class="more" id="airates">Change your saved rates</button></p>' : ''}
         <table class="aiqt"><tbody>${t.ls.map(l => `<tr><td>${esc(l.t)}${l.d ? `<small>${esc(l.d)}</small>` : ''}${l.unpriced ? ' <span class="chip c-grey">your price</span>' : ''}</td><td class="n">${l.qty > 1 ? '× ' + l.qty : ''}</td>
           <td class="n">${st.editP && !l.unpriced ? `<input type="number" min="0" step="10" data-ed="${l.id}" value="${l.price}" style="width:100px">` : l.unpriced && !(l.price > 0) ? '<b class="red">needs a price</b>' : money(l.qty * l.price)}</td></tr>`).join('')}</tbody></table>
+        <label class="fld" style="margin-top:8px"><span>What’s included (on the quote, invoice and booking; one line each)</span><textarea id="aiincl" rows="${Math.min(8, Math.max(3, inclNow().split('\n').length))}">${esc(inclNow())}</textarea></label>
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
           <label class="fld" style="width:130px"><span>Discount (GH₵)</span><input id="aidisc" type="number" min="0" step="10" value="${st.discount || ''}"></label>
           <label class="fld" style="width:110px"><span>Deposit %</span><input id="aidep" type="number" min="0" max="100" step="5" value="${Math.round(deppOf() * 100)}"></label>
@@ -335,6 +428,7 @@ export function askSheet(ctx, pre = {}) {
       $s('#aiedit').onclick = () => { st.editP = !st.editP; drawBasket(); };
       const rl = $s('#airates'); if (rl) rl.onclick = () => { ctx.close(); ctx.go('rates'); };
       sh.querySelectorAll('[data-ed]').forEach(x => x.oninput = () => { st.edits[x.dataset.ed] = x.value; showT(); });
+      $s('#aiincl').oninput = () => { st.incl = $s('#aiincl').value; };
       $s('#aidisc').oninput = () => { st.discount = num($s('#aidisc').value); showT(); };
       $s('#aidep').oninput = () => { st.depp = $s('#aidep').value; showT(); };
       $s('#aipaid').oninput = () => { st.paid = num($s('#aipaid').value); showT(); };
@@ -344,7 +438,7 @@ export function askSheet(ctx, pre = {}) {
     /* ---------- the actions ---------- */
     const lines = () => totals().ls.map(l => ({ t: l.t + (l.qty > 1 ? ` × ${l.qty}` : ''), d: l.d || '', a: Math.round(l.qty * l.price * 100) / 100 }));
     // the package name on the booking: the option's name, or the job's own name when the option's is a general one
-    const GENERIC = /^(Separate services|Printing|Frames|Photobooks & prints|Rental for|Graphic design|Your prices|Hourly rate|Party packages|Booked separately)/;
+    const GENERIC = /^(Made to fit|Separate services|Printing|Frames|Photobooks & prints|Rental for|Graphic design|Your prices|Hourly rate|Party packages|Booked separately)/;
     const title = () => st.jobs.filter(j => j.chosen !== null && j.options && j.options[j.chosen]).map(j => { const t = j.options[j.chosen].title; return GENERIC.test(t) && j.title ? j.title : t; }).join(' + ') || (J() && J().title) || 'Job';
     const ready = () => {
       const t = totals();
@@ -360,7 +454,7 @@ export function askSheet(ctx, pre = {}) {
         client: st.client.id || '', service: serviceFor(j, ctype(), M.lists), etype: etypeFor(j, M.lists), package: title().slice(0, 160), qty: 1,
         sdate: j.date || '', stime: j.start || '', etime: j.end || '', loc: j.location || '', pprice, discount: num(st.discount) || '', depp: deppOf(), status,
         notes: `Priced with the jOsei assistant from your saved rates on ${todayISO()}:\n${ls.map(l => `${l.t}: ${money(l.a)}`).join('\n')}`,
-        lines: ls, incl: first && first.incl ? first.incl : '',
+        lines: ls, incl: inclNow().trim() || (first && first.incl) || '',
       };
     };
     const saveNewPrices = () => {
@@ -383,6 +477,8 @@ export function askSheet(ctx, pre = {}) {
       const t = totals(), c = st.client, first = String(c.name || '').split(' ')[0], biz = M.biz || {};
       const L = [`Hello${first ? ' ' + first : ''} 👋🏾`, `Here is our price${mainJob() && mainJob().occasion ? ` for your ${mainJob().occasion.toLowerCase()}` : ''}:`, ''];
       for (const l of t.ls) L.push(`▫️ ${l.t}${l.qty > 1 ? ` × ${l.qty}` : ''} – ${money(l.qty * l.price)}`);
+      const inc = inclNow().split('\n').map(x => x.trim()).filter(Boolean);
+      if (inc.length) L.push('', '*What’s included*', ...inc.map(x => `• ${x}`), '');
       if (num(st.discount)) L.push(`▫️ Discount – −${money(num(st.discount))}`);
       L.push(`*Total: ${money(t.total)}*`);
       const dp = deppOf(); if (dp > 0 && dp < 1) L.push('', `To book: ${Math.round(dp * 100)}% deposit (${money(t.dep)}) secures your date.`);

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { bestRates, liveItems, ownItems, allItems } from '../src/ratecards.js';
-import { scrub, reqOf, jobFrom, matchClient, serviceFor, etypeFor, aiCost } from '../src/jobai.js';
+import { scrub, reqOf, jobFrom, matchClient, serviceFor, etypeFor, aiCost, madeToFit, inclOf } from '../src/jobai.js';
 import { LISTS } from '../src/defaults.js';
 import { ratePrice } from '../src/logic.js';
 
@@ -74,5 +74,36 @@ describe('server copies', () => {
     same('src/ratecards.js', 'supabase/functions/studio-ai/ratecards.js');
     same('src/catalog.js', 'supabase/functions/studio-public/catalog.js');
     same('src/logic.js', 'supabase/functions/studio-public/logic.js');
+  });
+});
+
+describe('made to fit', () => {
+  const itemOf = k => allItems([]).find(i => i.key === k);
+  it('reads what a package includes', () => {
+    expect(inclOf('30 mins · 1 to 2 outfits · 7 edited photos')).toMatchObject({ mins: 30, outfits: 2, photos: 7, reels: 0, video: false });
+    expect(inclOf('1½ hours · 5 outfits · 18 edited photos · 30-sec video reel')).toMatchObject({ mins: 90, photos: 18, reels: 1 });
+    expect(inclOf('1 to 2 hours · group portraits · 30+ professionally edited photos')).toMatchObject({ mins: 120, photos: 30 });
+    expect(inclOf('3 hours · unlimited outfits · 30 edited photos · cinematic video')).toMatchObject({ mins: 180, outfits: 99, video: true, reels: 1 });
+  });
+  it('a short toddler shoot at home: the smallest package plus extra photos and the home visit', () => {
+    const j = jobFrom({ card: 'studio', session: 'kids', wants: { minutes: 30, photos: 10, outfits: 2, reels: 0, video: false, place: 'home' } });
+    const o = madeToFit(j, itemOf);
+    expect(o.lines.map(l => [l.key, l.qty])).toEqual([['studio.kids.0', 1], ['studio.add.photo', 3], ['studio.add.bhome', 1]]);
+    expect(o.total).toBe(400 + 3 * 70 + 150);
+    expect(o.incl).toMatch(/30 mins session\n2 outfits\n10 professionally edited photos/);
+    expect(o.incl).toMatch(/At your home/);
+  });
+  it('picks a bigger package when that is what covers the time or the outfits', () => {
+    const o = madeToFit(jobFrom({ card: 'studio', session: 'kids', wants: { minutes: 60, photos: 12, outfits: 3 } }), itemOf);
+    expect(o.lines.map(l => l.key)).toEqual(['studio.kids.1']);
+  });
+  it('family sessions buy extra hours; the assistant\'s plan becomes what is included', () => {
+    const o = madeToFit(jobFrom({ card: 'family', wants: { minutes: 105, photos: 10 }, plan: ['Two set-ups', 'Snacks break'] }), itemOf);
+    expect(o.lines.map(l => [l.key, l.qty])).toEqual([['family.classic', 1], ['family.add.xhour', 1]]);
+    expect(o.incl).toBe('Two set-ups\nSnacks break');
+  });
+  it('nothing to fit when nothing particular was asked, and none for other kinds of job', () => {
+    expect(madeToFit(jobFrom({ card: 'studio', session: 'kids' }), itemOf)).toBe(null);
+    expect(madeToFit(jobFrom({ card: 'wed', wants: { minutes: 60 } }), itemOf)).toBe(null);
   });
 });
