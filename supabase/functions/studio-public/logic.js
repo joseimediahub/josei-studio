@@ -858,3 +858,47 @@ export function leadFuDue(c = {}, { now = Date.now(), hours = LEAD_FU.map(h => h
   const h = hours.filter(x => x > done && el >= x - 16).sort((a, b) => b - a)[0] || 0;
   return { h, start };
 }
+
+/* ---------- notifications: categories, each person's choices, and the morning / Monday summaries (shared with the server) ---------- */
+export const NOTIF_CATS = [['tasks', 'Tasks and assignments'], ['events', 'Events and duty roster'], ['gear', 'Equipment and memory cards'], ['gallery', 'Client galleries and selections'], ['leads', 'Leads and enquiries'], ['summaries', 'Morning and Monday summaries']];
+const CAT_OF = { task: 'tasks', unack: 'tasks', due: 'tasks', overdue: 'tasks', plan: 'events', weekend: 'events', gear: 'gear', card: 'gear', gearback: 'gear', gal: 'gallery', gsel: 'gallery', galsum: 'gallery', lead: 'leads', daily: 'summaries', weekly: 'summaries' };
+export const notifCat = type => CAT_OF[type] || 'tasks';
+/** Channels on unless the person switched them off; email is on by default only for summaries and finished selections. */
+export function notifWants(prefs = {}, channel, cat) {
+  const v = ((prefs || {})[channel] || {})[cat];
+  if (v !== undefined) return !!v;
+  return channel === 'push' ? true : channel === 'email' ? ['summaries', 'gallery'].includes(cat) : false;
+}
+/** Inside the person's quiet hours ('22:00' to '06:00')? High-priority notices still come through. */
+export function inQuiet(prefs = {}, hhmm = '') {
+  const [a, b] = (prefs && prefs.quiet) || [];
+  if (!a || !b || a === b) return false;
+  return a < b ? hhmm >= a && hhmm < b : hhmm >= a || hhmm < b;
+}
+const DONE_T = ['Completed', 'Cancelled', 'Delivered'];
+const crewNames = p => [p.lead, p.asst, p.videog, p.drone, ...(Array.isArray(p.live) ? p.live : [p.live])].filter(Boolean);
+const tPeople = t => [...new Set([t.who, ...(Array.isArray(t.team) ? t.team : [])].filter(Boolean))];
+const hm5 = x => String(x || '').slice(0, 5);
+const dl = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+/**
+ * One person's work for a range of days: tasks due (and overdue), events they are on, gear they have to bring back.
+ * data: { tasks, bookings, jobs, checkouts, clientName(id) }. Returns { n, lines }.
+ */
+export function workFor(name, from, to, data) {
+  const { tasks = [], bookings = [], jobs = [], checkouts = [], clientName = () => '' } = data;
+  const lines = [];
+  const mine = tasks.filter(t => tPeople(t).includes(name) && !DONE_T.includes(t.status));
+  const over = mine.filter(t => /^\d{4}-\d\d-\d\d$/.test(t.due || '') && t.due < from);
+  const due = mine.filter(t => t.due >= from && t.due <= to).sort((a, b) => (a.due + (a.dtime || '')).localeCompare(b.due + (b.dtime || '')));
+  const jobOf = new Map(jobs.map(j => [j.booking, j]));
+  const evs = bookings.filter(b => b.sdate >= from && b.sdate <= to && !['Cancelled', 'Lost'].includes(b.status)).filter(b => {
+    const j = jobOf.get(b.id) || {};
+    return crewNames(b.plan || {}).includes(name) || b.staff === name || [j.photog, j.videog].includes(name);
+  }).sort((a, b) => (a.sdate + (a.plan?.report || a.stime || '')).localeCompare(b.sdate + (b.plan?.report || b.stime || '')));
+  const gear = checkouts.filter(c => c.who === name && c.returned !== 'Yes' && c.lost !== 'Yes' && c.due && c.due <= to);
+  for (const b of evs) { const p = b.plan || {}; lines.push(`📅 ${from === to ? '' : dl(b.sdate) + ' '}${[clientName(b.client), b.etype || b.service].filter(Boolean).join(' · ')}${p.report ? ', report ' + hm5(p.report) : b.stime ? ', starts ' + hm5(b.stime) : ''}${b.loc ? ', ' + b.loc : ''}`); }
+  for (const t of over) lines.push(`⚠️ Overdue since ${dl(t.due)}: ${t.title || t.task || 'Task'}`);
+  for (const t of due) lines.push(`✅ ${from === to ? 'Due today' : 'Due ' + dl(t.due)}${t.dtime ? ' ' + hm5(t.dtime) : ''}: ${t.title || t.task || 'Task'}`);
+  for (const c of gear) lines.push(`🎒 Bring back ${c.code || 'gear'}${c.due < from ? ' (overdue since ' + dl(c.due) + ')' : c.due === from ? ' today' : ' by ' + dl(c.due)}`);
+  return { n: evs.length + over.length + due.length + gear.length, lines };
+}

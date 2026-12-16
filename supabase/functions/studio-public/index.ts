@@ -4,8 +4,9 @@
 // shown reviews, and (for a review link) the client's first name and the service.
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -176,6 +177,48 @@ async function insert(kind: string, data: Record<string, unknown>) {
   if (error) throw error;
   return r.id as string;
 }
+/* ---------- phone notifications (Web Push) and email (Resend). Both stay off until their keys are set as
+   Supabase secrets: VAPID_PUBLIC + VAPID_PRIVATE for push, RESEND_API_KEY (+ EMAIL_FROM) for email. ---------- */
+const VAPID_PUB = Deno.env.get('VAPID_PUBLIC') || '', VAPID_PRIV = Deno.env.get('VAPID_PRIVATE') || '';
+const RESEND = Deno.env.get('RESEND_API_KEY') || '', MAIL_FROM = Deno.env.get('EMAIL_FROM') || 'jOsei Studio <onboarding@resend.dev>';
+const APP_URL = 'https://joseimediahub.github.io/josei-studio/';
+const pushOn = () => !!(VAPID_PUB && VAPID_PRIV);
+async function webPush(sub: any, payload: unknown, urgency = 'normal') {
+  const d: any = webpush.generateRequestDetails(sub, JSON.stringify(payload), { vapidDetails: { subject: APP_URL, publicKey: VAPID_PUB, privateKey: VAPID_PRIV }, TTL: 86400, urgency });
+  const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers, body: d.body });
+  return r.status;
+}
+/** A person's phones and computers that said yes to notifications. */
+async function subsOf(uid: string) {
+  const { data } = await db.from('studio_private').select('key,value').like('key', 'push:%');
+  return ((data || []) as any[]).filter(x => x.value?.uid === uid);
+}
+async function pushUser(uid: string, payload: Record<string, unknown>, urgency = 'normal') {
+  let n = 0;
+  for (const s of await subsOf(uid)) {
+    const st = await webPush(s.value.sub, payload, urgency).catch(() => 0);
+    if (st === 404 || st === 410) await db.from('studio_private').delete().eq('key', s.key); // that phone unsubscribed
+    else if (st >= 200 && st < 300) n++;
+  }
+  return n;
+}
+async function sendMail(to: string[], subject: string, text: string, attachments?: { filename: string; content: string }[]) {
+  const list = [...new Set(to.filter(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))];
+  if (!RESEND || !list.length) return false;
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + RESEND, 'content-type': 'application/json' },
+    body: JSON.stringify({ from: MAIL_FROM, to: list, subject: subject.slice(0, 200), text, ...(attachments ? { attachments } : {}) }) }).catch(() => null);
+  if (!r || !r.ok) console.error('email failed', r && r.status, r && await r.text().catch(() => ''));
+  return !!(r && r.ok);
+}
+async function staffAll() {
+  const { data } = await db.from('studio_staff').select('user_id,name,email,access,active,prefs');
+  return ((data || []) as any[]).filter(x => x.active);
+}
+async function cronOk(secret: unknown) {
+  const { data: kc } = await db.from('studio_private').select('value').eq('key', 'cron').maybeSingle();
+  return !!kc?.value?.secret && clean(secret, 100) === kc.value.secret;
+}
+
 /* ---------- leads: anyone who leaves their details becomes a lead (a client record with a stage) ---------- */
 const VID = /^[0-9a-f-]{20,40}$/i;
 /** Mark a client as a (new) lead. A client already in follow-up keeps their stage, and we note we heard from them. */
@@ -1540,6 +1583,14 @@ Deno.serve(async req => {
             log: [{ at: now, by: 'Gallery', text: `Made from ${who}'s selection (${n} photos)` }] });
         }
         await notifyTeam([...office, editor], `${who} ${rev > 1 ? 'changed their selection' : 'finished choosing'}: ${n} photos`, `${clean(g.title, 80)}${event ? ' · ' + event : ''} · editing task ${code}`, 'gsel');
+        // The email: everything the editor needs, with the selection list as a spreadsheet (CSV) file.
+        if (RESEND) {
+          const ppl = (await staffAll()).filter(x => [...office, editor].includes(x.name) && notifWants(x.prefs || {}, 'email', 'gallery'));
+          const q = (v: string) => `"${String(v || '').replace(/"/g, '""')}"`;
+          const csv = ['File name,Client comment', ...names.map((x: any) => `${q(x.n)},${q((p.notes || {})[x.id] || '')}`)].join('\r\n');
+          const b64 = btoa(String.fromCharCode(...new TextEncoder().encode('\ufeff' + csv)));
+          await sendMail(ppl.map(x => String(x.email || '')), `Selection: ${clean(g.title, 80)} (${n} photos${rev > 1 ? ', version ' + rev : ''})`, desc + `\n\nEditing task: ${code}`, [{ filename: `${clean(g.title, 60).replace(/[^\w -]/g, '')} selection.csv`, content: b64 }]);
+        }
       };
       if (b.a === 'fav' || b.a === 'gsel') {
         if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
@@ -1944,6 +1995,100 @@ Deno.serve(async req => {
       return reply(200, { tok: data.ptok, name: clean(data.nick || String(data.name || '').split(' ')[0], 40), full: clean(data.name, 80), phone: clean(data.phone, 30), email: clean(data.email, 120) });
     }
     /* ----- website visits (anonymous counts; a visitor id only for people who said OK to the privacy notice) ----- */
+    /* ----- phone notifications: what is set up, and signing a device in or out ----- */
+    if (b.a === 'pcfg') return reply(200, { vapid: VAPID_PUB, push: pushOn(), email: !!RESEND, from: RESEND ? MAIL_FROM.replace(/<[^>]*>/, '').trim() || MAIL_FROM : '' });
+    if (b.a === 'psub' || b.a === 'punsub' || b.a === 'ptest') {
+      const { data: u } = await db.auth.getUser(clean(b.tok, 4000));
+      const uid = u?.user?.id; if (!uid) return reply(401, { error: 'Please sign in again.' });
+      const me = (await staffAll()).find(x => x.user_id === uid); if (!me) return reply(403, { error: 'Not on the team.' });
+      if (b.a === 'ptest') {
+        if (!pushOn()) return reply(400, { error: 'Phone notifications are not set up on the server yet.' });
+        const n = await pushUser(uid, { title: 'jOsei Studio', body: `It works, ${String(me.name).split(' ')[0]}! Notifications will come to this device.`, tag: 'test', url: APP_URL + '#notif' }, 'high');
+        return reply(200, { ok: true, n });
+      }
+      const sub = b.sub || {}, ep = clean(sub.endpoint, 1000);
+      if (!/^https:\/\//.test(ep)) return reply(400, { error: 'This browser did not give a notification address.' });
+      const key = 'push:' + (await sha(ep)).slice(0, 40);
+      if (b.a === 'punsub') { await db.from('studio_private').delete().eq('key', key); return reply(200, { ok: true }); }
+      if (!sub.keys || !clean(sub.keys.p256dh, 200) || !clean(sub.keys.auth, 100)) return reply(400, { error: 'This browser did not give notification keys.' });
+      const mine = await subsOf(uid);
+      if (mine.length >= 10 && !mine.some(x => x.key === key)) await db.from('studio_private').delete().eq('key', mine.sort((x, y) => String(x.value.at).localeCompare(String(y.value.at)))[0].key);
+      await db.from('studio_private').upsert({ key, value: { uid, sub: { endpoint: ep, keys: { p256dh: clean(sub.keys.p256dh, 200), auth: clean(sub.keys.auth, 100) } }, dev: clean(b.dev, 60), at: new Date().toISOString() } });
+      return reply(200, { ok: true });
+    }
+    /* ----- a new bell notification (the database calls this): to the person's phone, and email if they chose it ----- */
+    if (b.a === 'push') {
+      if (!await cronOk(b.secret)) return reply(403, { error: 'no' });
+      const { data: nr } = await db.from('studio_rows').select('data').eq('id', clean(b.id, 80)).eq('kind', 'notif').maybeSingle();
+      const n = (nr?.data || null) as Record<string, any> | null;
+      if (!n || n.read || n.arch) return reply(200, { ok: true });
+      const me = (await staffAll()).find(x => x.name === n.to); if (!me) return reply(200, { ok: true });
+      const cat = notifCat(n.type), prefs = me.prefs || {}, high = n.prio === 'high';
+      let pushed = 0, mailed = false;
+      if (pushOn() && me.user_id && notifWants(prefs, 'push', cat) && (high || !inQuiet(prefs, new Date().toISOString().slice(11, 16))))
+        pushed = await pushUser(me.user_id, { title: clean(n.title, 120), body: clean(n.body, 400), tag: clean(b.id, 80), url: APP_URL + (n.ref ? '#open/' + clean(n.ref, 80) : '#notif') }, high ? 'high' : 'normal');
+      if (n.type !== 'gsel' && me.email && notifWants(prefs, 'email', cat)) mailed = await sendMail([me.email], clean(n.title, 160), `${n.body || ''}\n\nOpen jOsei Studio: ${APP_URL}${n.ref ? '#open/' + n.ref : '#notif'}`);
+      return reply(200, { ok: true, pushed, mailed });
+    }
+    /* ----- every 15 minutes (pg_cron): morning and Monday summaries and reminders, each sent once ----- */
+    if (b.a === 'tick') {
+      if (!await cronOk(b.secret)) return reply(403, { error: 'no' });
+      const s = await settings(), N = ((s.system || {}).notify || {}) as Record<string, any>, R = (N.remind || {}) as Record<string, any>;
+      const now = b.dry && b.dryNow ? new Date(String(b.dryNow)) : new Date();
+      const hhmm = now.toISOString().slice(11, 16), day = now.toISOString().slice(0, 10), dow = now.getUTCDay(); // Africa/Accra is UTC
+      const plus = (d: string, n: number) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+      const out: string[] = [];
+      const once = async (key: string) => { if (b.dry) return true; const { error } = await db.from('studio_rows').insert({ id: 'nl:' + key, kind: 'nlog', data: { at: now.toISOString() }, deleted: false }); return !error; };
+      const note = async (to: string, title: string, body: string, type: string, ref = '', prio = '') => {
+        out.push(`${type} -> ${to}: ${title}${b.dry ? ' | ' + body.replace(/\n/g, ' / ') : ''}`);
+        if (!b.dry) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to, title, body, ref, type, prio, at: now.toISOString(), by: 'jOsei Studio', read: '', arch: '' } });
+      };
+      const [staff, tR, bR, jR, cR, eR, clR] = await Promise.all([staffAll(), rows('task'), rows('booking'), rows('job'), rows('checkout'), rows('equipment'), rows('client')]);
+      const D = (l: Row[]) => l.map(r => ({ ...r.data, id: r.id })) as any[];
+      const tasks = tR.map(r => ({ ...r.data, id: r.id, _at: r.updated_at })) as any[], bookings = D(bR), eq = new Map(eR.map(r => [r.id, r.data])), cl = new Map(clR.map(r => [r.id, r.data]));
+      const cos = D(cR).map(c => ({ ...c, code: [eq.get(c.equip)?.code, eq.get(c.equip)?.name].filter(Boolean).join(' ') || c.code }));
+      const data = { tasks, bookings, jobs: D(jR), checkouts: cos, clientName: (id: string) => String(cl.get(id)?.name || '') };
+      const office = staff.filter(x => ['admin', 'secretary'].includes(x.access)).map(x => x.name);
+      const dailyAt = N.daily === '' ? '' : N.daily || '07:00', weeklyAt = N.weekly === '' ? '' : N.weekly || '07:30';
+      const morning = dailyAt && hhmm >= dailyAt;
+      const done = (t: any) => ['Completed', 'Cancelled', 'Delivered'].includes(t.status);
+      const ppl = (t: any) => [...new Set([t.who, ...(Array.isArray(t.team) ? t.team : [])].filter(Boolean))] as string[];
+      const label = (t: any) => clean(t.title || t.task || 'Task', 120);
+      if (morning) for (const p of staff) {
+        if (!await once(`daily:${p.name}:${day}`)) continue;
+        const w = workFor(p.name, day, day, data);
+        if (w.n) await note(p.name, `Your day: ${w.n} thing${w.n === 1 ? '' : 's'} on`, w.lines.join('\n'), 'daily');
+      }
+      if (dow === 1 && weeklyAt && hhmm >= weeklyAt) for (const p of staff) {
+        if (!await once(`weekly:${p.name}:${day}`)) continue;
+        const w = workFor(p.name, day, plus(day, 6), data);
+        if (w.n) await note(p.name, `Your week: ${w.n} thing${w.n === 1 ? '' : 's'} on`, w.lines.join('\n'), 'weekly');
+      }
+      if (morning && dow === 5 && R.weekend !== false) for (const p of staff) {
+        const w = workFor(p.name, day, plus(day, 2), { ...data, tasks: [], checkouts: [] });
+        if (w.n && await once(`weekend:${p.name}:${day}`)) await note(p.name, `This weekend you are on ${w.n} event${w.n === 1 ? '' : 's'}`, w.lines.join('\n'), 'weekend');
+      }
+      const unackH = R.unack === 0 ? 0 : +R.unack || 4;
+      if (unackH && hhmm >= '07:00' && hhmm < '21:00') for (const t of tasks) {
+        const lg = Array.isArray(t.log) && t.log.length ? t.log[t.log.length - 1].at : '', given = Date.parse(String(lg || t._at || ''));
+        if ((t.status || 'Assigned') !== 'Assigned' || !t.who || !given || now.getTime() - given < unackH * 3600e3 || now.getTime() - given > 7 * 864e5) continue;
+        if (await once(`unack:${t.id}`)) await note(t.who, 'Please acknowledge your task', label(t), 'unack', t.id);
+      }
+      if (morning) {
+        const tmr = plus(day, 1);
+        for (const t of tasks) {
+          if (done(t) || !/^\d{4}-\d\d-\d\d$/.test(t.due || '')) continue;
+          if (R.due !== false && t.due === tmr && await once(`due:${t.id}:${t.due}`)) for (const n of ppl(t)) await note(n, `Due tomorrow${t.dtime ? ' at ' + String(t.dtime).slice(0, 5) : ''}`, label(t), 'due', t.id);
+          if (R.over !== false && t.due < day && await once(`over:${t.id}:${t.due}`)) for (const n of ppl(t)) await note(n, 'Overdue', `${label(t)} (was due ${t.due})`, 'overdue', t.id, 'high');
+        }
+        if (R.gear !== false) for (const c of cos) {
+          if (c.returned === 'Yes' || c.lost === 'Yes' || !c.who || !/^\d{4}-\d\d-\d\d$/.test(c.due || '')) continue;
+          if (c.due === day && await once(`gear:${c.id}:${c.due}`)) await note(c.who, 'Bring the gear back today', c.code, 'gearback', c.id);
+          if (c.due < day && await once(`gearlate:${c.id}:${c.due}`)) for (const n of [c.who, ...office]) await note(n, `Gear not back: ${c.code}`, `${c.who} had it, due ${c.due}`, 'gearback', c.id, 'high');
+        }
+      }
+      return reply(200, { ok: true, sent: out });
+    }
     if (b.a === 'webcfg') {
       const s = await settings(), W = (s.system || {}).web || {};
       return reply(200, { track: W.track !== false, banner: W.banner !== false, keep: Math.max(30, +W.keep || 180), whatsapp: clean((s.business || {}).whatsapp, 30) });

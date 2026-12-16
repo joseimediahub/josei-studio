@@ -10,7 +10,7 @@ import { framed, printSize } from './framekit.js';
 import { $, esc, safeUrl, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
-import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES } from './book.js';
+import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES, api as publicApi } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
 import { themeMock, randomPhotos, loadThemeFonts, TCOL } from './gmock.js';
@@ -26,7 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -84,6 +84,8 @@ function fromHash() {
   const h = location.hash.replace(/^#/, '');
   const [v, a] = h.split('/');
   if (v === 'eq' && a) { view = 'equipment'; arg = ''; if (isOpen()) close(); render(); setTimeout(() => eqSheet(a), 60); return; }
+  if (v === 'notif') { view = 'home'; arg = ''; history.replaceState(null, '', '#home'); render(); setTimeout(() => notifSheet('mine'), 300); return; }
+  if (v === 'open' && a) { view = 'home'; arg = ''; history.replaceState(null, '', '#home'); render(); setTimeout(() => { if (kindOf(a)) openRecord(a); else notifSheet('mine'); }, 300); return; }
   if (v === 'card' && a) { view = 'cards'; arg = ''; if (isOpen()) close(); render(); setTimeout(() => cardSheet(a), 60); return; }
   view = v || 'home'; arg = a || '';
   if (isOpen()) close();
@@ -964,8 +966,10 @@ function newNotifAlerts(unread) {
 function notifSheet(tab) {
   const me = store.me.name, all = M.myNotifs(me, true), live = all.filter(n => !n.arch), unread = live.filter(n => !n.read);
   const a = attention(), g = tab || (unread.length || !a.total ? 'mine' : 'due');
-  const f = tabs.nf || 'all', shown = g === 'arch' ? all.filter(n => n.arch).slice(0, 100) : (f === 'unread' ? unread : live).slice(0, 150);
-  const li = n => `<div class="li nli${n.read ? '' : ' unread'}"><span class="actv">${ic(n.type === 'task' ? 'task' : 'bell')}</span><div class="m" data-nopen="${n.id}" style="cursor:pointer"><b>${esc(n.title)}</b><small>${esc([n.body, n.by && !String(n.body).includes(n.by) ? 'from ' + n.by : '', ago(n.at)].filter(Boolean).join(' · '))}</small></div>
+  const f = tabs.nf || 'all', nc = tabs.nc || '', byCat = n => !nc || (nc === 'high' ? n.prio === 'high' : notifCat(n.type) === nc);
+  const shown = (g === 'arch' ? all.filter(n => n.arch) : (f === 'unread' ? unread : live)).filter(byCat).slice(0, g === 'arch' ? 100 : 150);
+  const cats = [['', 'All kinds'], ['high', 'Urgent'], ...NOTIF_CATS.map(([k, l]) => [k, l.split(' ')[0] === 'Morning' ? 'Summaries' : l.split(/ and | /)[0]])].filter(([k]) => !k || (k === 'high' ? all.some(n => n.prio === 'high') : all.some(n => notifCat(n.type) === k)));
+  const li = n => `<div class="li nli${n.read ? '' : ' unread'}"><span class="actv">${ic(n.type === 'task' ? 'task' : 'bell')}</span><div class="m" data-nopen="${n.id}" style="cursor:pointer"><b>${n.prio === 'high' ? '<span class="chip c-red" style="margin-right:4px">Urgent</span>' : ''}${esc(n.title)}</b><small style="white-space:pre-line">${esc([n.body, n.by && n.by !== 'jOsei Studio' && !String(n.body).includes(n.by) ? 'from ' + n.by : '', ago(n.at)].filter(Boolean).join(' · '))}</small></div>
     <div class="r row"><button class="btn sm" data-nread="${n.id}" title="${n.read ? 'Mark as unread' : 'Mark as read'}">${n.read ? 'Unread' : 'Read'}</button>${g === 'arch' ? '' : `<button class="btn sm" data-narch="${n.id}" title="Archive" aria-label="Archive">${ic('archive')}</button>`}</div></div>`;
   const tb = [['mine', `For you${unread.length ? ' <small>' + unread.length + '</small>' : ''}`], ['due', `Due now${a.total ? ' <small>' + a.total + '</small>' : ''}`], ['arch', 'Archived']];
   const canAlert = 'Notification' in window && Notification.permission === 'default';
@@ -979,7 +983,8 @@ function notifSheet(tab) {
       ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
       ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list mb">${a.cos.map(coLi).join('')}</div>` : ''}
       ${a.cardsWait.length ? `<h2 class="mb">Memory cards waiting for backup</h2><div class="list">${a.cardsWait.map(c => cardLi(c)).join('')}</div>` : ''}`
-    : `${g === 'mine' ? `<div class="row mb" style="justify-content:space-between"><div class="seg" role="group" style="min-width:180px">${[['all', 'All'], ['unread', 'Unread']].map(([v, l]) => `<button data-nf="${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>${unread.length ? '<button class="btn sm" id="nall">Mark all read</button>' : ''}</div>` : ''}
+    : `${g === 'mine' ? `<div class="row mb" style="justify-content:space-between"><div class="seg" role="group" style="min-width:180px">${[['all', 'All'], ['unread', 'Unread']].map(([v, l]) => `<button data-nf="${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div><div class="row" style="gap:6px">${unread.length ? '<button class="btn sm" id="nall">Mark all read</button>' : ''}<button class="btn sm" id="nprefs">${ic('set')}My notifications</button></div></div>` : ''}
+      ${g !== 'due' && cats.length > 2 ? `<div class="row mb" style="gap:4px;flex-wrap:wrap">${cats.map(([k, l]) => `<button class="chip${nc === k ? ' on' : ''}" data-nc="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
       ${canAlert && g === 'mine' ? `<p class="note mb">Get an alert on this device when something new comes in while the app is in the background. <button class="btn sm" id="nperm">Turn on alerts</button></p>` : ''}
       ${shown.length ? `<div class="list">${shown.map(li).join('')}</div>` : `<p class="empty">${g === 'arch' ? 'Nothing archived.' : f === 'unread' ? 'No unread notifications.' : 'No notifications yet. When someone gives you a task, comments, or asks for corrections, it shows here.'}</p>`}`}`, sh => {
     wire(sh);
@@ -989,6 +994,8 @@ function notifSheet(tab) {
     sh.querySelectorAll('[data-narch]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = M.get(b.dataset.narch); M.save('notif', n.id, { arch: new Date().toISOString(), read: n.read || new Date().toISOString() }); notifSheet(g); });
     sh.querySelectorAll('[data-nopen]').forEach(b => b.onclick = () => { const n = M.get(b.dataset.nopen); if (!n.read) M.save('notif', n.id, { read: new Date().toISOString() }); if (n.ref && kindOf(n.ref)) { close(); openRecord(n.ref); } else notifSheet(g); });
     const na = $('nall'); if (na) na.onclick = () => { const at = new Date().toISOString(); unread.forEach(n => M.save('notif', n.id, { read: at })); notifSheet('mine'); };
+    const npr = $('nprefs'); if (npr) npr.onclick = () => notifPrefsSheet();
+    sh.querySelectorAll('[data-nc]').forEach(b => b.onclick = () => { tabs.nc = b.dataset.nc; notifSheet(g); });
     const np = $('nperm'); if (np) np.onclick = async () => { try { await Notification.requestPermission(); } catch { /* old browser */ } notifSheet('mine'); };
   });
 }
@@ -2024,7 +2031,7 @@ function docSheet(type, bookingId, paymentId) {
 function trashView() {
   if (A() !== 'admin') return `<div class="card"><h1>Not available</h1><p class="sub">The recycle bin is for the admin.</p></div>`;
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const hide = ['gstat', 'paylog', 'remlog', 'visitor', 'notif', 'wstat', 'wvis'];
+  const hide = ['gstat', 'paylog', 'remlog', 'visitor', 'notif', 'wstat', 'wvis', 'nlog'];
   const l = [...store.rows.values()].filter(r => r.deleted && !hide.includes(r.kind) && KINDS[r.kind] && String(r.updated_at) >= since).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   const label = r => { const d = r.data || {}; return [d.code, r.kind === 'booking' ? cname(d.client) : d.name || d.title || d.task || d.desc || ''].filter(Boolean).join(' · ') || KINDS[r.kind][2]; };
   return `<div class="ph"><div><h1>Recycle bin</h1><p class="sub">Things deleted in the last 30 days. Put one back and it returns exactly as it was.</p></div></div>
@@ -2691,6 +2698,97 @@ function webLeadCard() {
   $('wkeep').onchange = e => save({ web: { ...W, keep: +e.target.value } });
   el.querySelectorAll('[data-l]').forEach(cb => cb.onchange = () => save({ leads: { ...L, fu: cb.checked } }));
   el.querySelectorAll('[data-lh]').forEach(cb => cb.onchange = () => { const h = +cb.dataset.lh, l = cb.checked ? [...new Set([...hrs, h])].sort((a, b) => a - b) : hrs.filter(x => x !== h); save({ leads: { ...L, hours: l } }); });
+}
+
+
+/* ==========================================================
+   Phone notifications, email and summaries: each person's choices, and the studio's settings
+   ========================================================== */
+let pcfgP = null;
+const pcfg = () => (pcfgP = pcfgP || publicApi({ a: 'pcfg' }).catch(() => ({})));
+const b64ToU8 = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function mySub() { if (!pushReady()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+const token = async () => (await store.sb.auth.getSession()).data.session?.access_token || '';
+const devName = () => { const u = navigator.userAgent; return `${/iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Device'} · ${/Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : /Firefox\//.test(u) ? 'Firefox' : 'browser'}`; };
+/** Turn phone notifications on for this device. */
+async function pushSubscribe() {
+  const c = await pcfg();
+  if (!c.push || !c.vapid) throw new Error('Phone notifications are not set up on the server yet (Settings → Integrations).');
+  if (!pushReady()) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone: first add jOsei Studio to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on.' : 'This browser cannot get notifications.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked. Allow them for this site in the browser settings, then try again.');
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(c.vapid) });
+  await publicApi({ a: 'psub', tok: await token(), sub: sub.toJSON(), dev: devName() });
+}
+async function pushUnsubscribe() { const s = await mySub(); if (!s) return; await publicApi({ a: 'punsub', tok: await token(), sub: { endpoint: s.endpoint } }).catch(() => {}); await s.unsubscribe(); }
+
+/** My notifications: this device, which kinds come by phone or email, and quiet hours. */
+async function notifPrefsSheet() {
+  const me = store.staff.find(s => s.user_id === store.me.user_id) || store.me, prefs = { ...(me.prefs || {}) }, c = await pcfg(), sub = await mySub().catch(() => null);
+  const box = (ch, k) => `<input type="checkbox" data-np="${ch}:${k}"${notifWants(prefs, ch, k) ? ' checked' : ''} style="width:auto"${ch === 'email' && !c.email ? ' disabled' : ''}>`;
+  const [qa, qb] = prefs.quiet || ['', ''];
+  open(`<div class="sh"><h2>My notifications</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <section class="card mb"><h2>This device</h2>
+      ${!c.push ? '<p class="note">Phone notifications are not switched on for the studio yet. George sets them up under Settings → Integrations.</p>'
+        : sub ? `<p>✅ Notifications come to this device${Notification.permission === 'granted' ? '' : ' <b>(but they are blocked in the browser settings)</b>'}.</p><div class="row"><button class="btn sm" id="nptest">Send a test</button><button class="btn sm" id="npoff">Turn off on this device</button></div>`
+        : `<p>Get notifications on this phone or computer, even when the app is closed.</p><button class="btn pri" id="npon">Turn on for this device</button>${/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? '<p class="hint" style="margin-top:6px">On iPhone, first add jOsei Studio to your Home Screen (Share → Add to Home Screen) and open it from there.</p>' : ''}`}
+    </section>
+    <section class="card mb"><h2>What comes where</h2><p class="sub mb">Everything is always in the bell.${c.email ? '' : ' Email is not set up yet.'}</p>
+      <table class="nptbl"><tr><th></th><th>Phone</th><th>Email${me.email ? '' : ' <small>(add your email on Team)</small>'}</th></tr>${NOTIF_CATS.map(([k, l]) => `<tr><td>${esc(l)}</td><td>${box('push', k)}</td><td>${box('email', k)}</td></tr>`).join('')}</table></section>
+    <section class="card mb"><h2>Quiet hours</h2><p class="sub mb">No phone notifications between these times, except urgent ones (overdue, gear not back).</p>
+      <div class="row"><label class="fld" style="flex-direction:row;align-items:center;gap:6px">From <input type="time" id="nqa" value="${esc(qa)}" style="width:auto"></label><label class="fld" style="flex-direction:row;align-items:center;gap:6px">to <input type="time" id="nqb" value="${esc(qb)}" style="width:auto"></label></div></section>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="npsave">Save</button></div>`, sh => {
+    wire(sh);
+    const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, 'error'); } btn.disabled = false; };
+    const on = $('npon'); if (on) on.onclick = () => busy(on, async () => { await pushSubscribe(); toast('Notifications on for this device', 'ok'); notifPrefsSheet(); });
+    const off = $('npoff'); if (off) off.onclick = () => busy(off, async () => { await pushUnsubscribe(); toast('Turned off on this device'); notifPrefsSheet(); });
+    const te = $('nptest'); if (te) te.onclick = () => busy(te, async () => { await pushSubscribe(); const r = await publicApi({ a: 'ptest', tok: await token() }); toast(r.n ? 'Sent. It should arrive in a few seconds.' : 'No device got it. Turn it off and on again.', r.n ? 'ok' : 'error'); });
+    $('npsave').onclick = async () => {
+      const p = { push: {}, email: {}, quiet: [] };
+      sh.querySelectorAll('[data-np]').forEach(cb => { const [ch, k] = cb.dataset.np.split(':'); p[ch][k] = cb.checked; });
+      const a = $('nqa').value, b = $('nqb').value; p.quiet = a && b ? [a, b] : [];
+      const { error } = await store.sb.rpc('studio_set_prefs', { p });
+      if (error) return toast(error.message, 'error');
+      me.prefs = p; close(); toast('Saved', 'ok');
+    };
+  });
+}
+
+/** Settings: when the summaries go out and which reminders. */
+function notifyCard() {
+  const el = $('ntfb'); if (!el) return;
+  const N = (store.settings.system || {}).notify || {}, R = N.remind || {}, adm = A() === 'admin', dis = adm ? '' : ' disabled';
+  const t = (id, v, def) => `<input type="time" id="${id}" value="${esc(v === '' ? '' : v || def)}" style="width:auto"${dis}>`;
+  const ck = (k, l, h) => `<label class="li" style="cursor:pointer"><input type="checkbox" data-nr="${k}"${R[k] !== false ? ' checked' : ''} style="width:auto"${dis}><div class="m"><b>${l}</b><small style="white-space:normal">${h}</small></div></label>`;
+  el.innerHTML = `<p class="sub mb">Each person gets these in the bell, and on their phone or by email if they turned that on (bell → My notifications). Times are Ghana time.</p>
+    <div class="list">
+      <div class="li"><div class="m"><b>Morning summary</b><small>Each person's events, tasks due, overdue work and gear to bring back today. Empty = off.</small></div>${t('ndaily', N.daily, '07:00')}</div>
+      <div class="li"><div class="m"><b>Monday summary</b><small>The whole week for each person. Empty = off.</small></div>${t('nweekly', N.weekly, '07:30')}</div>
+      ${ck('due', 'Deadline tomorrow', 'At the morning summary time, to everyone on a task due the next day.')}
+      ${ck('over', 'Overdue tasks', 'Once, the morning after a task was due (marked urgent).')}
+      ${ck('weekend', 'Weekend duties', 'On Friday morning: the events each person is on this weekend.')}
+      ${ck('gear', 'Gear to bring back', 'On the day it is due, and to the office too when it is late.')}
+      <div class="li"><div class="m"><b>Task not acknowledged</b><small>Remind the person if they have not pressed Acknowledge after:</small></div><select id="nunack" style="width:auto"${dis}>${[[0, 'Never'], [2, '2 hours'], [4, '4 hours'], [8, '8 hours'], [24, '1 day']].map(([v, l]) => `<option value="${v}"${(R.unack === 0 ? 0 : +R.unack || 4) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    </div>`;
+  const save = async patch => { try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), notify: { ...N, ...patch } } }); toast('Saved', 'ok'); notifyCard(); } catch (e) { toast(e.message, 'error'); notifyCard(); } };
+  $('ndaily').onchange = e => save({ daily: e.target.value });
+  $('nweekly').onchange = e => save({ weekly: e.target.value });
+  $('nunack').onchange = e => save({ remind: { ...R, unack: +e.target.value } });
+  el.querySelectorAll('[data-nr]').forEach(cb => cb.onchange = () => save({ remind: { ...R, [cb.dataset.nr]: cb.checked } }));
+}
+/** Settings → Integrations: what is connected, and what each one needs. */
+async function integrationsCard() {
+  const el = $('intb'); if (!el) return;
+  const c = await pcfg(), drive = driveOn(); let sms = false; try { sms = !!((await driveStatus(store)).sms || {}).on; } catch { /* offline */ }
+  const row = (ok, name, what, need) => `<div class="li"><span class="actv" style="background:${ok ? 'var(--greenL)' : 'var(--amberL, #fff4e0)'}">${ok ? '✓' : '…'}</span><div class="m"><b>${name}: ${ok ? 'connected' : 'not connected'}</b><small style="white-space:normal">${what}${ok ? '' : '<br><b>Needs:</b> ' + need}</small></div></div>`;
+  el.innerHTML = `<div class="list">
+    ${row(c.push, 'Phone and computer notifications', 'Notices on phones and computers even when the app is closed (Android, computers, and iPhones with the app on the Home Screen).', 'its keys set on the server (Claude sets these up; nothing to buy).')}
+    ${row(c.email, 'Email', c.email ? `Summaries, selections and the kinds each person chose, sent from ${esc(c.from || '')}.` : 'Summaries, finished selections (with the file list) and the notices each person chooses, by email.', 'a free Resend account (resend.com) and its API key saved as the Supabase secret RESEND_API_KEY. To email anyone other than yourself, also add your own domain in Resend and set EMAIL_FROM (e.g. jOsei Studio &lt;studio@yourdomain&gt;).')}
+    ${row(false, 'WhatsApp Business', 'Sending and receiving WhatsApp messages inside the app (comes with phase 8). Until then, the WhatsApp buttons open WhatsApp on your phone.', 'a WhatsApp Business Platform account (Meta) or an approved provider, and its access token.')}
+    ${row(drive, 'Google Drive (galleries)', 'Gallery photos and uploads live in your Google Drive.', 'connecting Drive above, under Google Drive.')}
+    ${row(sms, 'SMS (Arkesel)', 'Text messages for reminders and sign-in codes.', 'an Arkesel API key, under SMS above.')}
+  </div><p class="hint" style="margin-top:8px">Keys are kept as server secrets (environment variables), never in the app or the database.</p>`;
 }
 
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
@@ -4146,6 +4244,8 @@ function settings() {
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
     <section class="card mb"><h2>Gallery watermark <small>your logo or name on client photos</small></h2><div class="row" style="align-items:center;gap:10px"><span class="hint" style="flex:1;margin:0">${studioWm().on === 'Yes' ? `On · ${studioWm().wmType === 'image' ? 'your logo' : 'text'}${studioWm().wmDl === 'Yes' ? ' · also on web-size downloads' : ''}` : 'Off'}</span><button class="btn" id="swm">${ic('edit')}Edit watermark</button></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="intc"><h2>Integrations <small>email, phone notifications, WhatsApp, Drive, SMS</small></h2><div id="intb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="ntfc"><h2>Notifications and summaries <small>morning and Monday summaries, reminders</small></h2><div id="ntfb"></div></section>
     <section class="card mb" id="wlc"><h2>Website visitors and leads <small>privacy, and follow-up reminders</small></h2><div id="wlb"></div></section>
     <section class="card mb" id="galac"><h2>Gallery alerts <small>what clients do in their galleries</small></h2><div id="galab"></div></section>
     <section class="card mb" id="autoc"><h2>Automatic reminders <small>sent by SMS every morning at 8</small></h2><div id="autob"></div></section>
@@ -4160,6 +4260,8 @@ settings.after = () => {
   if ($('autoc')) autoCard();
   if ($('galac')) galAlertCard();
   if ($('wlc')) webLeadCard();
+  if ($('ntfc')) notifyCard();
+  if ($('intc')) integrationsCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   const shl = $('shl'); if (shl) shl.onclick = shirtSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;

@@ -1,6 +1,6 @@
-﻿// Offline support: the app opens without internet; what you add is saved on the
+// Offline support: the app opens without internet; what you add is saved on the
 // device and syncs when you're back online. Bump VERSION to force an update.
-const VERSION = 'js-v123';
+const VERSION = 'js-v124';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png', './letterhead.png', './logo-192.png'];
 
 self.addEventListener('install', e => {
@@ -30,5 +30,20 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.match(req).then(hit => {
     const net = fetch(req).then(r => { if (r.ok || r.type === 'opaque') { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); } return r; }).catch(() => hit);
     return hit || net;
+  }));
+});
+
+// Phone and computer notifications (Web Push): show them, and open the app at the right place when tapped.
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'jOsei Studio', { body: d.body || '', tag: d.tag || undefined, icon: './logo-192.png', badge: './icons/icon-192.png', data: { url: d.url || './#notif' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './#notif';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const w = list.find(c => c.url.startsWith(self.registration.scope));
+    if (w) { w.navigate(url).catch(() => {}); return w.focus(); }
+    return self.clients.openWindow(url);
   }));
 });
