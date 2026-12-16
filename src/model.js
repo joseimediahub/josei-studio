@@ -3,6 +3,7 @@
 // feedback and balance follow-ups on delivery, done dates filled in, and so on).
 import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './defaults.js';
 import { GCOLORS, GFONTS, GCOVERS, GGRIDS } from './gthemes.js';
+import { taskNotices, taskDone } from './tasks.js';
 import { SITE_TABS, bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
 // the public website's kinds-of-shoot pages an album or review can be placed on (empty = placed automatically)
 const WEB_TABS = [...SITE_TABS.map(t => [t.id, t.name]), ['none', 'Not on any page']];
@@ -13,7 +14,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], maint: ['MT-', 4, 'Maintenance'], refund: ['RFN-', 4, 'Refund'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'], venue: ['VN-', 3, 'Venue'], lform: ['LF-', 3, 'Contact form'], spost: ['SP-', 4, 'Social post'], paylink: ['PL-', 3, 'Payment link'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'], venue: ['VN-', 3, 'Venue'], lform: ['LF-', 3, 'Contact form'], spost: ['SP-', 4, 'Social post'], paylink: ['PL-', 3, 'Payment link'], notif: ['NT-', 5, 'Notification'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -27,7 +28,7 @@ export function canRead(access, kind) {
 export function canWrite(access, kind, isNew) {
   if (access === 'admin') return true;
   if (access === 'secretary') return kind !== 'rate';
-  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order'].includes(kind) || (kind === 'client' && isNew);
+  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order', 'notif'].includes(kind) || (kind === 'client' && isNew);
   return false;
 }
 export const seesMoney = access => access === 'admin' || access === 'secretary';
@@ -92,6 +93,7 @@ export class Model {
     if (kind === 'client' && !d.added) d.added = today;
     if (kind === 'booking' && !d.edate) d.edate = today;
     if (kind === 'followup' && !d.created) d.created = today;
+    if (kind === 'task') { if (!d.by) d.by = this.myName; if (!d.given) d.given = today; if (!d.status) d.status = 'Assigned'; }
     if (kind === 'payment' && !d.date) d.date = today;
     if (kind === 'expense' && !d.date) d.date = today;
     if (kind === 'maint' && !d.date) d.date = today;
@@ -141,7 +143,10 @@ export class Model {
         if (this.money(b).balance > 0) this.addFollowUp(b.client, 'Payment follow-up', 0, b.code);
       }
     }
-    if (kind === 'task' && ['Completed', 'Delivered'].includes(x.status) && !x.done) this.s.put('task', { ...x, done: today }, x.id);
+    if (kind === 'task') {
+      if (taskDone(x) && !x.done) this.s.put('task', { ...x, done: today }, x.id);
+      this.notify(taskNotices(prev, x, this.myName, this.officeNames()), x.id, 'task');
+    }
     if (kind === 'followup' && x.status === 'Done' && changed('status')) {
       if (!x.done) this.s.put('followup', { ...x, done: today }, x.id);
       if (x.client) this.touchClient(x.client);
@@ -150,6 +155,17 @@ export class Model {
     if (kind === 'maint' && x.status === 'Done' && !x.done) this.s.put('maint', { ...x, done: today }, x.id);
     if (kind === 'checkout' && x.returned === 'Yes' && !x.retdate) this.s.put('checkout', { ...x, retdate: today }, x.id);
     if (kind === 'payment' && x.booking) { const b = this.booking(x.booking); if (b && b.client) this.touchClient(b.client); }
+  }
+  get myName() { return (this.s.me && this.s.me.name) || ''; }
+  officeNames() { return (this.s.staff || []).filter(s => s.active && ['admin', 'secretary'].includes(s.access)).map(s => s.name); }
+  /** In-app notifications, one per person: [{to, title, body}] about record `ref`. */
+  notify(list, ref = '', type = '') {
+    const at = new Date().toISOString(), by = this.myName;
+    for (const n of list || []) if (n && n.to) this.s.put('notif', { to: n.to, title: n.title, body: n.body || '', ref, type, at, by, read: '', arch: '' });
+  }
+  /** My notifications, newest first (archived ones only when asked). */
+  myNotifs(name = this.myName, withArchived = false) {
+    return this.L('notif').filter(n => n.to === name && (withArchived ? true : !n.arch)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
   touchClient(id) { const c = this.client(id); if (c && c.lastc !== todayISO()) this.s.put('client', { ...c, lastc: todayISO() }, id); }
   ensureJob(b) {
@@ -364,9 +380,15 @@ export const FORMS = {
     ['receipt', 'Receipt kept?', 'yesno'], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   task: [
-    ['job', 'Job', 'pick', { items: 'job', wide: 1 }], ['task', 'Task', 'list:Task Types', { req: 1 }], ['who', 'Assigned to', 'staff'], ['due', 'Due date', 'date'],
-    ['status', 'Status', 'list:Task Status', { def: 'Not Started' }], ['prio', 'Priority', 'list:Priority', { def: 'Normal' }],
-    ['storage', 'Drive / hard drive'], ['link', 'File / delivery link', 'url'], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['title', 'What needs doing', 'text', { wide: 1, hint: 'e.g. Edit 40 photos from the Mensah wedding' }], ['task', 'Type of task', 'list:Task Types', { req: 1 }],
+    ['job', 'Job (optional)', 'pick', { items: 'job', wide: 1 }],
+    ['who', 'Lead person', 'staff', { req: 1 }], ['team', 'Also on this task', 'staffs', { wide: 1 }],
+    ['start', 'Start date', 'date'], ['due', 'Due date', 'date'], ['dtime', 'Due by (time)', 'time'], ['est', 'Estimated hours', 'num'],
+    ['prio', 'Priority', 'list:Priority', { def: 'Normal' }], ['status', 'Status', 'list:Task Status', { def: 'Assigned' }],
+    ['approve', 'Needs approval before it counts as done?', 'yesno', { def: 'No' }], ['progress', 'Progress (%)', 'select', { options: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(n => [n, n + '%']), def: 0 }],
+    ['loc', 'Location', 'text', { dl: 'jsvenues' }], ['gear', 'Equipment needed', 'text', { wide: 1 }],
+    ['desc', 'Instructions', 'area', { wide: 1 }], ['refs', 'Reference links or notes', 'area', { wide: 1, rows: 2 }],
+    ['storage', 'Drive / hard drive'], ['link', 'Files / delivery link', 'url'], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   followup: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['reason', 'Reason', 'list:Follow-up Reasons', { req: 1 }], ['due', 'Due date', 'date', { req: 1 }],

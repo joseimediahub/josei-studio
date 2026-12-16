@@ -24,6 +24,7 @@ import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
 import { ask, askText, choose } from './ask.js';
 import { askSheet } from './jobai.js';
+import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
 /* ---------- icons (24px line icons) ---------- */
 const P = {
@@ -69,7 +70,7 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
@@ -152,10 +153,10 @@ function shell() {
       <div class="search">${ic('search')}<input id="q" type="search" placeholder="Search clients, bookings, jobs, gear…" autocomplete="off" aria-label="Search"><div class="sres" id="sres" hidden></div></div>
       <div class="sync" id="sync"><span>…</span></div>
       <div style="position:relative"><button class="ib" id="skinb" aria-label="Colour theme" title="Colour theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.7-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg></button><div class="skinpop" id="skinpop" hidden></div></div>
-      <button class="ib" id="bell" aria-label="Needs attention">${ic('bell')}<b class="badge" id="bcount" hidden></b></button></div>
+      <button class="ib" id="bell" aria-label="Notifications" title="Notifications">${ic('bell')}<b class="badge" id="bcount" hidden></b></button></div>
       <main id="main"></main></div></div>
     <nav class="bnav" id="bnav"></nav>`;
-  $('bell').onclick = attentionSheet;
+  $('bell').onclick = () => notifSheet();
   applySkin(); wireMotion();
   const sp = $('skinpop');
   $('skinb').onclick = e => { e.stopPropagation(); sp.hidden = !sp.hidden; if (!sp.hidden) { sp.innerHTML = `<b style="display:block;margin:0 0 8px 4px;font-size:13px">Colour theme</b>${skinButtons()}`; wireSkins(sp, () => setTimeout(() => { sp.hidden = true; render(); }, 250)); } };
@@ -170,7 +171,7 @@ function chrome() {
   if (!$('snav')) return;
   const cur = { booking: 'bookings', client: 'clients', job: 'work', tasks: 'work', appts: 'calendar', dates: 'followups', rates: 'settings', more: 'more' }[view] || view;
   const att = attention();
-  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}${v === 'reminders' && att.inst.length ? `<span class="cnt">${att.inst.length}</span>` : ''}</button>`).join('');
+  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'mytasks' && att.mytasks ? `<span class="cnt">${att.mytasks}</span>` : ''}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}${v === 'reminders' && att.inst.length ? `<span class="cnt">${att.inst.length}</span>` : ''}</button>`).join('');
   const me = store.me;
   $('me').innerHTML = me ? `<div class="av">${initials(me.name)}</div><div><b>${esc(me.name)}</b><small>${esc(me.role || me.access)}</small></div><button id="so" aria-label="Sign out" title="Sign out">${ic('logout')}</button>` : '';
   $('bnav').innerHTML = [['home', 'Home', 'home'], ['bookings', 'Bookings', 'book'], ['+', '', 'plus'], ['work', 'Work', 'work'], ['more', 'More', 'more']]
@@ -178,7 +179,8 @@ function chrome() {
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   const add = document.querySelector('[data-add]'); if (add) add.onclick = addMenu;
   const so = $('so'); if (so) so.onclick = signOut;
-  const n = att.total; $('bcount').hidden = !n; $('bcount').textContent = n > 99 ? '99+' : n;
+  const unread = myUnread(); newNotifAlerts(unread);
+  const n = att.total + unread.length; $('bcount').hidden = !n; $('bcount').textContent = n > 99 ? '99+' : n;
 }
 async function signOut() { if (!await ask('Sign out of jOsei Studio on this device?')) return; await store.signOut(); signInScreen(); }
 
@@ -199,7 +201,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, mytasks: myTasksView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -238,6 +240,8 @@ function openRecord(id) {
   if (k === 'quest') return questSheet(id);
   if (k === 'vr') return go('vr', id);
   if (k === 'equipment') return eqSheet(id);
+  if (k === 'task') return taskSheet(id);
+  if (k === 'notif') { const n = M.get(id); return n && n.ref ? openRecord(n.ref) : notifSheet(); }
   edit(k, id);
 }
 function quickSet(id, k, v) {
@@ -250,26 +254,15 @@ function quickSet(id, k, v) {
 function attention() {
   const t = today(), S = M.S, mine = store.me ? store.me.name : '';
   const jobs = M.L('job').filter(j => !JOB_DONE.includes(j.status)).map(j => ({ j, due: M.jobDue(j) })).filter(x => okDate(x.due) && daysBetween(t, x.due) <= S.dueSoon);
-  const tasks = M.L('task').filter(x => !['Completed', 'Delivered'].includes(x.status) && okDate(x.due) && x.due <= addDays(t, 1) && (!mine || !x.who || x.who === mine || A() !== 'staff'));
+  const tasks = M.L('task').filter(x => !taskDone(x) && okDate(x.due) && x.due <= addDays(t, 1) && (!mine || !people(x).length || isMine(x, mine) || A() !== 'staff'));
+  const mytasks = M.L('task').filter(x => isMine(x, mine) && !taskDone(x) && (isOverdue(x) || x.due === t || tStatus(x) === 'Needs Correction')).length;
   const fus = M.L('followup').filter(f => ['Open', 'Rescheduled', 'No Response'].includes(f.status) && okDate(f.due) && f.due <= t);
   const cos = M.L('checkout').filter(c => checkoutState(c, t) === 'Overdue');
   const appts = M.L('appt').filter(a => a.status === 'Scheduled' && (a.date === t || a.date === addDays(t, 1)));
   const ord = M.L('order').filter(o => o.status === 'New').length;
   const inst = money() ? M.dueInstalments(t).filter(x => ['overdue', 'today'].includes(x.r.state)) : [];
-  return { jobs, tasks, fus, cos, appts, inst, fu: fus.length, ord, total: ord + jobs.length + tasks.length + fus.length + cos.length + appts.length + inst.length };
+  return { jobs, tasks, fus, cos, appts, inst, mytasks, fu: fus.length, ord, total: ord + jobs.length + tasks.length + fus.length + cos.length + appts.length + inst.length };
 }
-function attentionSheet() {
-  const a = attention();
-  open(`<div class="sh"><h2>Needs attention</h2><button class="x" data-close aria-label="Close">×</button></div>
-    ${a.total ? '' : '<p class="empty">All clear. Nothing due right now.</p>'}
-    ${a.appts.length ? `<h2 class="mb">Appointments</h2><div class="list mb">${a.appts.map(apptLi).join('')}</div>` : ''}
-    ${a.jobs.length ? `<h2 class="mb">Deliveries due</h2><div class="list mb">${a.jobs.map(x => jobLi(x.j)).join('')}</div>` : ''}
-    ${a.tasks.length ? `<h2 class="mb">Tasks due</h2><div class="list mb">${a.tasks.map(taskLi).join('')}</div>` : ''}
-    ${a.inst.length ? `<h2 class="mb">Payments due</h2><div class="list mb">${a.inst.map(instLi).join('')}</div>` : ''}
-    ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
-    ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list">${a.cos.map(coLi).join('')}</div>` : ''}`, s => wire(s));
-}
-
 /* ---------- search ---------- */
 function searchResults() {
   const q = query.trim().toLowerCase(), box = $('sres');
@@ -308,11 +301,11 @@ function jobLi(j) {
     <div class="r">${chip(statusCls(j.status), j.status)}${JOB_DONE.includes(j.status) ? '' : stateChip(st)}</div></button>`;
 }
 function taskLi(x) {
-  const j = M.job(x.job), b = j && M.booking(j.booking), st = dueState(x.due, ['Completed', 'Delivered'].includes(x.status), today(), M.S.dueSoon);
-  const done = ['Completed', 'Delivered'].includes(x.status);
-  return `<div class="li" data-row="task"><button class="actv" data-set="${x.id}|status|${done ? 'In Progress' : 'Completed'}" aria-label="${done ? 'Mark not done' : 'Mark done'}" title="${done ? 'Mark not done' : 'Mark done'}" style="border:0${done ? ';background:var(--greenL);color:var(--green)' : ''}">${ic(done ? 'check' : 'task')}</button>
-    <div class="m" data-open="${x.id}" style="cursor:pointer"><b>${esc(x.task)}${b ? ' · ' + esc(cname(b.client)) : ''}</b><small>${esc([x.code, x.who, x.status, x.prio !== 'Normal' ? x.prio : ''].filter(Boolean).join(' · '))}</small></div>
-    <div class="r">${stateChip(st)}</div></div>`;
+  const j = M.job(x.job), b = j && M.booking(j.booking), done = taskDone(x), s2 = shownStatus(x);
+  const st = dueState(x.due, done, today(), M.S.dueSoon), pp = people(x), prog = done ? 0 : num(x.progress);
+  return `<div class="li" data-row="task" data-find="${esc(pp.join(' ') + ' ' + (x.task || ''))}"><span class="actv"${done ? ' style="background:var(--greenL);color:var(--green)"' : ''}>${ic(done ? 'check' : 'task')}</span>
+    <div class="m" data-open="${x.id}" style="cursor:pointer"><b>${esc(taskLabel(x))}${b ? ' · ' + esc(cname(b.client)) : ''}</b><small>${esc([x.title ? x.task : '', pp.join(', '), x.due && 'due ' + dayLabel(x.due) + (x.dtime ? ' ' + timeLabel(x.dtime) : ''), x.prio && x.prio !== 'Normal' ? x.prio : ''].filter(Boolean).join(' · '))}</small>${prog ? `<span class="tbar" title="${prog}% done"><i style="width:${Math.min(100, prog)}%"></i></span>` : ''}</div>
+    <div class="r">${s2 === 'Overdue' ? chip('c-red', st[0] === 'overdue' ? st[1] : 'Overdue') : chip(TASK_CLS[s2] || '', s2) + (!done && ['today', 'soon'].includes(st[0]) ? stateChip(st) : '')}</div></div>`;
 }
 function fuLi(f) {
   const c = M.client(f.client), st = dueState(f.due, f.status === 'Done', today(), M.S.dueSoon);
@@ -460,12 +453,12 @@ function home() {
   const openJobs = M.L('job').filter(j => !JOB_DONE.includes(j.status));
   const eq = M.L('equipment'), cos = M.L('checkout'), free = eq.filter(e => eqStat(e, cos, t).free).length;
   const att = attention();
-  const myTasks = M.L('task').filter(x => !['Completed', 'Delivered'].includes(x.status) && (A() !== 'staff' || x.who === me.name)).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
+  const myTasks = M.L('task').filter(x => !taskDone(x) && (A() !== 'staff' || isMine(x, me.name))).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
   const special = specialDays(M.L('client'), M.L('date'), t, S.specialDays);
   const cold = M.L('client').filter(c => c.active !== 'Inactive').map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.since !== null && x.s.since >= S.notContacted).sort((a, b) => b.s.since - a.s.since);
-  const activity = [...store.rows.values()].filter(r => r.updated_at && !r.deleted && canRead(A(), r.kind)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
+  const activity = [...store.rows.values()].filter(r => r.updated_at && !r.deleted && r.kind !== 'notif' && canRead(A(), r.kind)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
   const hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-  const staffLoad = M.staffNames().map(n => ({ n, jobs: openJobs.filter(j => [j.photog, j.videog, j.editor].includes(n)).length, tasks: M.L('task').filter(x => x.who === n && !['Completed', 'Delivered'].includes(x.status)).length })).filter(x => x.jobs || x.tasks);
+  const staffLoad = M.staffNames().map(n => ({ n, jobs: openJobs.filter(j => [j.photog, j.videog, j.editor].includes(n)).length, tasks: M.L('task').filter(x => isMine(x, n) && !taskDone(x)).length })).filter(x => x.jobs || x.tasks);
 
   const stat = (go2, icon, cls, label, value, foot, em) => `<button class="stat" data-go="${go2}"><div class="t"><span class="ico ${cls}">${ic(icon)}</span><div><div class="l">${label}</div><div class="v">${value}</div></div></div><div class="f">${foot}${em || ''}</div></button>`;
   const actLabel = r => { const d = r.data || {}, k = r.kind; const who = store.who(r.updated_by) || 'Someone'; const name = k === 'booking' ? `${d.code} · ${cname(d.client)}` : k === 'client' ? d.name : k === 'payment' ? `${d.code} · ${fmt(d.amount)}` : k === 'task' ? d.task : k === 'equipment' ? d.name : d.code || d.name || d.title || ''; return [`${KINDS[k] ? KINDS[k][2] : k}: ${name}`, `${who} · ${ago(r.updated_at)}`]; };
@@ -491,7 +484,7 @@ function home() {
     </div>
     <div class="grid g2 mb">
       ${card('Deliveries due', listOr(openJobs.map(j => ({ j, d: M.jobDue(j) })).filter(x => okDate(x.d)).sort((a, b) => a.d.localeCompare(b.d)).map(x => x.j), jobLi, 'No open jobs.', 6), `<button class="more" data-go="work">All jobs</button>`)}
-      ${card(A() === 'staff' ? 'My tasks' : 'Tasks', listOr(myTasks, taskLi, 'No open tasks.', 6), `<button class="more" data-go="work" data-arg="">All tasks</button>`)}
+      ${card(A() === 'staff' ? 'My tasks' : 'Tasks', listOr(myTasks, taskLi, 'No open tasks.', 6), `<button class="more" data-go="mytasks">${A() === 'staff' ? 'My tasks' : 'All tasks'}</button>`)}
     </div>
     ${money() && owing.length ? `<div class="mb">${card('Who owes us', `<div class="list">${owing.slice(0, 6).map(({ b, m }) => { const c = M.clientOf(b); const wa = c ? M.wa(c, M.reminderText(b)) : ''; return `<div class="li"><div class="av">${initials(c && c.name)}</div><div class="m" data-open="${b.id}" style="cursor:pointer"><b>${esc(c ? c.name : '')}</b><small>${esc([b.code, b.service, b.sdate && dayLabel(b.sdate)].filter(Boolean).join(' · '))}</small></div><div class="r"><b>${fmt(m.balance)}</b>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">Remind</a>` : ''}</div></div>`; }).join('')}</div>`, `<small>${fmt(owed)} in total</small>`)}</div>` : ''}
     <div class="grid g2 mb">
@@ -813,7 +806,8 @@ function work() {
     const js = M.L('job').filter(j => g === 'done' ? JOB_DONE.includes(j.status) : !JOB_DONE.includes(j.status)).map(j => ({ j, d: M.jobDue(j) })).sort((a, b) => g === 'done' ? String(b.d).localeCompare(String(a.d)) : String(a.d || '9').localeCompare(String(b.d || '9'))).map(x => x.j);
     return head + `<section class="card">${filt('job', 'Search jobs…')}${listOr(js, jobLi, 'No jobs here.')}</section>`;
   }
-  const ts = M.L('task').filter(x => (g === 'mine' ? x.who === me : true)).sort((a, b) => (['Completed', 'Delivered'].includes(a.status) - ['Completed', 'Delivered'].includes(b.status)) || String(a.due || '9').localeCompare(String(b.due || '9')));
+  if (g === 'mine') { tabs.wk = 'jobs'; setTimeout(() => go('mytasks')); return head; }
+  const ts = M.L('task').sort((a, b) => (taskDone(a) - taskDone(b)) || String(a.due || '9').localeCompare(String(b.due || '9')));
   return head + `<section class="card">${filt('task', 'Search tasks…')}${listOr(ts, taskLi, g === 'mine' ? 'Nothing assigned to you.' : 'No tasks yet.')}</section>`;
 }
 
@@ -844,6 +838,134 @@ jobView.after = () => {
   const n1 = $('newct'); if (n1) n1.onclick = () => newContract(arg);
   const n2 = $('newqn'); if (n2) n2.onclick = () => newQuest(arg);
 };
+
+/* ==========================================================
+   Tasks: one task (steps, timer, comments, history) and My tasks
+   ========================================================== */
+const office = () => ['admin', 'secretary'].includes(A());
+const whenAt = iso => iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+function taskStep(id, act, note = '') {
+  const x = M.get(id); if (!x) return;
+  if (!can('task')) return toast("Your role can't change tasks.", 'error');
+  M.save('task', id, taskAct(x, act, { by: store.me.name, note }));
+  toast({ ack: 'Marked as seen', start: 'Started. The timer is running.', resume: 'Timer running again', pause: 'Paused', submit: 'Sent for approval', complete: 'Task complete', approve: 'Approved', correct: 'Sent back for corrections', cancel: 'Task cancelled', reopen: 'Task reopened' }[act] || 'Saved', 'ok');
+}
+function taskSheet(id) {
+  const x = M.get(id); if (!x) return toast('That task was deleted.', 'error');
+  const me = store.me.name, s2 = shownStatus(x), acts = can('task') ? taskActions(x, me, office()) : [];
+  const j = M.job(x.job), b = j && M.booking(j.booking), secs = worked(x), running = !!(x.timer && x.timer.from);
+  const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  const others = people(x).filter(n => n !== x.who);
+  const canProg = can('task') && !taskDone(x) && (isMine(x, me) || office());
+  open(`<div class="sh"><h2>${esc(taskLabel(x))}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb">${chip(TASK_CLS[s2] || '', s2)}${x.prio && x.prio !== 'Normal' ? chip(x.prio === 'Urgent' ? 'c-red' : 'c-amber', x.prio) : ''}${running ? chip('c-purple', '⏱ timer running') : ''}<small class="hint">${esc(x.code || '')}</small></div>
+    ${x.fix && tStatus(x) === 'Needs Correction' ? `<p class="note"><b>Corrections asked:</b> ${esc(x.fix)}</p>` : ''}
+    ${acts.length ? `<div class="row mb">${acts.map(a => `<button class="btn${['start', 'resume', 'complete', 'approve', 'submit', 'ack'].includes(a) ? ' pri' : a === 'cancel' ? ' del' : ''}" data-tact="${a}">${ACT_LABEL[a]}</button>`).join('')}</div>` : ''}
+    ${canProg ? `<label class="fld mb"><span>Progress: <b id="tpv">${num(x.progress)}%</b></span><input type="range" id="tprog" min="0" max="100" step="10" value="${num(x.progress)}"></label>` : num(x.progress) ? `<span class="tbar mb"><i style="width:${num(x.progress)}%"></i></span>` : ''}
+    <div class="det">${D('Type', x.task)}${D('Lead', x.who)}${D('Also on it', others.join(', '))}${D('Given by', x.by)}${D('Given on', x.given && dayLabel(x.given))}${D('Start', x.start && dayLabel(x.start))}${D('Due', x.due && dayLabel(x.due, true) + (x.dtime ? ' by ' + timeLabel(x.dtime) : ''))}${D('Estimated', x.est ? x.est + ' h' : '')}${D('Time worked', secs ? hm(secs) + (running ? ' so far' : '') : '')}${D('Job', j && `${j.code}${b ? ' · ' + cname(b.client) : ''}`)}${D('Location', x.loc)}${D('Equipment needed', x.gear)}${D('Needs approval', x.approve === 'Yes' ? 'Yes' : '')}${D('Approved by', x.okby)}${D('Seen by', Object.keys(x.ack || {}).join(', '))}</div>
+    ${x.desc ? `<p class="note" style="white-space:pre-wrap"><b>Instructions</b><br>${esc(x.desc)}</p>` : ''}
+    ${x.refs ? `<p class="note" style="white-space:pre-wrap"><b>References</b><br>${esc(x.refs)}</p>` : ''}
+    ${x.link ? `<p style="margin:10px 0"><a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${ic('link')} Files</a>${x.storage ? ` <small class="hint">· ${esc(x.storage)}</small>` : ''}</p>` : ''}
+    <h3 class="tsub">Comments</h3>
+    <div class="tcom">${(x.comments || []).map(c => `<div><b>${esc(c.by)}</b> <small>${esc(whenAt(c.at))}</small><p>${esc(c.text)}</p></div>`).join('') || '<p class="hint">No comments yet.</p>'}</div>
+    ${can('task') ? `<div class="row" style="margin-top:8px"><input id="tcin" placeholder="Write a comment or question…" style="flex:1;min-width:0" aria-label="Comment"><button class="btn" id="tcgo">Send</button></div>` : ''}
+    ${(x.log || []).length ? `<details style="margin-top:14px"><summary>History (${x.log.length})</summary><div class="tlog">${[...x.log].reverse().map(h => `<div><small>${esc(whenAt(h.at))}</small> <b>${esc(h.by || '')}</b> ${esc(h.text)}</div>`).join('')}</div></details>` : ''}
+    <div class="fa">${j ? `<button class="btn l" data-go="job" data-arg="${j.id}">Open job</button>` : ''}${can('task') ? `<button class="btn" id="tedit">${ic('edit')}Edit</button>` : ''}<button class="btn" data-close>Close</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b2 => b2.onclick = close);
+    wire(sh);
+    sh.querySelectorAll('[data-tact]').forEach(btn => btn.onclick = async () => {
+      const a = btn.dataset.tact; let note = '';
+      if (a === 'correct') { note = await askText('What needs correcting?'); if (note === null || note === undefined) return; }
+      if (a === 'cancel' && !await ask('Cancel this task? Everyone on it is told.')) return;
+      taskStep(id, a, note); taskSheet(id);
+    });
+    const r = $('tprog'); if (r) { r.oninput = () => { $('tpv').textContent = r.value + '%'; }; r.onchange = () => { M.save('task', id, { progress: +r.value }); toast(`Progress ${r.value}%`, 'ok'); }; }
+    const send = () => { const t = $('tcin').value.trim(); if (!t) return; M.save('task', id, addComment(M.get(id), { by: store.me.name, text: t })); taskSheet(id); };
+    const go2 = $('tcgo'); if (go2) { go2.onclick = send; $('tcin').onkeydown = e => { if (e.key === 'Enter') send(); }; }
+    const te = $('tedit'); if (te) te.onclick = () => edit('task', id, {}, () => taskSheet(id));
+  });
+}
+
+function myTasksView() {
+  const me = store.me.name, t = today(), now = localNow();
+  const who = office() ? (tabs.mtwho || me) : me, g = tabs.mt || 'today', vw = tabs.mtv || 'list';
+  const mine = M.L('task').filter(x => who === '*' || isMine(x, who));
+  const live = mine.filter(x => !taskDone(x)), byDue = (a, b) => String((a.due || '9') + (a.dtime || '')).localeCompare(String((b.due || '9') + (b.dtime || '')));
+  const late = live.filter(x => isOverdue(x, now)).sort(byDue);
+  const appr = live.filter(x => tStatus(x) === 'Awaiting Approval').sort(byDue);
+  const rest = live.filter(x => !isOverdue(x, now) && tStatus(x) !== 'Awaiting Approval');
+  const todayL = rest.filter(x => !x.due || x.due <= t || ['In Progress', 'Paused', 'Needs Correction'].includes(tStatus(x))).sort(byDue);
+  const soon = rest.filter(x => !todayL.includes(x)).sort(byDue);
+  const done = mine.filter(taskDone).sort((a, b) => String(b.done || '').localeCompare(String(a.done || ''))).slice(0, 60);
+  const G = { today: [...late, ...todayL], upcoming: soon, overdue: late, approval: appr, done };
+  const n = l => l.length ? ` <small>${l.length}</small>` : '';
+  const ppl = [['', me + ' (me)'], ['*', 'Everyone'], ...M.staffNames().filter(x => x !== me).map(x => [x, x])];
+  const head = `<div class="ph"><div><h1>${who === me ? 'My tasks' : who === '*' ? 'Everyone’s tasks' : esc(who) + '’s tasks'}</h1><p class="sub">${live.length} open · ${late.length} overdue · ${todayL.length} more for today</p></div>
+    <div class="row">${office() ? `<select id="mtwho" aria-label="Whose tasks">${ppl.map(([v, l]) => `<option value="${esc(v)}"${(v || me) === who ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}${can('task', true) ? `<button class="btn pri" data-new="task"${who !== '*' && who !== me ? ` data-preset='${esc(JSON.stringify({ who }))}'` : ''}>${ic('plus')}Task</button>` : ''}</div></div>
+    <div class="seg mb" role="group" aria-label="View" style="max-width:340px">${[['list', 'List'], ['board', 'Board'], ['cal', 'Week']].map(([v, l]) => `<button data-tab="mtv:${v}" aria-pressed="${vw === v}">${l}</button>`).join('')}</div>`;
+  if (vw === 'board') {
+    const cols = TASK_FLOW.filter(s => s !== 'Cancelled'), old = addDays(t, -14);
+    const card2 = x => { const s2 = shownStatus(x, now); return `<button class="bcard" data-open="${x.id}" style="cursor:pointer"><b>${esc(taskLabel(x))}</b><small>${esc([people(x).join(', '), x.due && 'due ' + dayLabel(x.due)].filter(Boolean).join(' · '))}</small>${s2 === 'Overdue' ? '<span class="bq" style="background:#fdecea;color:#9b1c1c">Overdue</span>' : ''}${num(x.progress) && !taskDone(x) ? `<span class="tbar"><i style="width:${num(x.progress)}%"></i></span>` : ''}</button>`; };
+    return head + `<div class="board">${cols.map(s => { const l = mine.filter(x => tStatus(x) === s && !(s === 'Completed' && String(x.done || '') < old)).sort(byDue); return `<section class="bcol"><h3>${esc(s)} <small>${l.length}</small></h3>${l.map(card2).join('')}</section>`; }).join('')}</div>`;
+  }
+  if (vw === 'cal') {
+    const off = +(tabs.mtwk || 0), w0 = addDays(weekStart(t), off * 7), days = [...Array(7)].map((_, i) => addDays(w0, i));
+    const on = d => mine.filter(x => x.due === d || (!x.due && x.start === d)).sort(byDue);
+    return head + `<div class="row mb"><button class="btn sm" data-tab="mtwk:${off - 1}">← Week before</button><button class="btn sm" data-tab="mtwk:0">This week</button><button class="btn sm" data-tab="mtwk:${off + 1}">Next week →</button></div>
+      <div class="tweek">${days.map(d => `<section class="${d === t ? 'now' : ''}"><h3>${esc(dayLabel(d))}</h3>${on(d).map(x => { const s2 = shownStatus(x, now); return `<button class="bcard" data-open="${x.id}" style="cursor:pointer"><b>${esc(taskLabel(x))}</b><small>${esc([x.dtime && timeLabel(x.dtime), people(x).join(', ')].filter(Boolean).join(' · '))}</small><span class="chip ${TASK_CLS[s2] || ''}" style="margin-top:4px">${esc(s2)}</span></button>`; }).join('') || '<p class="hint">Nothing due</p>'}</section>`).join('')}</div>`;
+  }
+  return head + tabBar('mt', [['today', 'Today' + n(G.today)], ['upcoming', 'Upcoming' + n(soon)], ['overdue', 'Overdue' + n(late)], ['approval', 'Awaiting approval' + n(appr)], ['done', 'Completed']], 'today')
+    + `<section class="card">${filt('task', 'Search tasks…')}${listOr(G[g] || G.today, taskLi, { today: 'Nothing for today. 🎉', upcoming: 'Nothing coming up.', overdue: 'Nothing overdue.', approval: 'Nothing waiting for approval.', done: 'Nothing completed yet.' }[g] || 'No tasks.')}</section>`;
+}
+myTasksView.after = () => { const s = $('mtwho'); if (s) s.onchange = () => { tabs.mtwho = s.value; render(); }; };
+
+/* ==========================================================
+   Notification centre (the bell): messages for me, and what is due now
+   ========================================================== */
+const myUnread = () => (store.me ? M.myNotifs(store.me.name).filter(n => !n.read) : []);
+let seenNotifs = null;
+/** A new notification while the app is open: a toast, and a desktop/phone alert when the app is in the background and alerts are on. */
+function newNotifAlerts(unread) {
+  const ids = new Set(unread.map(n => n.id));
+  if (seenNotifs) {
+    const fresh = unread.filter(n => !seenNotifs.has(n.id) && Date.now() - Date.parse(n.at) < 10 * 60e3);
+    if (fresh.length) {
+      toast(fresh.length === 1 ? `🔔 ${fresh[0].title}` : `🔔 ${fresh.length} new notifications`);
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') fresh.slice(0, 3).forEach(n => { try { new Notification(n.title, { body: n.body || '', icon: './logo-192.png', tag: n.id }); } catch { /* not allowed here */ } });
+    }
+  }
+  seenNotifs = ids;
+}
+function notifSheet(tab) {
+  const me = store.me.name, all = M.myNotifs(me, true), live = all.filter(n => !n.arch), unread = live.filter(n => !n.read);
+  const a = attention(), g = tab || (unread.length || !a.total ? 'mine' : 'due');
+  const f = tabs.nf || 'all', shown = g === 'arch' ? all.filter(n => n.arch).slice(0, 100) : (f === 'unread' ? unread : live).slice(0, 150);
+  const li = n => `<div class="li nli${n.read ? '' : ' unread'}"><span class="actv">${ic(n.type === 'task' ? 'task' : 'bell')}</span><div class="m" data-nopen="${n.id}" style="cursor:pointer"><b>${esc(n.title)}</b><small>${esc([n.body, n.by && !String(n.body).includes(n.by) ? 'from ' + n.by : '', ago(n.at)].filter(Boolean).join(' · '))}</small></div>
+    <div class="r row"><button class="btn sm" data-nread="${n.id}" title="${n.read ? 'Mark as unread' : 'Mark as read'}">${n.read ? 'Unread' : 'Read'}</button>${g === 'arch' ? '' : `<button class="btn sm" data-narch="${n.id}" title="Archive" aria-label="Archive">${ic('archive')}</button>`}</div></div>`;
+  const tb = [['mine', `For you${unread.length ? ' <small>' + unread.length + '</small>' : ''}`], ['due', `Due now${a.total ? ' <small>' + a.total + '</small>' : ''}`], ['arch', 'Archived']];
+  const canAlert = 'Notification' in window && Notification.permission === 'default';
+  open(`<div class="sh"><h2>Notifications</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="tabs" role="group">${tb.map(([v, l]) => `<button data-ntab="${v}" aria-pressed="${g === v}">${l}</button>`).join('')}</div>
+    ${g === 'due' ? `${a.total ? '' : '<p class="empty">All clear. Nothing due right now.</p>'}
+      ${a.appts.length ? `<h2 class="mb">Appointments</h2><div class="list mb">${a.appts.map(apptLi).join('')}</div>` : ''}
+      ${a.jobs.length ? `<h2 class="mb">Deliveries due</h2><div class="list mb">${a.jobs.map(x => jobLi(x.j)).join('')}</div>` : ''}
+      ${a.tasks.length ? `<h2 class="mb">Tasks due</h2><div class="list mb">${a.tasks.map(taskLi).join('')}</div>` : ''}
+      ${a.inst.length ? `<h2 class="mb">Payments due</h2><div class="list mb">${a.inst.map(instLi).join('')}</div>` : ''}
+      ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
+      ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list">${a.cos.map(coLi).join('')}</div>` : ''}`
+    : `${g === 'mine' ? `<div class="row mb" style="justify-content:space-between"><div class="seg" role="group" style="min-width:180px">${[['all', 'All'], ['unread', 'Unread']].map(([v, l]) => `<button data-nf="${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>${unread.length ? '<button class="btn sm" id="nall">Mark all read</button>' : ''}</div>` : ''}
+      ${canAlert && g === 'mine' ? `<p class="note mb">Get an alert on this device when something new comes in while the app is in the background. <button class="btn sm" id="nperm">Turn on alerts</button></p>` : ''}
+      ${shown.length ? `<div class="list">${shown.map(li).join('')}</div>` : `<p class="empty">${g === 'arch' ? 'Nothing archived.' : f === 'unread' ? 'No unread notifications.' : 'No notifications yet. When someone gives you a task, comments, or asks for corrections, it shows here.'}</p>`}`}`, sh => {
+    wire(sh);
+    sh.querySelectorAll('[data-ntab]').forEach(b => b.onclick = () => notifSheet(b.dataset.ntab));
+    sh.querySelectorAll('[data-nf]').forEach(b => b.onclick = () => { tabs.nf = b.dataset.nf; notifSheet('mine'); });
+    sh.querySelectorAll('[data-nread]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = M.get(b.dataset.nread); M.save('notif', n.id, { read: n.read ? '' : new Date().toISOString() }); notifSheet(g); });
+    sh.querySelectorAll('[data-narch]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = M.get(b.dataset.narch); M.save('notif', n.id, { arch: new Date().toISOString(), read: n.read || new Date().toISOString() }); notifSheet(g); });
+    sh.querySelectorAll('[data-nopen]').forEach(b => b.onclick = () => { const n = M.get(b.dataset.nopen); if (!n.read) M.save('notif', n.id, { read: new Date().toISOString() }); if (n.ref && kindOf(n.ref)) { close(); openRecord(n.ref); } else notifSheet(g); });
+    const na = $('nall'); if (na) na.onclick = () => { const at = new Date().toISOString(); unread.forEach(n => M.save('notif', n.id, { read: at })); notifSheet('mine'); };
+    const np = $('nperm'); if (np) np.onclick = async () => { try { await Notification.requestPermission(); } catch { /* old browser */ } notifSheet('mine'); };
+  });
+}
 
 /* ==========================================================
    Contracts (e-sign) and questionnaires
@@ -942,7 +1064,7 @@ function calEvents(from, to) {
   for (const b of M.L('booking')) if (inR(b.sdate) && !['Cancelled', 'Lost'].includes(b.status)) ev.push({ d: b.sdate, k: 'book', t: `${timeLabel(b.stime) ? timeLabel(b.stime) + ' ' : ''}${cname(b.client)} · ${b.service || ''}`, id: b.id });
   for (const j of M.L('job')) { const d = M.jobDue(j); if (inR(d) && !JOB_DONE.includes(j.status)) { const b = M.booking(j.booking); ev.push({ d, k: 'job', t: `Delivery: ${b ? cname(b.client) : j.code}`, id: j.id }); } }
   for (const a of M.L('appt')) if (inR(a.date) && a.status !== 'Cancelled') ev.push({ d: a.date, k: 'appt', t: `${timeLabel(a.time) ? timeLabel(a.time) + ' ' : ''}${a.title || a.type}`, id: a.id });
-  for (const x of M.L('task')) if (inR(x.due) && !['Completed', 'Delivered'].includes(x.status)) ev.push({ d: x.due, k: 'task', t: `${x.task}${x.who ? ' · ' + x.who : ''}`, id: x.id });
+  for (const x of M.L('task')) if (inR(x.due) && !taskDone(x)) ev.push({ d: x.due, k: 'task', t: `${taskLabel(x)}${people(x).length ? ' · ' + people(x).join(', ') : ''}`, id: x.id });
   for (const co of M.L('checkout')) if (inR(co.due) && co.returned !== 'Yes') { const e = M.get(co.equip); ev.push({ d: co.due, k: 'co', t: `Gear back: ${e ? e.name : ''}`, id: co.id }); }
   return ev.sort((a, b) => a.t.localeCompare(b.t));
 }
@@ -1876,7 +1998,7 @@ function docSheet(type, bookingId, paymentId) {
 function trashView() {
   if (A() !== 'admin') return `<div class="card"><h1>Not available</h1><p class="sub">The recycle bin is for the admin.</p></div>`;
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const hide = ['gstat', 'paylog', 'remlog', 'visitor'];
+  const hide = ['gstat', 'paylog', 'remlog', 'visitor', 'notif'];
   const l = [...store.rows.values()].filter(r => r.deleted && !hide.includes(r.kind) && KINDS[r.kind] && String(r.updated_at) >= since).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   const label = r => { const d = r.data || {}; return [d.code, r.kind === 'booking' ? cname(d.client) : d.name || d.title || d.task || d.desc || ''].filter(Boolean).join(' · ') || KINDS[r.kind][2]; };
   return `<div class="ph"><div><h1>Recycle bin</h1><p class="sub">Things deleted in the last 30 days. Put one back and it returns exactly as it was.</p></div></div>
@@ -4046,7 +4168,8 @@ function edit(kind, id, preset = {}, after) {
   if (isNew && kind === 'checkout' && !v.out) v.out = today();
   if (isNew && kind === 'followup' && !v.due) v.due = today();
   if (isNew && kind === 'appt' && !v.date) v.date = today();
-  if (isNew && ['booking', 'task'].includes(kind) && !v.staff && A() === 'staff') v.staff = store.me.name;
+  if (isNew && kind === 'booking' && !v.staff && A() === 'staff') v.staff = store.me.name;
+  if (isNew && kind === 'task' && !v.who && A() === 'staff') v.who = store.me.name;
   const fields = formFields(kind).map(f => f[2] === 'pick' ? [f[0], f[1], f[2], { ...f[3], items: M.pickItems(f[3].items) }] : f);
   const c = { ...ctx(), readOnly: ro };
   const newClient = kind === 'booking' && isNew && !v.client;

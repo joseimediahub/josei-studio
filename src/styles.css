@@ -2098,3 +2098,13 @@ body.gvx-on{overflow:hidden}
 .cgproof i::before{content:'';width:24cqw;aspect-ratio:480/347;background:url('./preview-mark.png') center/contain no-repeat;margin-bottom:.2em}
 .cgproof small{font-size:.48em;font-weight:500;letter-spacing:.04em}
 .cg-proof img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+/* tasks and notifications */
+.tbar{display:block;height:5px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:6px;max-width:220px}.tbar i{display:block;height:100%;background:var(--brand)}
+.tsub{font-size:14px;margin:16px 0 6px}
+.tcom>div{border-bottom:1px solid var(--line);padding:7px 0}.tcom small,.tlog small{color:var(--mute)}.tcom p{margin:3px 0 0;white-space:pre-wrap}
+.tlog{font-size:13px;margin-top:6px}.tlog>div{padding:3px 0}
+.ppl{display:flex;flex-wrap:wrap;gap:6px 14px;padding:6px 0}.ppl label{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500}
+.tweek{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px}
+.tweek section{background:var(--soft,#f6f4f8);border-radius:12px;padding:8px;min-height:110px}.tweek section.now{outline:2px solid var(--brand)}
+.tweek h3{font-size:13px;margin:2px 2px 8px}
+.nli.unread{background:color-mix(in srgb,var(--brand) 7%,transparent);border-radius:10px}.nli.unread b::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--brand);margin-right:6px;vertical-align:1px}

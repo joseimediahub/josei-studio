@@ -51,6 +51,8 @@ export function field(f, v, ctx) {
   if (type === 'select') return wrap(`<select name="${k}"${ro}>${opts(o.options || [], val)}</select>`);
   if (type === 'yesno') return wrap(`<select name="${k}"${ro}>${opts(['Yes', 'No'], val)}</select>`);
   if (type === 'staff') return wrap(`<select name="${k}"${ro}>${opts(ctx.staffNames, val)}</select>`);
+  if (type === 'staffs') { const cur = Array.isArray(val) ? val : String(val || '').split(',').map(x => x.trim()).filter(Boolean);
+    return `<div class="fld${o.wide ? ' wide' : ''}" data-f="${k}"><span>${esc(label)}${req}</span><div class="ppl">${[...new Set([...ctx.staffNames, ...cur])].map(n => `<label><input type="checkbox" name="${k}" value="${esc(n)}"${cur.includes(n) ? ' checked' : ''}${ro}>${esc(n)}</label>`).join('') || '<small class="hint">No team members yet</small>'}</div>${hint}</div>`; }
   if (type === 'area') return wrap(`<textarea name="${k}" rows="${o.rows || 3}"${ro}>${esc(val)}</textarea>`);
   if (type === 'pick') {
     const cur = (o.items || []).find(x => x.id === val);
@@ -83,6 +85,7 @@ export function wirePicks(root, itemsFor, onPick) {
 export function readForm(form, fields) {
   const out = {};
   for (const [k, , type = 'text'] of fields) {
+    if (type === 'staffs') { out[k] = [...form.querySelectorAll(`input[name="${k}"]:checked`)].map(i => i.value); continue; }
     const el = form.elements[k]; if (!el) continue;
     let v = el.value.trim();
     if (['num', 'money'].includes(type)) v = v === '' ? '' : num(v);

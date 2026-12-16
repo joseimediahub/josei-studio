@@ -67,6 +67,8 @@ export const LISTS = {
   "Cancelled"
  ],
  "Task Types": [
+  "Photography",
+  "Videography",
   "Photo Backup",
   "Photo Selection",
   "Photo Editing",
@@ -74,21 +76,31 @@ export const LISTS = {
   "Video Backup",
   "Video Editing",
   "Reel Editing",
+  "Album Design",
   "Graphic Design",
   "Client Review",
   "Final Export",
+  "Gallery Upload",
   "Upload to Drive",
   "Delivery",
   "Frame Production",
   "Photobook Production",
+  "Client Follow-up",
+  "Equipment Preparation",
+  "Studio Cleaning",
+  "Social Media Posting",
+  "Admin Task",
   "Other"
  ],
  "Task Status": [
-  "Not Started",
+  "Assigned",
+  "Acknowledged",
   "In Progress",
-  "Waiting",
+  "Paused",
+  "Awaiting Approval",
+  "Needs Correction",
   "Completed",
-  "Delivered"
+  "Cancelled"
  ],
  "Priority": [
   "Low",
