@@ -767,12 +767,12 @@ export async function galleryPage(el, slug) {
   if ($('ss')) $('ss').onclick = () => lightbox(0, true);
   /* Ask the studio (like CloudSpot's "Alert photographer"): goes to the team's follow-ups and an SMS to the studio. */
   const askSheet = (photo = '') => modal(`<h2>Ask us something</h2><p>A photo missing, an edit you'd like, a question? We'll get back to you.</p>
-    <form id="askf">${photo ? `<p class="cgsmall">About photo <b>${esc(photo)}</b></p>` : ''}<textarea name="m" rows="4" maxlength="600" required placeholder="Your message"></textarea>
+    <form id="askf">${photo ? `<p class="cgsmall">About photo <b>${esc(photo)}</b></p>` : ''}<select name="k" aria-label="What is it about?"><option value="question">A question or a message</option><option value="edits"${photo ? ' selected' : ''}>I'd like an edit</option><option value="feedback">Feedback</option></select><textarea name="m" rows="4" maxlength="600" required placeholder="Your message"></textarea>
     <input name="n" placeholder="Your name" autocomplete="name" value="${esc((d.me || {}).name || st.name || '')}"><input name="p" type="tel" placeholder="Phone or WhatsApp (so we can reply)" autocomplete="tel" value="${esc((d.me || {}).phone || '')}">
     <button class="cgb">Send</button></form>`, (m, done) => {
     m.querySelector('#askf').onsubmit = async e => {
       e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
-      try { await api({ a: 'gask', s: slug, v, pin, msg: f.m.value.trim(), name: f.n.value.trim(), phone: f.p.value.trim(), photo }); done(); toast('Sent. We will get back to you soon.'); }
+      try { await api({ a: 'gask', s: slug, v, pin, msg: f.m.value.trim(), name: f.n.value.trim(), phone: f.p.value.trim(), photo, kind: f.k.value }); done(); toast('Sent. We will get back to you soon.'); }
       catch (er) { b.disabled = false; toast(er.message); }
     };
   });
@@ -781,8 +781,9 @@ export async function galleryPage(el, slug) {
   [$('rv'), $('rv2')].forEach(b => b && (b.onclick = e => { e.preventDefault(); reviewSheet(+localStorage.getItem(key + '-rated') || 0); }));
   if ($('sh')) $('sh').onclick = async () => {
     const u = location.href.split('?')[0];
-    if (navigator.share) { try { await navigator.share({ title: d.title, url: u }); } catch { /* closed */ } return; }
-    try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { askText('Gallery link', u); }
+    const logShare = how => api({ a: 'gshare', s: slug, v, pin, how }).catch(() => {});
+    if (navigator.share) { try { await navigator.share({ title: d.title, url: u }); logShare('share'); } catch { /* closed */ } return; }
+    try { await navigator.clipboard.writeText(u); toast('Link copied'); logShare('copy'); } catch { askText('Gallery link', u); logShare('copy'); }
   };
   [$('da'), $('da2')].forEach(b => b && (b.onclick = () => downloadMany(all, '')));
   drawGrid();

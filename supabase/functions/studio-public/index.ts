@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -1243,7 +1243,7 @@ Deno.serve(async req => {
     }
 
     /* ----- client gallery: #g/<slug> ----- */
-    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface', 'gask', 'gorig'].includes(b.a)) {
+    if (['gallery', 'fav', 'gsel', 'grate', 'gdl', 'greg', 'gorder', 'gbook', 'gview', 'gotp', 'gface', 'gask', 'gorig', 'gshare'].includes(b.a)) {
       // Until we know the gallery's downloads are open to everyone, every photo id in a reply becomes a code.
       let photoIds = new Set<string>(), hide = true;
       const reply = async (status: number, body: unknown) => replyRaw(status, hide && photoIds.size ? await toCodes(body, photoIds) : body);
@@ -1293,8 +1293,34 @@ Deno.serve(async req => {
       const { data: sr } = await db.from('studio_rows').select('data').eq('id', stId).maybeSingle();
       const st = (sr?.data || { views: 0, fav: {} }) as Record<string, any>;
       st.fav = st.fav || {};
-      const saveSt = async () => { const { error } = await db.from('studio_rows').upsert({ id: stId, kind: 'gstat', data: st, deleted: false }); if (error) throw error; };
       const vid = /^[a-z0-9-]{8,40}$/i.test(String(b.v || '')) ? String(b.v) : '';
+      // Gallery activity (opened, signed in, chose, downloaded…): a line in the gallery's activity log, and for the kinds
+      // George picked under Settings → Gallery alerts, a notification in the team's bell (once an hour per person and kind).
+      const ADMIN_URL = 'https://joseimediahub.github.io/josei-studio/';
+      const pending: { t: string; x: Record<string, unknown> }[] = [];
+      const whoIs = () => clean(visitor?.name || st.fav[vid]?.name || st.seen?.[vid]?.name || '', 60) || 'A visitor';
+      const track = (t: string, x: Record<string, unknown> = {}) => { if (galAct(st, { t, vid, name: whoIs(), ...x })) pending.push({ t, x }); };
+      const officeTo = async () => {
+        const { data } = await db.from('studio_staff').select('name,access,active').eq('active', true);
+        return ((data || []) as any[]).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => String(x.name));
+      };
+      const notifyTeam = async (to: string[], title: string, body: string, type = 'gal') => {
+        const at = new Date().toISOString(), list = [...new Set(to.filter(Boolean))];
+        if (list.length) await db.from('studio_rows').insert(list.map(n => ({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title, body, ref: gr.id, type, at, by: 'Gallery', read: '', arch: '' } })));
+      };
+      const sendAlerts = async () => {
+        const prefs = (s.system || {}).galAlerts || {};
+        const go = pending.splice(0).filter(e => e.t !== 'selsent' && galAlertNow(e.t, prefs));
+        if (!go.length) return;
+        st.alerted = st.alerted && typeof st.alerted === 'object' ? st.alerted : {};
+        const now = Date.now(), quiet = ['open', 'login', 'view', 'fav', 'dl', 'share', 'selstart', 'selchange'];
+        const fresh = go.filter(e => { const k = `${vid}:${e.t}`; if (quiet.includes(e.t) && now - (Date.parse(st.alerted[k]) || 0) < 3600_000) return false; st.alerted[k] = new Date(now).toISOString(); return true; });
+        if (!fresh.length) return;
+        await db.from('studio_rows').upsert({ id: stId, kind: 'gstat', data: st, deleted: false });
+        const to = await officeTo();
+        for (const e of fresh) await notifyTeam(to, `${whoIs()}: ${galActLabel(e.t).toLowerCase()}`, [clean(g.title, 80), e.x.n ? `${e.x.n}${e.t === 'review' ? ' stars' : ' photos'}` : '', clean(e.x.x, 140)].filter(Boolean).join(' · '));
+      };
+      const saveSt = async () => { const { error } = await db.from('studio_rows').upsert({ id: stId, kind: 'gstat', data: st, deleted: false }); if (error) throw error; await sendAlerts().catch(() => {}); };
       // Visitors who registered (name, phone, email) are kept as leads, one row per person per gallery.
       const viId = vid ? `vi:${gr.id}:${vid}` : '';
       const { data: vr } = viId ? await db.from('studio_rows').select('data').eq('id', viId).maybeSingle() : { data: null };
@@ -1361,6 +1387,8 @@ Deno.serve(async req => {
         const data = { ...(visitor || { first: now, visits: 1, dls: 0, favs: 0 }), ...(otpOn ? { verified: 'Yes' } : {}), gallery: gr.id, gtitle: clean(g.title, 120), client: clean(g.client, 40), vid, name, phone, email, answer: clean(b.answer, 300), consent: b.consent ? 'Yes' : 'No', last: now };
         const { error } = await db.from('studio_rows').upsert({ id: viId, kind: 'visitor', data, deleted: false });
         if (error) throw error;
+        track('login', { name });
+        await saveSt();
         return reply(200, { ok: true });
       }
       if (reg && !visitor) return reply(200, { ...head, cover: clean(g.cover, 80), need: 'reg', reg, otp: otpOn, question: clean(g.regq, 160) });
@@ -1377,6 +1405,7 @@ Deno.serve(async req => {
             p.dev = clean(b.dev, 20) || p.dev || ''; p.log = [...(p.log || []), now].slice(-30);
             st.seen[vid] = p;
           }
+          track('open');
           await saveSt();
           await saveVisitor({ visits: (+visitor?.visits || 0) + 1, last: now, log: [...(visitor?.log || []), now].slice(-30) });
         }
@@ -1412,13 +1441,43 @@ Deno.serve(async req => {
         st.asks = st.asks && typeof st.asks === 'object' ? st.asks : {};
         const k = vid || 'anon', last = Date.parse(st.asks[k] || '') || 0;
         if (Date.now() - last < 60000) return reply(429, { error: 'Message already sent. Please wait a minute before sending another.' });
-        st.asks[k] = new Date().toISOString(); await saveSt();
-        await insert('followup', { client: clean(g.client, 40), reason: 'Gallery message', due: today(), status: 'Open', related: clean(g.code || g.title, 60),
+        st.asks[k] = new Date().toISOString();
+        const edits = b.kind === 'edits';
+        track(edits ? 'edits' : 'feedback', { x: msg.slice(0, 140), photo });
+        await saveSt();
+        await insert('followup', { client: clean(g.client, 40), reason: edits ? 'Edit request' : 'Gallery message', due: today(), status: 'Open', related: clean(g.code || g.title, 60),
           outcome: `${who || 'A visitor'}${phone ? ' (' + phone + ')' : ''} wrote in "${clean(g.title, 80)}"${photo ? ' about ' + photo : ''}: ${msg}`, gallery: gr.id });
         const to = String(biz.notifyPhone || '').trim();
         if (to) await sendSMS(intl(to), `jOsei Studio: message from ${who || 'a visitor'} in "${clean(g.title, 50)}": ${msg.slice(0, 200)}`).catch(() => {});
         return reply(200, { ok: true });
       }
+      // A finished selection: one editing task per person's selection (changed selections update the same task),
+      // and a notification to the office and the job's editor with everything they need.
+      const selDone = async (p: any, n: number, rev: number, extra: number) => {
+        const jr = g.job ? (await db.from('studio_rows').select('data').eq('id', g.job).maybeSingle()).data : null;
+        const job = (jr?.data || {}) as Record<string, any>;
+        const bk = job.booking ? ((await db.from('studio_rows').select('data').eq('id', job.booking).maybeSingle()).data?.data || {}) as Record<string, any> : {};
+        const editor = clean(job.editor, 60), office = await officeTo();
+        const event = [bk.etype || bk.service, bk.sdate].filter(Boolean).join(', ');
+        const names = (p.ids || []).filter((id: string) => byId.has(id)).map((id: string) => ({ id, n: clean((byId.get(id) as any).n, 120) }));
+        const link = `${ADMIN_URL}#gal/${gr.id}`, now = new Date().toISOString(), who = clean(p.name, 60) || whoIs();
+        const desc = selBrief({ who, gallery: clean(g.title, 120), event, n, at: p.sent, notes: p.notes, names, rev, link, extra });
+        const { data: old } = await db.from('studio_rows').select('id,data').eq('kind', 'task').eq('deleted', false).eq('data->sel->>gallery', gr.id).eq('data->sel->>vid', vid).limit(1).maybeSingle();
+        const r = p.revs[p.revs.length - 1] || {};
+        let code = '';
+        if (old) {
+          const t = old.data as Record<string, any>, done = ['Completed', 'Cancelled', 'Delivered'].includes(t.status);
+          code = t.code || '';
+          await db.from('studio_rows').update({ data: { ...t, title: `Edit ${n} selected photos: ${clean(g.title, 80)}`, desc, sel: { gallery: gr.id, vid, rev, n }, status: done ? 'Assigned' : t.status,
+            log: [...(t.log || []), { at: now, by: 'Gallery', text: `${who} changed the selection (revision ${rev}: ${n} photos, ${(r.add || []).length} added, ${(r.rem || []).length} taken out)${done ? '. Opened again.' : ''}` }] } }).eq('id', old.id);
+        } else {
+          code = nextCode(await rows('task'), 'TK-');
+          await insert('task', { code, title: `Edit ${n} selected photos: ${clean(g.title, 80)}`, task: 'Photo Editing', job: clean(g.job, 40), who: editor || office[0] || '', team: [],
+            status: 'Assigned', prio: 'High', due: /^\d{4}-\d\d-\d\d$/.test(String(job.dset || '')) ? job.dset : '', desc, link, by: 'Gallery', given: now, approve: 'No', progress: 0, sel: { gallery: gr.id, vid, rev, n },
+            log: [{ at: now, by: 'Gallery', text: `Made from ${who}'s selection (${n} photos)` }] });
+        }
+        await notifyTeam([...office, editor], `${who} ${rev > 1 ? 'changed their selection' : 'finished choosing'}: ${n} photos`, `${clean(g.title, 80)}${event ? ' · ' + event : ''} · editing task ${code}`, 'gsel');
+      };
       if (b.a === 'fav' || b.a === 'gsel') {
         if (g.favs === 'No' || !vid) return reply(400, { error: 'Favourites are off for this gallery.' });
         if (g.sel === 'Yes' && selSent(st.fav[vid])) return reply(409, { error: 'Your selection is already sent. Please WhatsApp us if you need to change it.' });
@@ -1431,7 +1490,13 @@ Deno.serve(async req => {
           const extra = +g.selMax ? Math.max(0, n - +g.selMax) : 0;
           p.sent = new Date().toISOString(); p.extra = extra; p.extraCost = extra * (+g.selExtra || 0);
           if (clean(b.name, 60)) p.name = clean(b.name, 60);
+          // Every time it is sent is a revision (what was added and taken out), kept for good.
+          const revs = Array.isArray(p.revs) ? p.revs : [];
+          p.revs = [...revs, selRevision(revs, p.ids || [], p.sent)].slice(-30);
+          const rev = p.revs.length;
+          track('selsent', { n, rev });
           await saveSt();
+          await selDone(p, n, rev, extra).catch(e => console.error('selection task', e));
           // Tell the studio by SMS (when Arkesel is set up and a number is saved in Settings).
           const to = String(biz.notifyPhone || '').trim();
           if (to) await sendSMS(intl(to), `jOsei Studio: ${p.name || 'A client'} sent ${n} photos from "${clean(g.title, 60)}"${extra ? ` (${extra} extra)` : ''}.`).catch(() => {});
@@ -1449,7 +1514,10 @@ Deno.serve(async req => {
           if (l.length) pins[k] = l;
           if (Object.keys(pins).length >= 300) break;
         }
-        st.fav[vid] = { ...(st.fav[vid] || {}), name: clean(b.name, 60) || visitor?.name || st.fav[vid]?.name || 'Client', phone: visitor?.phone || '', ids, notes, pins, at: new Date().toISOString() };
+        const before = st.fav[vid] || {}, had = (before.ids || []).length;
+        st.fav[vid] = { ...before, name: clean(b.name, 60) || visitor?.name || before.name || 'Client', phone: visitor?.phone || '', ids, notes, pins, at: new Date().toISOString() };
+        if (g.sel === 'Yes') { if (before.sent) track('selchange', { n: ids.length }); else if (!had && ids.length) track('selstart', { n: ids.length }); }
+        else if (ids.length > had) track('fav', { n: ids.length });
         await saveSt();
         await saveVisitor({ favs: ids.length });
         return reply(200, { ok: true });
@@ -1464,6 +1532,7 @@ Deno.serve(async req => {
           st.dls = (+st.dls || 0) + n;
           st.dlog = [...(st.dlog || []), { who: visitor?.name || st.fav[vid]?.name || 'Visitor', n, at: new Date().toISOString() }].slice(-200);
           if (st.seen && st.seen[vid]) st.seen[vid].dls = (+st.seen[vid].dls || 0) + n;
+          track('dl', { n });
           await saveSt();
           await saveVisitor({ dls: (+visitor?.dls || 0) + n });
         }
@@ -1484,6 +1553,10 @@ Deno.serve(async req => {
         for (const id of list) map[hide ? await tokOf(id) : id] = id;
         return replyRaw(200, { map });
       }
+      if (b.a === 'gshare') {
+        if (vid) { track('share', { x: clean(b.how, 20) }); await saveSt(); }
+        return reply(200, { ok: true });
+      }
       if (b.a === 'gview') {
         // Photo opens ("impressions"), sent in small batches by the page.
         const ids = (Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)).filter((x: string) => byId.has(x)).slice(0, 200);
@@ -1492,6 +1565,7 @@ Deno.serve(async req => {
           for (const id of ids) st.pv[id] = (+st.pv[id] || 0) + 1;
           st.seen = st.seen || {};
           if (st.seen[vid]) st.seen[vid].imp = (+st.seen[vid].imp || 0) + ids.length;
+          track('view', { n: ids.length });
           await saveSt();
           await saveVisitor({ imp: (+visitor?.imp || 0) + ids.length });
         }
@@ -1539,6 +1613,7 @@ Deno.serve(async req => {
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
         const to = String(biz.notifyPhone || '').trim();
         if (to) await sendSMS(intl(to), `jOsei Studio: ${name} asked for a ${book.name} with ${ids.length} photos from "${clean(g.title, 60)}" (${code}).`).catch(() => {});
+        track('print', { x: `${code}: ${book.name}, ${ids.length} photos` }); await saveSt();
         const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
         return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total: pr.total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
@@ -1571,6 +1646,7 @@ Deno.serve(async req => {
           items, subtotal, discount: discount || '', coupon, total, paid: 0, status: 'New',
         });
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
+        track('print', { x: `${code}: ${items.length} item${items.length === 1 ? '' : 's'}` }); await saveSt();
         const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
         return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
@@ -1588,6 +1664,7 @@ Deno.serve(async req => {
       const tags = (Array.isArray(b.tags) ? b.tags : []).map((t: unknown) => clean(t, 40)).filter(Boolean).slice(0, 10).join(', '); if (tags) data.tags = tags;
       if (prev) await db.from('studio_rows').update({ data: { ...prev.data, ...data, code: prev.data.code } }).eq('id', prev.id);
       else await insert('review', { ...data, code: nextCode(await rows('review'), 'RV-') });
+      track('review', { n: rating, x: text.slice(0, 140) }); await saveSt();
       return reply(200, { ok: true });
     }
 

@@ -760,3 +760,65 @@ export function acctPick(clients, { phone = '', email = '' } = {}, bookings = []
   const n = new Map(hit.map(c => [c.id, bookings.filter(b => b.data.client === c.id).length]));
   return hit.sort((x, y) => (+!!y.data.ptok - +!!x.data.ptok) || n.get(y.id) - n.get(x.id) || String(x.data.added || '').localeCompare(String(y.data.added || '')))[0];
 }
+
+/* ---------- gallery activity (shared with the server) ---------- */
+/** What clients do in a gallery: [type, label, alert by default]. */
+export const GAL_ACTS = [
+  ['open', 'Opened the gallery', false], ['login', 'Signed in', true], ['view', 'Looked at photos', false], ['fav', 'Favourited photos', false],
+  ['selstart', 'Started choosing photos', true], ['selsent', 'Finished the selection', true], ['selchange', 'Changed the selection', true],
+  ['dl', 'Downloaded photos', true], ['share', 'Shared the gallery', false], ['edits', 'Asked for edits', true], ['print', 'Ordered prints, frames or a book', true],
+  ['review', 'Left a review', true], ['feedback', 'Sent a message', true],
+];
+export const galActLabel = t => (GAL_ACTS.find(a => a[0] === t) || [t, t])[1];
+/** Does this kind of activity alert the office right away? prefs = settings.system.galAlerts. Finished selections always do. */
+export function galAlertNow(type, prefs = {}) {
+  if (type === 'selsent') return true;
+  if ((prefs.mode || 'instant') !== 'instant') return false;
+  const on = (prefs.types || {})[type];
+  return on === undefined ? !!(GAL_ACTS.find(a => a[0] === type) || [])[2] : !!on;
+}
+/**
+ * Add one activity to a gallery's stats (st.act, newest last, at most 500). The same person doing the same light
+ * thing again within 30 minutes (looking, favouriting) adds to the last line instead of a new one.
+ * Returns true when it is a new line (worth an alert).
+ */
+export function galAct(st, ev, now = new Date().toISOString()) {
+  st.act = Array.isArray(st.act) ? st.act : [];
+  if (['view', 'fav', 'selchange', 'open'].includes(ev.t) && ev.vid) {
+    const last = [...st.act].reverse().find(a => a.vid === ev.vid && a.t === ev.t);
+    if (last && Date.parse(now) - Date.parse(last.at) < 30 * 60000) { last.at = now; if (ev.n !== undefined) last.n = ev.t === 'view' ? (+last.n || 0) + (+ev.n || 0) : ev.n; return false; }
+  }
+  st.act.push({ ...ev, at: now });
+  if (st.act.length > 500) st.act.splice(0, st.act.length - 500);
+  return true;
+}
+/** A selection revision: what was added and taken out since the last one sent. */
+export function selRevision(prevRevs = [], ids = [], at = new Date().toISOString()) {
+  const before = new Set(prevRevs.reduce((s, r) => { (r.add || []).forEach(x => s.add(x)); (r.rem || []).forEach(x => s.delete(x)); return s; }, new Set()));
+  const now = new Set(ids);
+  return { at, n: ids.length, add: ids.filter(x => !before.has(x)), rem: [...before].filter(x => !now.has(x)) };
+}
+/** The note for the editor: who chose what, when, with their comments and file names. */
+export function selBrief({ who = 'The client', gallery = '', event = '', n = 0, at = '', notes = {}, names = [], rev = 1, link = '', extra = 0 }) {
+  const when = at ? new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }) : '';
+  const com = Object.entries(notes || {}).filter(([, v]) => v).map(([k, v]) => `- ${names.find(x => x.id === k)?.n || k}: ${v}`);
+  return [`${who} ${rev > 1 ? `changed their selection (revision ${rev})` : 'finished their selection'}: ${n} photo${n === 1 ? '' : 's'}${extra ? ` (${extra} extra)` : ''}.`,
+    `Gallery: ${gallery}${event ? `\nEvent: ${event}` : ''}${when ? `\nSent: ${when}` : ''}`,
+    com.length ? `Client comments:\n${com.join('\n')}` : '',
+    names.length ? `Files:\n${names.map(x => x.n).join('\n')}` : '',
+    link ? `Open the selection: ${link}` : ''].filter(Boolean).join('\n\n');
+}
+/**
+ * Hourly or daily summary of gallery activity since `since` (ISO), for the kinds that alert (finished selections
+ * are left out: they always alert straight away). galleries: [{ title, act }]. Returns lines, most active gallery first.
+ */
+export function galDigest(galleries, since, prefs = {}) {
+  const on = t => t !== 'selsent' && galAlertNow(t, { ...prefs, mode: 'instant' });
+  return galleries.map(g => {
+    const l = (g.act || []).filter(a => a.at > since && on(a.t));
+    if (!l.length) return null;
+    const by = {};
+    for (const a of l) { const k = a.t; (by[k] = by[k] || new Set()).add(a.name || 'A visitor'); }
+    return { n: l.length, line: `${g.title}: ${Object.entries(by).map(([t, w]) => `${galActLabel(t).toLowerCase()} (${[...w].slice(0, 3).join(', ')}${w.size > 3 ? ` +${w.size - 3}` : ''})`).join('; ')}` };
+  }).filter(Boolean).sort((a, b) => b.n - a.n).map(x => x.line);
+}

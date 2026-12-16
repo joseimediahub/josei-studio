@@ -26,6 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -183,6 +184,7 @@ function chrome() {
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   const add = document.querySelector('[data-add]'); if (add) add.onclick = addMenu;
   const so = $('so'); if (so) so.onclick = signOut;
+  galSummary();
   const unread = myUnread(); newNotifAlerts(unread);
   const n = att.total + unread.length; $('bcount').hidden = !n; $('bcount').textContent = n > 99 ? '99+' : n;
 }
@@ -934,6 +936,18 @@ myTasksView.after = () => { const s = $('mtwho'); if (s) s.onchange = () => { ta
 const myUnread = () => (store.me ? M.myNotifs(store.me.name).filter(n => !n.read) : []);
 let seenNotifs = null;
 /** A new notification while the app is open: a toast, and a desktop/phone alert when the app is in the background and alerts are on. */
+/** Hourly or daily gallery summaries (Settings → Gallery alerts): made in the bell of each office person when the app is open. */
+function galSummary() {
+  const pr = (store.settings.system || {}).galAlerts || {}, mode = pr.mode || 'instant', me = store.me && store.me.name;
+  if (!me || !['hourly', 'daily'].includes(mode) || !M.officeNames().includes(me)) return;
+  const last = M.myNotifs(me, true).find(n => n.type === 'galsum'), now = new Date();
+  const since = last ? last.at : new Date(now - (mode === 'hourly' ? 3600e3 : 86400e3)).toISOString();
+  if (mode === 'hourly' && now - Date.parse(since) < 3600e3) return;
+  if (mode === 'daily' && (last && String(last.at).slice(0, 10) === todayISO() || now.getHours() < 7)) return;
+  const lines = galDigest(M.L('gallery').map(g => ({ title: g.title || 'Gallery', act: gstat(g).act })), since, pr);
+  M.notify([{ to: me, title: lines.length ? `Gallery activity ${mode === 'hourly' ? 'in the last hour' : 'since yesterday'}` : 'No gallery activity', body: lines.slice(0, 12).join('\n') || 'Quiet: nobody did anything in your galleries.' }], '', 'galsum');
+  if (!lines.length) { const n = M.myNotifs(me).find(x => x.type === 'galsum'); if (n) M.save('notif', n.id, { read: now.toISOString(), arch: now.toISOString() }); }
+}
 function newNotifAlerts(unread) {
   const ids = new Set(unread.map(n => n.id));
   if (seenNotifs) {
@@ -3038,6 +3052,20 @@ function photoMenu(anchor, gid, fid) {
 /* one gallery: sets, upload, cover, client picks */
 let galSet = 0;
 const ups = {}; // galleryId → { done, total, pct, fails, running }
+/** The editing task made from one person's selection. */
+const selTask = (g, vid) => M.L('task').find(t => t.sel && t.sel.gallery === g.id && t.sel.vid === vid);
+/** Email the selection to the job's editor (and the office): your email app opens with everything filled in, plus the CSV list. */
+function selMail(g, vid) {
+  const p = (gstat(g).fav || {})[vid]; if (!p) return;
+  const byId = new Map(galleryFiles(g).map(f => [f.id, f])), j = g.job ? M.job(g.job) : null, b = j && M.booking(j.booking);
+  const names = (p.ids || []).filter(id => byId.has(id)).map(id => ({ id, n: byId.get(id).n }));
+  const text = selBrief({ who: p.name || 'The client', gallery: g.title, event: b ? [b.etype || b.service, b.sdate && dayLabel(b.sdate)].filter(Boolean).join(', ') : '', n: names.length, at: p.sent, notes: p.notes, names, rev: (p.revs || []).length || 1, extra: p.extra, link: location.origin + location.pathname + '#gal/' + g.id });
+  const ppl = [...new Set([j && j.editor, ...M.officeNames()].filter(Boolean))], to = store.staff.filter(x => x.active && x.email && ppl.includes(x.name) && x.name !== store.me.name).map(x => x.email);
+  downloadCSV(`${g.title} selection - ${p.name || 'client'}.csv`, [['File name', 'Client comment'], ...names.map(x => [x.n, (p.notes || {})[x.id] || ''])]);
+  const body = text.length > 1800 ? text.slice(0, 1800) + '\n…(the full list is in the CSV file)' : text;
+  location.href = `mailto:${to.join(',')}?subject=${encodeURIComponent(`Selection: ${g.title} (${names.length} photos)`)}&body=${encodeURIComponent(body + '\n\nThe selection list is attached as a CSV file.')}`;
+  toast('The list is downloaded: attach it to the email.', 'ok');
+}
 function galView() {
   const g = M.get(arg); if (!g || kindOf(arg) !== 'gallery') return `<p class="empty">Gallery not found. <button class="more" data-go="gallery">Back</button></p>`;
   const sets = g.sets && g.sets.length ? g.sets : [{ name: 'Highlights', files: [] }], st = gstat(g), all = galleryFiles(g), ed = can('gallery');
@@ -3064,10 +3092,16 @@ function galView() {
         <div id="gfcb"><p class="empty">Checking…</p></div></section>`
     : ptab ? `<section class="card"><h2>Who opened this gallery <small>registered and guests, newest first</small><button class="more" id="gpcsv">Export to Excel (CSV)</button></h2>${filt('pt', 'Search…')}${partTable(participants(g))}</section>`
     : atab ? (() => { const pv = Object.entries(st.pv || {}).filter(([id]) => byId.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 12); const visits = participants(g).flatMap(p => (p.log || []).map(t => ({ t, who: p.name || 'Guest' }))).sort((a, b) => b.t.localeCompare(a.t)).slice(0, 40);
-        return `<div class="grid g2"><section class="card"><h2>Most viewed photos</h2>${pv.length ? `<div class="pgrid">${pv.map(([id, n]) => `<figure>${tImg(id)}<figcaption>👁 ${n} · ${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>` : '<p class="empty">No photo views yet.</p>'}</section>
+        const acts = (st.act || []).slice().reverse().filter(a => !tabs.gaf || a.t === tabs.gaf);
+        return `<section class="card mb"><h2>Everything clients did <small>newest first</small></h2>
+          <div class="row mb" style="flex-wrap:wrap;gap:4px"><button class="chip${tabs.gaf ? '' : ' on'}" data-gaf="">All</button>${GAL_ACTS.filter(([t]) => (st.act || []).some(a => a.t === t)).map(([t, l]) => `<button class="chip${tabs.gaf === t ? ' on' : ''}" data-gaf="${t}">${esc(l)}</button>`).join('')}</div>
+          ${acts.length ? `<div class="list">${acts.slice(0, 150).map(a => `<div class="li"><div class="av">${initials(a.name || 'Guest')}</div><div class="m"><b>${esc(a.name || 'A visitor')}: ${esc(galActLabel(a.t).toLowerCase())}${a.n ? ` (${a.n}${a.t === 'review' ? ' ★' : ''})` : ''}${a.rev > 1 ? ` · version ${a.rev}` : ''}</b><small style="white-space:normal">${esc(whenAt(a.at))}${a.x ? ' · ' + esc(a.x) : ''}</small></div></div>`).join('')}</div>` : '<p class="empty">Nothing yet. Openings, sign-ins, favourites, selections, downloads, shares, edit requests, orders and reviews show here from now on.</p>'}</section>
+          <div class="grid g2"><section class="card"><h2>Most viewed photos</h2>${pv.length ? `<div class="pgrid">${pv.map(([id, n]) => `<figure>${tImg(id)}<figcaption>👁 ${n} · ${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>` : '<p class="empty">No photo views yet.</p>'}</section>
         <section class="card"><h2>Recent visits</h2>${visits.length ? `<div class="list">${visits.map(v => `<div class="li"><div class="av">${initials(v.who)}</div><div class="m"><b>${esc(v.who)}</b><small>${esc(when(v.t))}</small></div></div>`).join('')}</div>` : '<p class="empty">No visits yet.</p>'}
         <h2 style="margin-top:16px">Downloads</h2>${(st.dlog || []).length ? `<div class="list">${st.dlog.slice().reverse().slice(0, 40).map(x => `<div class="li"><div class="m"><b>${esc(x.who)}</b><small>${x.n} photo${x.n === 1 ? '' : 's'} · ${esc(when(x.at))}</small></div></div>`).join('')}</div>` : '<p class="empty">No downloads yet.</p>'}</section></div>`; })()
     : picks ? (people.length ? people.map(p => `<section class="card mb"><h2>${esc(p.name || 'Client')} <small>${p.ids.length} ${g.sel === 'Yes' ? 'chosen' : 'favourite' + (p.ids.length === 1 ? '' : 's')}</small>${g.sel === 'Yes' ? (selIsSent(g, p) ? `${chip('c-green', 'Selection sent ' + dayLabel(p.sent.slice(0, 10)))}${p.extra ? chip('c-amber', `${p.extra} extra · ${fmt(p.extraCost)}`) : ''}${ed && !((g.selDone || {})[p.vid] >= p.sent) ? `<button class="more" data-seldone="${esc(p.vid)}">Mark as done</button>` : ''}${ed ? `<button class="more" data-reopen="${esc(p.vid)}">Reopen for changes</button>` : ''}` : chip('c-grey', 'Still choosing')) : ''}<button class="more" data-copy="${esc(p.ids.map(id => (byId.get(id) || {}).n).filter(Boolean).join(', '))}">Copy file names</button><button class="more" data-lr="${esc(p.ids.map(id => String((byId.get(id) || {}).n || '').replace(/\.[^.]+$/, '')).filter(Boolean).join(' OR '))}" title="Paste into the Lightroom filter bar">Lightroom filter</button><button class="more" data-pcsv="${esc(p.vid || '')}">CSV</button></h2>
+        ${g.sel === 'Yes' && selIsSent(g, p) ? `<div class="row mb" style="gap:6px"><button class="btn sm" data-selmail="${esc(p.vid)}">${ic('mail')}Email the editor</button>${(t => t ? `<button class="btn sm" data-open="${t.id}">${ic('task')}Editing task ${esc(t.code || '')} · ${esc(tStatus(t))}${t.who ? ' · ' + esc(t.who) : ''}</button>` : '')(selTask(g, p.vid))}</div>` : ''}
+        ${(p.revs || []).length > 1 ? `<details class="mb"><summary class="sub">Selection history: ${p.revs.length} versions</summary><div class="list">${p.revs.slice().reverse().map((r, i) => `<div class="li"><div class="m"><b>Version ${p.revs.length - i}: ${r.n} photos</b><small style="white-space:normal">${esc(whenAt(r.at))}${i === p.revs.length - 1 ? '' : ` · ${(r.add || []).length} added${(r.add || []).length ? ': ' + esc(r.add.slice(0, 12).map(id => (byId.get(id) || {}).n || '?').join(', ')) + (r.add.length > 12 ? '…' : '') : ''} · ${(r.rem || []).length} taken out${(r.rem || []).length ? ': ' + esc(r.rem.slice(0, 12).map(id => (byId.get(id) || {}).n || '?').join(', ')) + (r.rem.length > 12 ? '…' : '') : ''}`}</small></div></div>`).join('')}</div></details>` : ''}
         <div class="pgrid">${p.ids.filter(id => byId.has(id)).map(id => `<figure title="${esc((p.notes || {})[id] || '')}">${tImg(id)}<figcaption>${(p.notes || {})[id] ? '📝 ' : ''}${((p.pins || {})[id] || []).length ? '📍' + p.pins[id].length + ' ' : ''}${esc(byId.get(id).n)}</figcaption></figure>`).join('')}</div>${Object.keys(p.pins || {}).length ? `<h3 class="sub" style="margin:12px 0 6px">Spots marked on photos</h3><div class="list">${Object.entries(p.pins).filter(([id]) => byId.has(id)).map(([id, l]) => `<div class="li"><div class="pinth" style="position:relative;width:96px;flex:none">${tImg(id, 200)}${l.map((q, k) => `<i class="pindot" style="left:${q.x}%;top:${q.y}%">${k + 1}</i>`).join('')}</div><div class="m"><b>${esc(byId.get(id).n)}</b><small>${l.map((q, k) => `${k + 1}. ${esc(q.t)}`).join('<br>')}</small></div></div>`).join('')}</div>` : ''}${Object.keys(p.notes || {}).length ? `<div class="list" style="margin-top:10px">${Object.entries(p.notes).filter(([id]) => byId.has(id)).map(([id, t]) => `<div class="li"><div class="m"><b>${esc(byId.get(id).n)}</b><small>📝 ${esc(t)}</small></div></div>`).join('')}</div>` : ''}</section>`).join('') : `<div class="card"><p class="empty">When the client taps the heart on photos, their picks show here, so you know which ones to edit or print.</p></div>`) : `
     <section class="card${tabs.gsz === 'l' ? ' gsz-l' : ''}${tabs.gfn === 'off' ? ' gfn-off' : ''}" id="gdrop">
       <h2>${esc(sets[galSet].name)} <small>${(sets[galSet].files || []).length} files · ${esc(sortName(sets[galSet].sort))}</small>${ed && sets.length > 1 ? `<button class="more" data-gdelset>Delete set</button>` : ''}${ed ? `<button class="more" data-grenset>Rename</button><button class="more" data-gsetd>${sets[galSet].desc ? 'Edit description' : 'Add description'}</button>` : ''}</h2>
@@ -3102,6 +3136,8 @@ galView.after = () => {
   document.querySelectorAll('[data-reopen]').forEach(b => b.onclick = async () => { if (!await ask('Let this client change their selection again?')) return; const g2 = M.get(g.id); M.save('gallery', g.id, { reopen: { ...(g2.reopen || {}), [b.dataset.reopen]: new Date().toISOString() } }); });
   const gpt = document.querySelector('[data-gpt]'); if (gpt) gpt.onclick = () => { tabs.gpick = 'pt'; render(); };
   const gac = document.querySelector('[data-gact]'); if (gac) gac.onclick = () => { tabs.gpick = 'act'; render(); };
+  document.querySelectorAll('[data-gaf]').forEach(b => b.onclick = () => { tabs.gaf = b.dataset.gaf; render(); });
+  document.querySelectorAll('[data-selmail]').forEach(b => b.onclick = () => selMail(M.get(g.id), b.dataset.selmail));
   const gfc = document.querySelector('[data-gface]'); if (gfc) gfc.onclick = () => { tabs.gpick = 'face'; render(); };
   if ($('gfcb')) faceBox(g);
   $('gqr').onclick = () => qrSheet(g);
@@ -3990,6 +4026,7 @@ function settings() {
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
     <section class="card mb"><h2>Gallery watermark <small>your logo or name on client photos</small></h2><div class="row" style="align-items:center;gap:10px"><span class="hint" style="flex:1;margin:0">${studioWm().on === 'Yes' ? `On · ${studioWm().wmType === 'image' ? 'your logo' : 'text'}${studioWm().wmDl === 'Yes' ? ' · also on web-size downloads' : ''}` : 'Off'}</span><button class="btn" id="swm">${ic('edit')}Edit watermark</button></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="galac"><h2>Gallery alerts <small>what clients do in their galleries</small></h2><div id="galab"></div></section>
     <section class="card mb" id="autoc"><h2>Automatic reminders <small>sent by SMS every morning at 8</small></h2><div id="autob"></div></section>
     <section class="card mb" id="payc"><h2>Online payments <small>clients pay by MoMo or card (Paystack)</small></h2><div id="payb"><p class="empty">Checking…</p></div></section>` : ''}`;
 }
@@ -4000,6 +4037,7 @@ settings.after = () => {
   if ($('smsc')) smsCard();
   if ($('payc')) payCard();
   if ($('autoc')) autoCard();
+  if ($('galac')) galAlertCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   const shl = $('shl'); if (shl) shl.onclick = shirtSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
@@ -4035,6 +4073,17 @@ settings.after = () => {
     });
   };
 };
+function galAlertCard() {
+  const el = $('galab'); if (!el) return;
+  const pr = (store.settings.system || {}).galAlerts || {}, mode = pr.mode || 'instant', types = pr.types || {}, adm = A() === 'admin';
+  el.innerHTML = `<p class="sub mb">Alerts go to the bell of you and the secretary. A finished selection always alerts straight away, to the job's editor too, and makes an editing task.</p>
+    <div class="seg mb" role="group" aria-label="When">${[['instant', 'Straight away'], ['hourly', 'Every hour'], ['daily', 'Once a day'], ['off', 'Off']].map(([v, l]) => `<button data-gam="${v}" aria-pressed="${mode === v}"${adm ? '' : ' disabled'}>${l}</button>`).join('')}</div>
+    <div class="list">${GAL_ACTS.filter(a => a[0] !== 'selsent').map(([t, l, d]) => `<label class="li" style="cursor:pointer"><input type="checkbox" data-gat="${t}"${(types[t] === undefined ? d : types[t]) ? ' checked' : ''} style="width:auto"${adm && mode !== 'off' ? '' : ' disabled'}><div class="m"><b>${esc(l)}</b></div></label>`).join('')}</div>
+    <p class="hint" style="margin-top:8px">Every hour or once a day: one summary in the bell, made when the app is open. Email and phone notifications come with the next upgrade.</p>`;
+  const save = async patch => { try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), galAlerts: { ...pr, ...patch } } }); toast('Saved', 'ok'); galAlertCard(); } catch (e) { toast(e.message, 'error'); } };
+  el.querySelectorAll('[data-gam]').forEach(b => b.onclick = () => save({ mode: b.dataset.gam }));
+  el.querySelectorAll('[data-gat]').forEach(cb => cb.onchange = () => save({ types: { ...types, [cb.dataset.gat]: cb.checked } }));
+}
 function autoCard() {
   const el = $('autob'); if (!el) return;
   const a = (store.settings.system || {}).auto || {};
