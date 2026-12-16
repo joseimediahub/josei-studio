@@ -5,7 +5,7 @@
 // Deploy without JWT checks:  supabase functions deploy studio-public --no-verify-jwt
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -176,6 +176,34 @@ async function insert(kind: string, data: Record<string, unknown>) {
   if (error) throw error;
   return r.id as string;
 }
+/* ---------- leads: anyone who leaves their details becomes a lead (a client record with a stage) ---------- */
+const VID = /^[0-9a-f-]{20,40}$/i;
+/** Mark a client as a (new) lead. A client already in follow-up keeps their stage, and we note we heard from them. */
+async function markLead(id: string, l: { src: string; interest?: string; edate?: string; loc?: string; pref?: string; offers?: boolean; vid?: string; extra?: Record<string, unknown> }) {
+  const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
+  const c = (r?.data || {}) as Record<string, any>, now = new Date().toISOString();
+  const open = LEAD_OPEN.includes(c.stage);
+  const d: Record<string, unknown> = { ...c, ...(l.extra || {}), lastHeard: now };
+  if (!open) Object.assign(d, { stage: 'New Lead', leadAt: now, leadSrc: l.src, fuStop: '' });
+  if (l.interest) d.interest = String(l.interest).slice(0, 160);
+  if (l.edate && /^\d{4}-\d\d-\d\d$/.test(l.edate)) d.edate = l.edate;
+  if (l.loc) d.evloc = String(l.loc).slice(0, 160);
+  if (l.pref) d.pref = l.pref;
+  if (l.offers && !c.updates) d.updates = 'Yes';
+  await db.from('studio_rows').update({ data: d }).eq('id', id);
+  if (l.vid && VID.test(l.vid)) await db.from('studio_rows').update({ data: { ...(((await db.from('studio_rows').select('data').eq('id', 'wv-' + l.vid).maybeSingle()).data?.data) || {}), client: id } }).eq('id', 'wv-' + l.vid);
+}
+/** Find the client by phone (or email), or add them; then mark them as a lead. Returns the client id. */
+async function leadFrom(l: { name: string; phone: string; email?: string; src: string; interest?: string; edate?: string; loc?: string; pref?: string; offers?: boolean; vid?: string; extra?: Record<string, unknown> }) {
+  const key = phoneKey(l.phone), em = String(l.email || '').trim().toLowerCase();
+  if (!key && !em) return '';
+  const clients = await rows('client');
+  const hit = clients.find(c => (key && (phoneKey(c.data.phone) === key || phoneKey(c.data.wa) === key)) || (em && String(c.data.email || '').trim().toLowerCase() === em));
+  const id = hit?.id || await insert('client', { code: nextCode(clients, 'CL-'), name: clean(l.name, 80) || 'Website visitor', phone: clean(l.phone, 30), email: clean(l.email, 120), ctype: 'Individual', source: l.src, pref: l.pref || 'WhatsApp', active: 'Active', added: today() });
+  await markLead(id, l);
+  return id;
+}
+const PREFS = ['WhatsApp', 'Call', 'SMS', 'Email'];
 async function settings() {
   const { data } = await db.from('studio_settings').select('data').eq('id', 1).maybeSingle();
   return (data?.data ?? {}) as Record<string, any>;
@@ -572,6 +600,40 @@ Deno.serve(async req => {
             await once(`bmonth:${cid}:${t.slice(0, 7)}`, String(c.wa || c.phone || ''), fillT(G.bmonth, { name: callName(c), studio: name, offer, phone: phoneTxt }).replace(/\s+/g, ' ').slice(0, 320), `Birthday-month offer · ${callName(c)}`);
           }
         }
+      }
+      // Lead follow-ups (Settings → Website visitors and leads): a reminder for the team, never a message to the client.
+      const LS = (s.system || {}).leads || {};
+      if (LS.fu !== false) {
+        const hours = (Array.isArray(LS.hours) && LS.hours.length ? LS.hours : LEAD_FU.map(h => h[0])).map(Number);
+        const [bks, fus] = await Promise.all([rows('booking'), rows('followup')]);
+        const { data: staffRows } = await db.from('studio_staff').select('name,access,active').eq('active', true);
+        const office = ((staffRows || []) as any[]).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => String(x.name));
+        const nowMs = b.dry && b.dryNow ? Date.parse(String(b.dryNow)) : Date.now();
+        for (const cr of await rows('client')) {
+          const c = cr.data as Record<string, any>;
+          if (!LEAD_OPEN.includes(c.stage)) continue;
+          const mine = bks.filter(x => x.data.client === cr.id);
+          const booked = mine.some(x => ['Confirmed', 'Rescheduled', 'Completed'].includes(x.data.status) && String(x.data.edate || x.data.sdate || '9999') >= String(c.leadAt || '').slice(0, 10));
+          const quoteAt = mine.map(x => String(x.data.qsent || '')).filter(Boolean).sort().pop() || '';
+          const { h, start } = leadFuDue(c, { now: nowMs, hours, quoteAt, booked });
+          if (!h) continue;
+          const label = (LEAD_FU.find(x => x[0] === h) || [h, h + ' hours'])[1];
+          const text = `Follow up ${c.name || 'this lead'} (${label} since ${start === c.leadAt ? 'they got in touch' : 'the quote'})${c.interest ? ': ' + c.interest : ''}.`;
+          if (b.dry) { sent.push('Lead follow-up -> ' + text); continue; }
+          const open = fus.find(f => f.data.client === cr.id && f.data.reason === 'Lead follow-up' && !['Done', 'Cancelled'].includes(f.data.status));
+          if (open) await db.from('studio_rows').update({ data: { ...open.data, due: t, outcome: text } }).eq('id', open.id);
+          else await insert('followup', { code: nextCode(fus, 'FU-'), created: t, client: cr.id, related: clean(c.interest, 60), reason: 'Lead follow-up', due: t, status: 'Open', outcome: text });
+          await db.from('studio_rows').update({ data: { ...c, stage: c.stage === 'New Lead' ? 'Contact Pending' : c.stage, fuDone: { ...(c.fuDone || {}), [start!]: h } } }).eq('id', cr.id);
+          const at = new Date().toISOString();
+          if (office.length) await db.from('studio_rows').insert(office.map(n => ({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `Follow up ${c.name || 'a lead'}`, body: `${label} · ${c.interest || c.leadSrc || ''}`, ref: cr.id, type: 'lead', at, by: 'Leads', read: '', arch: '' } })));
+          sent.push('Lead follow-up ' + (c.name || cr.id));
+        }
+      }
+      // Website visitor data is kept only as long as Settings says (default 180 days).
+      if (!b.dry) {
+        const keep = Math.max(30, +((s.system || {}).web || {}).keep || 180), cut = new Date(Date.now() - keep * 864e5).toISOString();
+        await db.from('studio_rows').delete().eq('kind', 'wstat').lt('id', 'ws-' + cut.slice(0, 10));
+        await db.from('studio_rows').delete().eq('kind', 'wvis').lt('data->>last', cut);
       }
       return reply(200, { ok: true, sent });
     }
@@ -1156,6 +1218,7 @@ Deno.serve(async req => {
       const clientId = client?.id || await insert('client', { code: nextCode(clients, 'CL-'), name, phone, email: clean(b.email, 120), ctype: 'Individual', source: 'Contact form: ' + clean(F.title, 60), pref: 'WhatsApp', active: 'Active', added: today(), updates: b.optin ? 'Yes' : '' });
       await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: clientId, related: clean(F.title, 60), reason: 'Contact form', due: today(), status: 'Open', outcome: [`${clean(F.title, 80)} (form)`, ...lines].join('\n').slice(0, 4000) });
       await db.from('studio_rows').update({ data: { ...F, n: (+F.n || 0) + 1, last: new Date().toISOString() } }).eq('id', id);
+      await markLead(clientId, { src: 'Contact form: ' + clean(F.title, 60), interest: clean(F.title, 80), vid: clean(b.vid, 40) });
       const to2 = String(biz.notifyPhone || '').trim();
       if (to2) await sendSMS(intl(to2), `jOsei Studio: new "${clean(F.title, 40)}" form from ${name} (${phone}). See Follow-ups.`).catch(() => {});
       return reply(200, { ok: true });
@@ -1614,6 +1677,7 @@ Deno.serve(async req => {
         const to = String(biz.notifyPhone || '').trim();
         if (to) await sendSMS(intl(to), `jOsei Studio: ${name} asked for a ${book.name} with ${ids.length} photos from "${clean(g.title, 60)}" (${code}).`).catch(() => {});
         track('print', { x: `${code}: ${book.name}, ${ids.length} photos` }); await saveSt();
+        await leadFrom({ name, phone, email, src: 'Photobook from a gallery', interest: `Photobook (${book.name})` }).catch(() => {});
         const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
         return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total: pr.total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
@@ -1647,6 +1711,7 @@ Deno.serve(async req => {
         });
         if (visitor) await saveVisitor({ orders: (+visitor.orders || 0) + 1 });
         track('print', { x: `${code}: ${items.length} item${items.length === 1 ? '' : 's'}` }); await saveSt();
+        await leadFrom({ name, phone, email, src: 'Print order from a gallery', interest: 'Prints and frames' }).catch(() => {});
         const { data: made } = await db.from('studio_rows').select('id').eq('kind', 'order').eq('data->>code', code).limit(1).maybeSingle();
         return reply(200, { ok: true, code, id: made?.id || '', payOn: !!(await psKey()), total, momo: biz.momo || '', momoName: biz.momoName || '', whatsapp: biz.whatsapp || '' });
       }
@@ -1878,6 +1943,56 @@ Deno.serve(async req => {
       }
       return reply(200, { tok: data.ptok, name: clean(data.nick || String(data.name || '').split(' ')[0], 40), full: clean(data.name, 80), phone: clean(data.phone, 30), email: clean(data.email, 120) });
     }
+    /* ----- website visits (anonymous counts; a visitor id only for people who said OK to the privacy notice) ----- */
+    if (b.a === 'webcfg') {
+      const s = await settings(), W = (s.system || {}).web || {};
+      return reply(200, { track: W.track !== false, banner: W.banner !== false, keep: Math.max(30, +W.keep || 180), whatsapp: clean((s.business || {}).whatsapp, 30) });
+    }
+    if (b.a === 'hit') {
+      const s = await settings(), W = (s.system || {}).web || {};
+      if (W.track === false) return reply(200, { ok: true, off: true });
+      const day = today(), now = new Date().toISOString(), id = 'ws-' + day;
+      const p = clean(b.p, 60) || 'Home', sv = clean(b.sv, 60), pk = clean(b.pk, 80), ref = clean(b.ref, 60), dev = ['Phone', 'Tablet', 'Computer'].includes(b.dev) ? b.dev : 'Other', br = clean(b.br, 20);
+      const geo = clean(req.headers.get('cf-ipcountry') || req.headers.get('x-country') || req.headers.get('x-vercel-ip-country') || '', 4);
+      const vid = VID.test(String(b.vid || '')) ? String(b.vid) : '';
+      const { data: wr } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
+      const w = (wr?.data || { day, views: 0 }) as Record<string, any>;
+      if ((+w.views || 0) >= 50000) return reply(200, { ok: true });
+      const bump = (k: string, v: string) => { if (!v) return; w[k] = w[k] || {}; if (w[k][v] || Object.keys(w[k]).length < 300) w[k][v] = (+w[k][v] || 0) + 1; };
+      w.views = (+w.views || 0) + 1; bump('pages', p); bump('svc', sv); bump('pkg', pk);
+      const isNew = !!b.first; // the first page of a visit (the page keeps this per tab)
+      if (isNew) { w.visits = (+w.visits || 0) + 1; bump('ref', ref || 'Direct'); bump('dev', dev); bump('br', br); bump('geo', geo); }
+      if (vid) {
+        w.ids = w.ids || {};
+        if (!w.ids[vid] && Object.keys(w.ids).length < 5000) w.ids[vid] = 1;
+        const { data: vr } = await db.from('studio_rows').select('data').eq('id', 'wv-' + vid).maybeSingle();
+        const v = (vr?.data || { first: now, visits: 0, n: 0, ref: ref || 'Direct' }) as Record<string, any>;
+        if (isNew) v.visits = (+v.visits || 0) + 1;
+        if (isNew && vr) w.back = (+w.back || 0) + 1; // returning visitor
+        v.n = (+v.n || 0) + 1; v.last = now; v.dev = dev; v.br = br; if (geo) v.geo = geo;
+        v.pages = [...(v.pages || []), { p, sv, pk, at: now }].slice(-40);
+        if (sv) { v.svc = v.svc || {}; v.svc[sv] = (+v.svc[sv] || 0) + 1; }
+        await db.from('studio_rows').upsert({ id: 'wv-' + vid, kind: 'wvis', data: v, deleted: false });
+      }
+      await db.from('studio_rows').upsert({ id, kind: 'wstat', data: w, deleted: false });
+      return reply(200, { ok: true });
+    }
+    /* ----- "I'm interested" / "send me the prices" from the website: a lead, a follow-up and an alert ----- */
+    if (b.a === 'interest' || b.a === 'bstart') {
+      const name = clean(b.name, 80), phone = clean(b.phone, 30);
+      if (name.length < 2 || !phoneKey(phone)) return reply(400, { error: 'Please add your name and a phone or WhatsApp number.' });
+      if (!await allow(`lead:${phoneKey(phone)}`, 6, 86400_000) || !await allow('leadip:' + ipOf(req), 20, 3600_000)) return reply(429, { error: 'Thank you, we already have your details. We will be in touch soon!' });
+      const start = b.a === 'bstart', what = clean(b.what, 120);
+      const id = await leadFrom({ name, phone, email: clean(b.email, 120), src: start ? 'Started a booking' : clean(b.src, 40) || 'Website', interest: what, edate: clean(b.date, 10), loc: clean(b.loc, 160), pref: PREFS.includes(b.pref) ? b.pref : '', offers: !!b.offers, vid: clean(b.vid, 40),
+        extra: start ? { abandoned: { at: new Date().toISOString(), what, date: clean(b.date, 10) } } : {} });
+      if (!start) {
+        const fus = await rows('followup');
+        await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: id, related: what, reason: 'Website interest', due: today(), status: 'Open', outcome: `${name} (${phone}) ${clean(b.src, 40) === 'Prices' ? 'asked for prices' : 'is interested'}${what ? ': ' + what : ''}. Reply on ${PREFS.includes(b.pref) ? b.pref : 'WhatsApp'}.` });
+        const s = await settings(), to = String((s.business || {}).notifyPhone || '').trim();
+        if (to) await sendSMS(intl(to), `jOsei Studio: ${name} (${phone}) is interested${what ? ' in ' + what : ''}. See Leads.`).catch(() => {});
+      }
+      return reply(200, { ok: true });
+    }
     if (b.a === 'enquiry') {
       // George's saved prices (Settings → Rates) win over the printed ones; a package he switched off can't be booked
       const cat = liveCat((await rows('rate')).map(r => r.data)).find((c: any) => c.key === b.cat);
@@ -1932,6 +2047,7 @@ Deno.serve(async req => {
         discount: discount || '', coupon, refBy,
         status: 'New Enquiry', notes, by: 'Online form',
       });
+      await markLead(clientId!, { src: 'Booking request', interest: `${cat.service}: ${pk[0]}`, edate: date, loc: clean(b.loc, 160), pref: PREFS.includes(b.pref) ? b.pref : '', offers: !!b.offers, vid: clean(b.vid, 40), extra: { abandoned: null } });
       const fus = await rows('followup');
       await insert('followup', { code: nextCode(fus, 'FU-'), created: today(), client: clientId, related: code, reason: 'Quote follow-up', due: today(), status: 'Open', outcome: 'New online booking request. Reply on WhatsApp.' });
       return reply(200, { ok: true, code, id: bid, whatsapp: s.business?.whatsapp || '' });

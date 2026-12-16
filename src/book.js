@@ -19,6 +19,7 @@ import { photobookPage } from './photobook.js';
 import { pricesPage } from './pricespage.js';
 import { LINK_DEFAULTS, linkHref } from './links.js';
 import { ask, tell } from './ask.js';
+import { webHit, webBanner, webVid, privacyPage, interestSheet } from './wtrack.js';
 import { SITE_PAGES, heroPage, siteTop, wireSite, hdrCheck, homePage, servicePage, reviewsPage, shopPage, accountPage, acct } from './site.js';
 
 export async function api(body) {
@@ -50,11 +51,15 @@ export function reviewCard(r, i = 0, theme = 'light') {
 }
 
 /** The website's own addresses (everything else belongs to the studio's system, or is the team's #staff sign-in). */
-export const PUBLIC_RE = /^#(book|prices|review|portfolio|services|testimonials|shop|account|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit)\b/;
+export const PUBLIC_RE = /^#(book|prices|review|portfolio|services|testimonials|shop|account|frames|photobook|shirts|links|me|gift|giftcard|mini|ref|kitty|form|buy|g|sign|q|quote|v|pay|up|kit|privacy)\b/;
 export function publicPage(root) {
   document.documentElement.dataset.theme = 'light';
+  // Website visits and the privacy notice (Settings → Website visitors and leads)
+  const webCfg = api({ a: 'webcfg' }).catch(() => ({}));
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-interest]'); if (!b) return; e.preventDefault(); const [what, src] = b.dataset.interest.split('|'); interestSheet(api, what, src); });
   const route = () => {
     const [p, id, sub] = location.hash.replace('#', '').split('/');
+    webCfg.then(c => { if (c.track === false) return; webHit(api, location.hash); if (SITE_PAGES.has(p)) webBanner(c.banner !== false); });
     if (p && !PUBLIC_RE.test('#' + p)) {
       // not a website page: start afresh, so #staff opens the team sign-in, a signed-in team gets the system, and visitors the home page
       if (!/[?&]reference=/.test(location.search)) { location.reload(); return; }
@@ -72,6 +77,7 @@ export function publicPage(root) {
   };
   const show = (p, id, sub, el) => {
     if (p === 'links') return linksPage(el, id);
+    if (p === 'privacy') return webCfg.then(c => privacyPage(el, c));
     if (p === 'ref') { try { sessionStorage.setItem('jsref', String(id || '').slice(0, 20)); } catch {} location.replace('#book'); return; }
     if (p === 'me') return portalPage(el, id);
     if (p === 'kitty') return kittyPage(el, id);
@@ -330,6 +336,7 @@ async function booking(el, pre, preP) {
         <label class="fld"><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name"></label>
         <label class="fld"><span>Phone / WhatsApp <b class="req">*</b></span><input name="phone" type="tel" inputmode="tel" required autocomplete="tel"></label>
         <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email"></label>
+        <label class="fld"><span>How should we reach you?</span><select name="pref"><option>WhatsApp</option><option>Call</option><option>SMS</option><option>Email</option></select></label>
         <div class="bksum">📅 <b>${esc(new Date(st.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</b> at <b>${esc(timeLbl(st.time))}</b><button type="button" class="bkch" id="chdt">Change</button></div>
         <label class="fld"><span>Location</span><input name="loc" placeholder="Studio, home, venue…"></label>
         ${c.express ? `<label class="fld"><span>Need it fast?</span><select name="express"><option value="">Standard delivery</option><option value="48h">Within 48 hours (+ fee)</option><option value="24h">Within 24 hours (+ fee)</option></select></label>` : ''}
@@ -337,10 +344,12 @@ async function booking(el, pre, preP) {
         <label class="fld wide"><span>Anything else we should know?</span><textarea name="notes" rows="3"></textarea></label>
         <div class="fld wide"><span>Discount code</span><div class="row" style="flex-wrap:nowrap"><input name="coupon" autocomplete="off" autocapitalize="characters" value="${esc(st.cp ? st.cp.code : '')}" placeholder="If you have one" style="flex:1"><button type="button" class="btn" id="cpb">${st.cp ? 'Remove' : 'Apply'}</button></div><small class="hint" id="cpm">${st.cp ? esc(st.cp.msg) + ': −' + fmt(off) : ''}</small></div>
         <div class="calc">Estimate: ${off ? `<s>${fmt(sub)}</s> ` : ''}<b>${fmt(total)}</b>${dep > 0 && dep < 1 ? ` · ${Math.round(dep * 100)}% deposit (${fmt(total * dep)}) confirms your date` : ''}. We'll confirm the final price with you.</div>
+        <label class="fld wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="offers" style="width:auto"> Send me offers now and then (you can stop them any time)</label>
+        <p class="hint wide">We keep the details you type here so we can help you finish your booking. <a href="#privacy">Privacy</a></p>
         <button class="btn pri" style="grid-column:1/-1" id="go">Send booking request</button><p class="hint" id="err" style="grid-column:1/-1;color:var(--red)"></p></form></div>` : ''}
       <p class="pfoot"><a href="#services">See our work</a> · <a href="#testimonials">Reviews</a></p>`;
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { st.cat = cats.find(k => k.key === b.dataset.cat); st.pk = null; st.add.clear(); draw(); });
-    el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; draw(); const t = document.getElementById(st.time ? 'bf' : 'bdt'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    el.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { st.pk = +b.dataset.pk; webHit(api, '#book/' + st.cat.key, { pk: String(st.cat.pk[st.pk][0]).slice(0, 80) }); draw(); const t = document.getElementById(st.time ? 'bf' : 'bdt'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const i = +b.dataset.add; st.add.has(i) ? st.add.delete(i) : st.add.add(i); draw(); });
     const f = document.getElementById('bf');
     // keep what was typed when the page redraws for a discount code
@@ -369,13 +378,20 @@ async function booking(el, pre, preP) {
     }
     el.querySelectorAll('[data-time]').forEach(b => b.onclick = () => { st.form = keepForm(); st.time = b.dataset.time; draw(); const ff = document.getElementById('bf'); if (ff) ff.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const chdt = document.getElementById('chdt'); if (chdt) chdt.onclick = () => { st.form = keepForm(); st.time = ''; draw(); document.getElementById('bdt').scrollIntoView({ behavior: 'smooth' }); };
+    // Once the name and phone are in, the studio has a lead even if the booking is never sent.
+    if (f && !st.started) f.addEventListener('change', () => {
+      const v = k => (f.elements[k] ? f.elements[k].value.trim() : '');
+      if (st.started || v('name').length < 2 || String(v('phone')).replace(/\D/g, '').length < 9) return;
+      st.started = true;
+      api({ a: 'bstart', name: v('name'), phone: v('phone'), email: v('email'), pref: v('pref'), what: `${c.service || c.label}: ${String(p[0]).split(': ').pop()}`, date: st.date, loc: v('loc'), vid: webVid() }).catch(() => { st.started = false; });
+    });
     if (f) f.onsubmit = async e => {
       e.preventDefault();
       const v = k => (f.elements[k] ? f.elements[k].value.trim() : '');
       if (!v('name') || String(v('phone')).replace(/\D/g, '').length < 9 || !st.date || !st.time) { document.getElementById('err').textContent = 'Please add your name, a phone number, a date and a time.'; return; }
       const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const r = await api({ a: 'enquiry', acct: (acct() || {}).tok || '', ref: (() => { try { return sessionStorage.getItem('jsref') || ''; } catch { return ''; } })(), cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
+        const r = await api({ a: 'enquiry', acct: (acct() || {}).tok || '', ref: (() => { try { return sessionStorage.getItem('jsref') || ''; } catch { return ''; } })(), cat: c.key, pk: st.pk, add: [...st.add], name: v('name'), phone: v('phone'), email: v('email'), pref: v('pref'), offers: !!(f.elements.offers && f.elements.offers.checked), vid: webVid(), date: st.date, time: st.time, slot: timeLbl(st.time), loc: v('loc'), express: v('express'), notes: v('notes'), coupon: st.cp ? st.cp.code : '', answers: (c.q || []).map((q, i) => [q[1], v('q' + i)]) });
         el.innerHTML = `<img class="lhd" src="./letterhead.png" alt="jOsei Media"><div class="card" style="text-align:center"><h1 class="ptitle" style="font-size:24px">Thank you, ${esc(v('name').split(' ')[0])}! 🎉</h1>
           <p>Your request <b>${esc(r.code)}</b> is in. We'll WhatsApp you shortly to confirm the date and price.</p>${r.whatsapp ? `<a class="btn wa" href="https://wa.me/${esc(String(r.whatsapp).replace(/\D/g, ''))}?text=${encodeURIComponent(`Hello jOsei Media, I just sent booking request ${r.code}.`)}" target="_blank" rel="noopener">Chat with us on WhatsApp</a>` : ''}${acct() ? '<p style="margin-top:12px"><a class="btn" href="#account">See it in your account</a></p>' : ''}</div>`;
       } catch (er) { btn.disabled = false; btn.textContent = 'Send booking request'; document.getElementById('err').textContent = er.message; }
@@ -551,7 +567,7 @@ async function formPage(el, id) {
   f.onsubmit = async e => {
     e.preventDefault(); const b = el.querySelector('#lfb'), er = el.querySelector('#lfe'); b.disabled = true; er.textContent = '';
     try {
-      await api({ a: 'lsend', id, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), optin: f.optin.checked, ans: d.qs.map((_, i) => f[`q${i}`].value.trim()) });
+      await api({ a: 'lsend', id, name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), optin: f.optin.checked, vid: webVid(), ans: d.qs.map((_, i) => f[`q${i}`].value.trim()) });
       el.innerHTML = `<div class="me"><h1>✓ Thank you!</h1><p class="sub" style="white-space:pre-line">${esc(d.thanks || 'We have your message and will get back to you soon.')}</p>${d.biz.whatsapp ? `<p class="mef"><a href="${waLink(String(d.biz.whatsapp).replace(/^0/, '233'), `Hello, I just filled in "${d.title}".`)}" target="_blank" rel="noopener">WhatsApp us</a></p>` : ''}</div>`;
     } catch (x) { b.disabled = false; er.textContent = x.message; }
   };

@@ -93,6 +93,7 @@ export class Model {
     const d = { ...data, code: data.code || (kind === 'card' ? cardCode(data.type, this.L('card')) : this.code(kind)) };
     if (kind === 'card' && !d.status) d.status = 'Available';
     if (kind === 'client' && !d.added) d.added = today;
+    if (kind === 'client' && d.stage && !d.leadAt) { d.leadAt = new Date().toISOString(); d.leadSrc = d.leadSrc || 'Added by the team'; }
     if (kind === 'booking' && !d.edate) d.edate = today;
     if (kind === 'followup' && !d.created) d.created = today;
     if (kind === 'task') { if (!d.by) d.by = this.myName; if (!d.given) d.given = today; if (!d.status) d.status = 'Assigned'; }
@@ -108,6 +109,7 @@ export class Model {
   save(kind, id, data) {
     const prev = this.get(id);
     const d = { ...prev, ...data };
+    if (kind === 'client' && d.stage && !d.leadAt) d.leadAt = new Date().toISOString();
     this.s.put(kind, d, id);
     this.rules(kind, { ...d, id }, prev);
     return id;
@@ -262,7 +264,9 @@ export const FORMS = {
     ['pref', 'Preferred contact', 'list:Contact Methods', { def: 'WhatsApp' }], ['source', 'How they found us', 'list:Lead Sources'],
     ['postwork', 'May we share their photos / videos?', 'yesno'], ['postday', 'May we post a special-day wish?', 'yesno'], ['updates', 'Messages they agreed to', 'select', { options: [['', 'Not asked yet'], ['Yes', 'Yes: greetings, offers and updates'], ['Important only', 'Only important messages'], ['No', 'No messages']], hint: 'Automatic birthday wishes and promos only go to “Yes”' }],
     ['wants', 'Services they may need'], ['knows', 'How they know us'], ['since', 'Known us for'],
-    ['active', 'Status', 'list:Active / Inactive', { def: 'Active' }], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['active', 'Status', 'list:Active / Inactive', { def: 'Active' }],
+    ['stage', 'Lead stage', 'list:Lead Stages', { hint: 'Leave empty for clients who are not leads' }], ['interest', 'Interested in'], ['edate', 'Their event date (lead)', 'date'], ['fuOff', 'Stop follow-up reminders? (they opted out)', 'yesno', { def: 'No' }],
+    ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   booking: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['service', 'Service', 'list:Services', { req: 1 }], ['etype', 'Event type', 'list:Event Types'],

@@ -822,3 +822,39 @@ export function galDigest(galleries, since, prefs = {}) {
     return { n: l.length, line: `${g.title}: ${Object.entries(by).map(([t, w]) => `${galActLabel(t).toLowerCase()} (${[...w].slice(0, 3).join(', ')}${w.size > 3 ? ` +${w.size - 3}` : ''})`).join('; ')}` };
   }).filter(Boolean).sort((a, b) => b.n - a.n).map(x => x.line);
 }
+
+/* ---------- leads pipeline (shared with the server) ---------- */
+export const LEAD_STAGES = ['New Lead', 'Contact Pending', 'Contacted', 'Interested', 'Quotation Sent', 'Awaiting Response', 'Follow-Up Required', 'Booking Confirmed', 'Deposit Paid', 'Job Completed', 'Lost Lead'];
+export const LEAD_OPEN = LEAD_STAGES.slice(0, 7);
+/** Follow-up reminders: hours after the lead came in (or the quote went out). */
+export const LEAD_FU = [[24, '24 hours'], [72, '3 days'], [168, '7 days'], [336, '14 days']];
+/**
+ * The stage to show for a client. Bookings move it forward on their own (confirmed, deposit paid, job delivered);
+ * otherwise it is the stage the team set. Only bookings made since the client last became a lead count.
+ * bks: their bookings; paid(b) → amount paid; jobDone(b) → true when its job is delivered.
+ */
+export function leadStage(c = {}, bks = [], { paid = () => 0, jobDone = () => false } = {}) {
+  const from = String(c.leadAt || '').slice(0, 10);
+  const mine = bks.filter(b => !from || String(b.edate || b.sdate || '9999') >= from);
+  const live = mine.filter(b => LIVE.includes(b.status));
+  if (live.some(jobDone)) return 'Job Completed';
+  if (live.some(b => +paid(b) > 0)) return 'Deposit Paid';
+  if (live.length) return 'Booking Confirmed';
+  if (c.stage) return c.stage;
+  if (mine.some(b => EARLY.includes(b.status) && b.qsent)) return 'Quotation Sent';
+  if (mine.some(b => EARLY.includes(b.status))) return 'New Lead';
+  return '';
+}
+/**
+ * Which follow-up reminder is due today (hours, or 0). Counts from when they became a lead, were sent a quote or
+ * were moved back into follow-up; stops when they replied, booked, declined (Lost Lead) or asked us to stop.
+ * The morning run is once a day, so a reminder is due up to 16 hours early.
+ */
+export function leadFuDue(c = {}, { now = Date.now(), hours = LEAD_FU.map(h => h[0]), quoteAt = '', booked = false } = {}) {
+  if (booked || c.fuOff === 'Yes' || !LEAD_OPEN.includes(c.stage)) return { h: 0 };
+  const start = [c.leadAt, c.fuFrom, quoteAt].filter(Boolean).sort().pop();
+  if (!start || (c.fuStop && c.fuStop >= start)) return { h: 0 };
+  const done = +((c.fuDone || {})[start] || 0), el = (now - Date.parse(start)) / 3600e3;
+  const h = hours.filter(x => x > done && el >= x - 16).sort((a, b) => b - a)[0] || 0;
+  return { h, start };
+}

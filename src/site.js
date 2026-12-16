@@ -27,7 +27,7 @@ const acctChip = () => { const a = acct(); return a ? `<i>${esc(ini(a.full || a.
 
 /* ---------- header, menu and footer ---------- */
 /** The public pages that sit inside the website (the rest, like a client's gallery or a payment page, stand alone). */
-export const SITE_PAGES = new Set(['', 'services', 'testimonials', 'shop', 'account', 'portfolio', 'prices', 'book', 'frames', 'photobook', 'shirts', 'gift', 'mini', 'buy', 'me']);
+export const SITE_PAGES = new Set(['', 'services', 'testimonials', 'shop', 'account', 'portfolio', 'prices', 'book', 'frames', 'photobook', 'shirts', 'gift', 'mini', 'buy', 'me', 'privacy']);
 /** Pages that open with a big photo under a see-through header. */
 export const heroPage = (p, id) => p === '' || (p === 'portfolio' && !id) || (p === 'services' && !!id);
 const NAV = [['services', 'Our work'], ['prices', 'Rates'], ['testimonials', 'Reviews'], ['shop', 'Shop']];
@@ -169,7 +169,7 @@ export async function servicePage(el, id, sub) {
   const sectors = x.pf.filter(s => s.type === 'work'), films = x.pf.filter(s => s.type === 'film');
   const more = x.reviews.length < 3 ? (d.reviews || []).filter(r => r.tab !== t.id).slice(0, 6 - x.reviews.length) : [];
   el.innerHTML = `<section class="swhero" style="--bg:url('${esc(pfImg(x.cover))}')"><div class="swhm"><p class="pfk">OUR WORK</p><h1>${t.emoji} ${esc(t.name)}</h1>${x.blurb ? `<p>${esc(x.blurb.length > 320 ? x.blurb.slice(0, 317).replace(/\s+\S*$/, '') + '…' : x.blurb)}</p>` : ''}
-      <div class="row"><a class="pfcta" href="#book${x.kc[0] ? '/' + esc(x.kc[0].key) : ''}">${x.kc.length ? 'Book now' : 'Ask for a quote'}</a>${x.kc.length ? '<button class="pfcta o" data-to="sw-rates">See the prices</button>' : ''}</div></div></section>
+      <div class="row"><a class="pfcta" href="#book${x.kc[0] ? '/' + esc(x.kc[0].key) : ''}">${x.kc.length ? 'Book now' : 'Ask for a quote'}</a>${x.kc.length ? '<button class="pfcta o" data-to="sw-rates">See the prices</button>' : ''}<button class="pfcta o" data-interest="${esc(t.name)}|Service page">I'm interested</button></div></div></section>
     ${tabBar(T, t.id)}
     <div class="pfbody swflat">
       ${ph.length || sectors.length ? `<section class="pfsec" id="sw-work">${head('THE WORK', `${t.name} we have captured`, ph.length ? `${plural(ph.length, 'photo')}${x.albums.length > 1 ? ` from ${x.albums.length} albums` : ''}. Tap one to see it big.` : '')}

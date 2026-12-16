@@ -66,6 +66,7 @@ export const LISTS = {
   "Closed",
   "Cancelled"
  ],
+ "Lead Stages": ["New Lead", "Contact Pending", "Contacted", "Interested", "Quotation Sent", "Awaiting Response", "Follow-Up Required", "Booking Confirmed", "Deposit Paid", "Job Completed", "Lost Lead"],
  "Task Types": [
   "Photography",
   "Videography",

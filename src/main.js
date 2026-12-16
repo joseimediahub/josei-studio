@@ -26,7 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -74,7 +74,7 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
@@ -207,7 +207,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -734,6 +734,7 @@ function clientView() {
   const ST = (icon, cls, l, v, small) => `<div class="cpst"><span class="ico ${cls}">${ic(icon)}</span><div><small>${l}</small><b${small ? ' style="font-size:16px"' : ''}>${v}</b></div></div>`;
   const yes = v => v ? `<b class="${/^yes/i.test(v) ? 'ok' : /^no/i.test(v) ? 'no' : ''}">${esc(v)}</b>` : '<b>Not asked</b>';
   return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${c.acct ? chip('c-green', `🌐 Website account (${esc(String(c.acct).split(',').map(x => x === 'google' ? 'Google' : 'phone').join(' + '))})`) : ''}${can('client') || c.ptok ? `<button class="btn" id="cportal" data-cid="${c.id}">${ic('link')}Client portal</button>` : ''}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+    ${leadBox(c)}
     <div class="cpro mb">
       <section class="card cpcard">
         <div class="cphd"><h2>Profile details</h2><small class="sub">${esc(c.code)}</small></div>
@@ -800,6 +801,7 @@ function loyaltyWire() {
 }
 clientView.after = () => {
   loyaltyWire();
+  { const lc = M.client(arg); if (lc) leadBoxWire(lc); }
   const cp = $('cportal'); if (cp) cp.onclick = () => portalSheet(cp.dataset.cid);
   document.querySelectorAll('[data-gpick]').forEach(b => b.hidden = true);
   document.querySelectorAll('[data-gmenu]').forEach(d => d.onclick = e => { e.stopPropagation(); galMenu(d, d.dataset.gmenu); });
@@ -2022,7 +2024,7 @@ function docSheet(type, bookingId, paymentId) {
 function trashView() {
   if (A() !== 'admin') return `<div class="card"><h1>Not available</h1><p class="sub">The recycle bin is for the admin.</p></div>`;
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const hide = ['gstat', 'paylog', 'remlog', 'visitor', 'notif'];
+  const hide = ['gstat', 'paylog', 'remlog', 'visitor', 'notif', 'wstat', 'wvis'];
   const l = [...store.rows.values()].filter(r => r.deleted && !hide.includes(r.kind) && KINDS[r.kind] && String(r.updated_at) >= since).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
   const label = r => { const d = r.data || {}; return [d.code, r.kind === 'booking' ? cname(d.client) : d.name || d.title || d.task || d.desc || ''].filter(Boolean).join(' · ') || KINDS[r.kind][2]; };
   return `<div class="ph"><div><h1>Recycle bin</h1><p class="sub">Things deleted in the last 30 days. Put one back and it returns exactly as it was.</p></div></div>
@@ -2571,6 +2573,124 @@ function planSheet(id) {
       close(); toast('Plan saved', 'ok'); render();
     };
   });
+}
+
+
+/* ==========================================================
+   Leads pipeline and website visitors
+   ========================================================== */
+const jobDoneOf = b => { const j = M.jobByBooking.get(b.id); return !!(j && JOB_DONE.includes(j.status)); };
+/** The stage shown for a client (bookings move it on their own). */
+const stageOf = c => leadStage(c, M.L('booking').filter(b => b.client === c.id), { paid: b => M.money(b).paid, jobDone: jobDoneOf });
+const leadAge = c => { const a = c.leadAt || c.added; if (!a) return ''; const d = Math.floor((Date.now() - Date.parse(a.length === 10 ? a + 'T12:00' : a)) / 864e5); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+const webOf = c => M.L('wvis').find(v => v.client === c.id);
+function leadList() {
+  const bks = M.L('booking'), early = new Set(bks.filter(b => EARLY.includes(b.status)).map(b => b.client));
+  const cut = new Date(Date.now() - 60 * 864e5).toISOString();
+  return M.L('client').filter(c => c.stage || c.leadAt || early.has(c.id)).map(c => ({ c, st: stageOf(c) })).filter(x => x.st)
+    .filter(x => LEAD_OPEN.includes(x.st) || String(x.c.lastHeard || x.c.leadAt || x.c.added || '') >= cut.slice(0, String(x.c.lastHeard || x.c.leadAt || x.c.added || '').length || 10));
+}
+/** Move a lead to a stage by hand. Stages that wait on the client start the follow-up clock again. */
+function setStage(c, stage, extra = {}) {
+  const now = new Date().toISOString(), d = { stage, ...extra };
+  if (['Quotation Sent', 'Awaiting Response', 'Follow-Up Required'].includes(stage) && stage !== c.stage) d.fuFrom = now;
+  if (!c.leadAt && LEAD_OPEN.includes(stage)) d.leadAt = now;
+  M.save('client', c.id, d);
+}
+function leadsView() {
+  const q = (tabs.lq || '').toLowerCase(), src = tabs.lsrc || '';
+  const all = leadList(), list = all.filter(x => (!q || `${x.c.name} ${x.c.phone} ${x.c.interest || ''}`.toLowerCase().includes(q)) && (!src || (x.c.leadSrc || x.c.source || '') === src));
+  const fus = M.L('followup').filter(f => f.reason === 'Lead follow-up' && !['Done', 'Cancelled'].includes(f.status));
+  const srcs = [...new Set(all.map(x => x.c.leadSrc || x.c.source).filter(Boolean))].sort();
+  const openN = all.filter(x => LEAD_OPEN.includes(x.st)).length, won = all.filter(x => ['Booking Confirmed', 'Deposit Paid', 'Job Completed'].includes(x.st)).length;
+  const cardOf = ({ c, st }) => {
+    const fu = fus.find(f => f.client === c.id), wv = webOf(c), wa = M.wa(c, `Hello ${firstName(c)}, `);
+    return `<div class="lcard" data-go="client" data-arg="${c.id}"><b>${esc(c.name || 'No name')}</b>
+      <small>${esc([c.interest, c.edate && 'event ' + dayLabel(c.edate)].filter(Boolean).join(' · ') || '')}</small>
+      <small>${esc([c.leadSrc || c.source, leadAge(c)].filter(Boolean).join(' · '))}${c.pref ? ' · prefers ' + esc(c.pref) : ''}</small>
+      ${c.abandoned && LEAD_OPEN.includes(st) ? '<small style="color:var(--amber)">Started a booking but did not send it</small>' : ''}
+      ${wv ? `<small>🌐 ${wv.visits || 1} visit${(wv.visits || 1) === 1 ? '' : 's'} to the website</small>` : ''}
+      ${fu ? `<small class="due">⏰ Follow up ${fu.due && fu.due <= today() ? 'today' : dayLabel(fu.due)}</small>` : ''}${c.fuOff === 'Yes' ? '<small>Follow-ups stopped</small>' : ''}
+      <div class="row" data-stop style="flex-wrap:wrap">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a>` : ''}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}" aria-label="Call">${ic('phone')}</a>` : ''}${can('client') && LEAD_OPEN.includes(st) ? `<button class="btn sm" data-lrep="${c.id}" title="They answered: stop the reminders">Replied</button>` : ''}
+        ${can('client') ? `<select data-lst="${c.id}" aria-label="Stage" style="width:100%;font-size:12.5px;padding:5px">${LEAD_STAGES.map(s => `<option${s === st ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}</div></div>`;
+  };
+  return `<div class="ph"><div><h1>Leads</h1><p class="sub">${openN} open · ${won} booked in the last 60 days · ${fus.length} follow-up${fus.length === 1 ? '' : 's'} waiting</p></div>
+      <div class="row">${money() ? `<button class="btn" data-go="web">${ic('chart')}Website visitors</button>` : ''}${can('client') ? `<button class="btn pri" id="lnew">+ Lead</button>` : ''}</div></div>
+    <div class="row mb" style="gap:6px;flex-wrap:wrap"><input type="search" id="lq" placeholder="Search name, phone, interest…" value="${esc(tabs.lq || '')}" style="max-width:260px">
+      <select id="lsrc" style="width:auto"><option value="">All sources</option>${srcs.map(s => `<option${s === src ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+    <div class="lboard">${LEAD_STAGES.map(s => { const l = list.filter(x => x.st === s).sort((a, b) => String(b.c.lastHeard || b.c.leadAt || '').localeCompare(String(a.c.lastHeard || a.c.leadAt || ''))); return `<div class="lcol"><h3>${esc(s)}<span class="sub">${l.length}</span></h3>${l.slice(0, 60).map(cardOf).join('') || '<p class="hint" style="margin:4px">None</p>'}${l.length > 60 ? `<p class="hint">+${l.length - 60} more (search to find them)</p>` : ''}</div>`; }).join('')}</div>
+    <p class="hint">Leads come in from booking requests, bookings started but not sent, contact forms, “I'm interested” and “Send me these prices” on the website, and print or photobook orders. Booked, paid and delivered move on their own. Reminders: Settings → Website visitors and leads.</p>`;
+}
+leadsView.after = () => {
+  const lq = $('lq'); if (lq) lq.onchange = () => { tabs.lq = lq.value; render(); };
+  const ls = $('lsrc'); if (ls) ls.onchange = () => { tabs.lsrc = ls.value; render(); };
+  document.querySelectorAll('[data-stop]').forEach(x => x.onclick = e => e.stopPropagation());
+  document.querySelectorAll('[data-lst]').forEach(s => s.onchange = () => { const c = M.client(s.dataset.lst); setStage(c, s.value); toast(`${c.name}: ${s.value}`, 'ok'); render(); });
+  document.querySelectorAll('[data-lrep]').forEach(b => b.onclick = () => leadReplied(M.client(b.dataset.lrep)));
+  const ln = $('lnew'); if (ln) ln.onclick = () => edit('client', null, { stage: 'New Lead' });
+};
+/** They answered: the reminders stop (a new quote or "Follow-Up Required" starts them again). */
+function leadReplied(c) {
+  const now = new Date().toISOString(), st = stageOf(c);
+  M.save('client', c.id, { fuStop: now, lastHeard: now, ...(['New Lead', 'Contact Pending', 'Follow-Up Required'].includes(st) ? { stage: 'Contacted' } : {}) });
+  M.L('followup').filter(f => f.client === c.id && f.reason === 'Lead follow-up' && !['Done', 'Cancelled'].includes(f.status)).forEach(f => M.save('followup', f.id, { status: 'Done', outcome: (f.outcome || '') + ' · They replied.' }));
+  toast('Noted: they replied. Reminders stopped.', 'ok'); render();
+}
+/** The lead box on a client's page. */
+function leadBox(c) {
+  const st = stageOf(c), wv = webOf(c);
+  if (!st && !wv) return '';
+  return `<section class="card mb"><h2>Lead ${st ? chip(LEAD_OPEN.includes(st) ? 'c-amber' : st === 'Lost Lead' ? 'c-grey' : 'c-green', st) : ''}</h2>
+    <div class="det">${[['Came in through', c.leadSrc], ['Interested in', c.interest], ['Event date', c.edate && dayLabel(c.edate, true)], ['Event place', c.evloc], ['Became a lead', c.leadAt && whenAt(c.leadAt)], ['Last heard from them', c.lastHeard && whenAt(c.lastHeard)]].filter(x => x[1]).map(([l, v]) => `<div><span>${l}</span>${esc(v)}</div>`).join('')}</div>
+    ${c.abandoned && LEAD_OPEN.includes(st) ? `<p class="hint" style="color:var(--amber)">Started a booking on the website (${esc(c.abandoned.what || '')}${c.abandoned.date ? ', ' + esc(dayLabel(c.abandoned.date)) : ''}) but did not send it.</p>` : ''}
+    ${can('client') ? `<div class="row" style="margin-top:8px"><select id="cldst" style="width:auto">${LEAD_STAGES.map(s => `<option${s === st ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>${LEAD_OPEN.includes(st) ? `<button class="btn sm" id="clrep">They replied</button>` : ''}<button class="btn sm" id="clfu">${c.fuOff === 'Yes' ? 'Start follow-ups again' : 'Stop follow-ups (they opted out)'}</button></div>` : ''}
+    ${wv ? `<h3 class="sub" style="margin:12px 0 4px">On the website: ${wv.visits || 1} visit${(wv.visits || 1) === 1 ? '' : 's'}, first ${esc(whenAt(wv.first))}, from ${esc(wv.ref || 'Direct')} (${esc([wv.dev, wv.br].filter(Boolean).join(', '))})</h3><div class="list">${(wv.pages || []).slice().reverse().slice(0, 12).map(x => `<div class="li"><div class="m"><b>${esc(x.p)}${x.sv ? ': ' + esc(x.sv) : ''}${x.pk ? ' · ' + esc(x.pk) : ''}</b><small>${esc(whenAt(x.at))}</small></div></div>`).join('')}</div>` : ''}</section>`;
+}
+function leadBoxWire(c) {
+  const s = $('cldst'); if (s) s.onchange = () => { setStage(c, s.value); toast('Stage saved', 'ok'); render(); };
+  const r = $('clrep'); if (r) r.onclick = () => leadReplied(c);
+  const f = $('clfu'); if (f) f.onclick = () => { M.save('client', c.id, { fuOff: c.fuOff === 'Yes' ? '' : 'Yes' }); toast(c.fuOff === 'Yes' ? 'Follow-ups on' : 'Follow-ups stopped', 'ok'); render(); };
+}
+
+/** Website visitors: anonymous counts per day, and the visits of people who said OK and later got in touch. */
+function webView() {
+  const n = +(tabs.wd || 30), from = addDays(today(), -(n - 1));
+  const days = M.L('wstat').filter(w => w.day >= from).sort((a, b) => a.day.localeCompare(b.day));
+  const sumK = k => days.reduce((t, w) => t + (+w[k] || 0), 0);
+  const merge = k => { const o = {}; days.forEach(w => Object.entries(w[k] || {}).forEach(([x, v]) => { o[x] = (o[x] || 0) + v; })); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const uniq = new Set(days.flatMap(w => Object.keys(w.ids || {}))).size;
+  const byDay = [...Array(n)].map((_, i) => { const d = addDays(from, i); return { d, v: +((days.find(w => w.day === d) || {}).views || 0) }; }), max = Math.max(1, ...byDay.map(x => x.v));
+  const top = (t, k, f = x => x) => { const l = merge(k).slice(0, 10); return `<section class="card"><h2>${t}</h2>${l.length ? `<div class="wtop">${l.map(([x, v]) => `<span>${esc(f(x))}</span><span>${v}</span>`).join('')}</div>` : '<p class="empty">Nothing yet.</p>'}</section>`; };
+  const known = M.L('wvis').filter(v => v.client && v.last >= from).sort((a, b) => String(b.last).localeCompare(String(a.last)));
+  const back = M.L('wvis').filter(v => !v.client && v.last >= from && (+v.visits || 0) > 1).length;
+  const W = (store.settings.system || {}).web || {};
+  return `<div class="ph"><div><button class="more" data-go="leads">← Leads</button><h1>Website visitors</h1><p class="sub">Last ${n} days${W.track === false ? ' · <b style="color:var(--red)">counting is off</b> (Settings)' : ''}</p></div>
+      <div class="seg" role="group" style="min-width:220px">${[7, 30, 90].map(d => `<button data-tab="wd:${d}" aria-pressed="${n === d}">${d} days</button>`).join('')}</div></div>
+    <div class="stats mb">${[['Page views', sumK('views'), 'eye', 'i-blue'], ['Visits', sumK('visits'), 'users', 'i-purple'], ['Visitors who said OK', uniq, 'heart', 'i-red'], ['Returning visits', sumK('back'), 'clock', 'i-green']].map(([l, v, i, c]) => `<div class="stat"><div class="t"><span class="ico ${c}">${ic(i)}</span><div><div class="l">${l}</div><div class="v">${num(v)}</div></div></div></div>`).join('')}</div>
+    <section class="card mb"><h2>Page views per day</h2><div class="wbars">${byDay.map(x => `<i style="height:${Math.round(x.v / max * 100)}%" title="${esc(dayLabel(x.d))}: ${x.v}"></i>`).join('')}</div><p class="hint">${esc(dayLabel(from))} to today</p></section>
+    <div class="grid g2 mb">${top('Pages', 'pages')}${top('Services and categories viewed', 'svc', x => x.replace(/[-_]/g, ' '))}${top('Packages looked at', 'pkg')}${top('Where visitors came from', 'ref')}${top('Phone or computer', 'dev')}${top('Browser', 'br')}${top('Country', 'geo')}</div>
+    <section class="card mb"><h2>Visitors who got in touch <small>they said OK to the privacy notice, then sent their details</small></h2>${known.length ? `<div class="list">${known.slice(0, 80).map(v => { const c = M.client(v.client) || {}, st = c.id ? stageOf(c) : ''; return `<div class="li" data-go="client" data-arg="${v.client}" style="cursor:pointer"><div class="av">${initials(c.name || '?')}</div><div class="m"><b>${esc(c.name || 'Client')}</b><small>${v.visits || 1} visit${(v.visits || 1) === 1 ? '' : 's'} · last ${esc(whenAt(v.last))} · from ${esc(v.ref || 'Direct')} · ${esc(Object.keys(v.svc || {}).slice(0, 3).join(', ') || (v.pages || []).slice(-1).map(x => x.p).join(''))}</small></div>${st ? `<div class="r">${chip(LEAD_OPEN.includes(st) ? 'c-amber' : 'c-green', st)}</div>` : ''}</div>`; }).join('')}</div>` : '<p class="empty">No one yet.</p>'}
+      <p class="hint" style="margin-top:8px">${back} other returning visitor${back === 1 ? '' : 's'} stayed anonymous. People who did not say OK are only counted, never followed. Nothing is kept that could identify anyone who has not sent us their details.</p></section>`;
+}
+webView.after = () => {};
+
+/** Settings: website counting, the privacy notice, how long visit data is kept, and lead reminders. */
+function webLeadCard() {
+  const el = $('wlb'); if (!el) return;
+  const sys = store.settings.system || {}, W = sys.web || {}, L = sys.leads || {}, adm = A() === 'admin';
+  const hrs = Array.isArray(L.hours) && L.hours.length ? L.hours : LEAD_FU.map(h => h[0]);
+  const dis = adm ? '' : ' disabled';
+  el.innerHTML = `<div class="list">
+      <label class="li" style="cursor:pointer"><input type="checkbox" data-w="track"${W.track !== false ? ' checked' : ''} style="width:auto"${dis}><div class="m"><b>Count website visits</b><small style="white-space:normal">Pages, services and packages viewed, where visitors came from, phone or computer, browser and country (when known). Anonymous unless they say OK.</small></div></label>
+      <label class="li" style="cursor:pointer"><input type="checkbox" data-w="banner"${W.banner !== false ? ' checked' : ''} style="width:auto"${dis}><div class="m"><b>Show the privacy notice</b><small style="white-space:normal">“OK / No thanks” at the bottom of the website, with a link to the privacy page (#privacy). Without an OK, visits are only counted.</small></div></label>
+      <label class="li"><div class="m"><b>Keep visit data for</b></div><select id="wkeep" style="width:auto"${dis}>${[90, 180, 365, 730].map(d => `<option value="${d}"${(+W.keep || 180) === d ? ' selected' : ''}>${d < 365 ? d + ' days' : d / 365 + (d === 365 ? ' year' : ' years')}</option>`).join('')}</select></label>
+      <label class="li" style="cursor:pointer"><input type="checkbox" data-l="fu"${L.fu !== false ? ' checked' : ''} style="width:auto"${dis}><div class="m"><b>Remind us to follow up leads</b><small style="white-space:normal">A follow-up and a bell notification each morning, for leads that have not booked. Stops when they reply (press “Replied”), book, decline (Lost Lead) or opt out.</small></div></label>
+      <div class="li"><div class="m"><b>Remind after</b><div class="row" style="gap:10px;margin-top:6px">${LEAD_FU.map(([h, l]) => `<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" data-lh="${h}"${hrs.includes(h) ? ' checked' : ''} style="width:auto"${dis}>${l}</label>`).join('')}</div></div></div></div>`;
+  const save = async patch => { try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), ...patch } }); toast('Saved', 'ok'); webLeadCard(); } catch (e) { toast(e.message, 'error'); webLeadCard(); } };
+  el.querySelectorAll('[data-w]').forEach(cb => cb.onchange = () => save({ web: { ...W, [cb.dataset.w]: cb.checked } }));
+  $('wkeep').onchange = e => save({ web: { ...W, keep: +e.target.value } });
+  el.querySelectorAll('[data-l]').forEach(cb => cb.onchange = () => save({ leads: { ...L, fu: cb.checked } }));
+  el.querySelectorAll('[data-lh]').forEach(cb => cb.onchange = () => { const h = +cb.dataset.lh, l = cb.checked ? [...new Set([...hrs, h])].sort((a, b) => a - b) : hrs.filter(x => x !== h); save({ leads: { ...L, hours: l } }); });
 }
 
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
@@ -4026,6 +4146,7 @@ function settings() {
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
     <section class="card mb"><h2>Gallery watermark <small>your logo or name on client photos</small></h2><div class="row" style="align-items:center;gap:10px"><span class="hint" style="flex:1;margin:0">${studioWm().on === 'Yes' ? `On · ${studioWm().wmType === 'image' ? 'your logo' : 'text'}${studioWm().wmDl === 'Yes' ? ' · also on web-size downloads' : ''}` : 'Off'}</span><button class="btn" id="swm">${ic('edit')}Edit watermark</button></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="wlc"><h2>Website visitors and leads <small>privacy, and follow-up reminders</small></h2><div id="wlb"></div></section>
     <section class="card mb" id="galac"><h2>Gallery alerts <small>what clients do in their galleries</small></h2><div id="galab"></div></section>
     <section class="card mb" id="autoc"><h2>Automatic reminders <small>sent by SMS every morning at 8</small></h2><div id="autob"></div></section>
     <section class="card mb" id="payc"><h2>Online payments <small>clients pay by MoMo or card (Paystack)</small></h2><div id="payb"><p class="empty">Checking…</p></div></section>` : ''}`;
@@ -4038,6 +4159,7 @@ settings.after = () => {
   if ($('payc')) payCard();
   if ($('autoc')) autoCard();
   if ($('galac')) galAlertCard();
+  if ($('wlc')) webLeadCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   const shl = $('shl'); if (shl) shl.onclick = shirtSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;
