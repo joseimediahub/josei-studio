@@ -26,6 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
+import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
 /* ---------- icons (24px line icons) ---------- */
@@ -72,7 +73,7 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
@@ -204,7 +205,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -219,6 +220,7 @@ function wire(root) {
   root.querySelectorAll('[data-open]').forEach(b => b.onclick = e => { e.stopPropagation(); openRecord(b.dataset.open); });
   root.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.stopPropagation(); const r = M.get(b.dataset.edit); if (r) edit(kindOf(b.dataset.edit), r.id); });
   root.querySelectorAll('[data-new]').forEach(b => b.onclick = e => { e.stopPropagation(); edit(b.dataset.new, null, b.dataset.preset ? JSON.parse(b.dataset.preset) : {}); });
+  root.querySelectorAll('[data-plan]').forEach(b => b.onclick = e => { e.stopPropagation(); planSheet(b.dataset.plan); });
   root.querySelectorAll('[data-askjob]').forEach(b => b.onclick = e => { e.stopPropagation(); askJob(); });
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { const [g, v] = b.dataset.tab.split(':'); tabs[g] = v; render(); });
   root.querySelectorAll('[data-filter]').forEach(i => { i.oninput = () => { tabs['f_' + i.dataset.filter] = i.value; filterRows(root, i.dataset.filter, i.value); }; if (i.value) filterRows(root, i.dataset.filter, i.value); });
@@ -615,7 +617,7 @@ function bookingView() {
   const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
   return `<div class="ph"><div><button class="more" data-go="bookings">← Bookings</button><h1>${esc(c ? c.name : 'Booking')} <small style="font-weight:500;color:var(--mute);font-size:15px">${esc(b.code)}</small></h1>
       <p class="sub">${esc([b.service, b.etype, b.package].filter(Boolean).join(' · '))}</p></div>
-      <div class="row">${chip(statusCls(b.status), b.status || 'No status')}${can('booking') ? `<button class="btn" data-edit="${b.id}">${ic('edit')}Edit</button>` : ''}</div></div>
+      <div class="row">${chip(statusCls(b.status), b.status || 'No status')}${can('booking') && b.sdate && !['Cancelled', 'Lost'].includes(b.status) ? `<button class="btn" data-plan="${b.id}">${ic('team')}${crewOf(b.plan).length ? 'Crew & gear plan' : 'Plan crew & gear'}</button>` : ''}${can('booking') ? `<button class="btn" data-edit="${b.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     ${step ? `<div class="next">Next step: <b>${esc(step)}</b></div>` : ''}
     ${b.qsnap && quoteState(b) ? `<div class="next">${quoteState(b)} <button class="more" data-doc="quotation:${b.id}">Open quotation</button></div>` : ''}
     ${can('booking') ? `<div class="row mb"><label class="fld" style="flex-direction:row;align-items:center;gap:8px">Move to <select id="bst" style="width:auto">${statuses.map(s => `<option${s === b.status ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
@@ -2436,6 +2438,123 @@ function cardStep(id, nx) {
       if (nx.act === 'assign' && d.job) { const j = M.job(d.job), b = j && M.booking(j.booking); d.client = b ? b.client : ''; }
       if (nx.act === 'verify') d.checked = form.checked.checked;
       cardDo(id, nx.act, d);
+    };
+  });
+}
+
+
+/* ==========================================================
+   Weekend planner and duty roster (the plan lives on each booking)
+   ========================================================== */
+const planDays = () => {
+  const off = +(tabs.plo || 0), wk = (tabs.plm || 'weekend') === 'week';
+  if (wk) { const w0 = addDays(weekStart(today()), off * 7); return [...Array(7)].map((_, i) => addDays(w0, i)); }
+  return weekendOf(addDays(today(), off * 7));
+};
+const planEvents = days => M.L('booking').filter(b => days.includes(b.sdate) && !['Cancelled', 'Lost'].includes(b.status))
+  .sort((a, b) => (String(a.sdate) + ((a.plan || {}).report || a.stime || '99')).localeCompare(String(b.sdate) + ((b.plan || {}).report || b.stime || '99')));
+const evName = b => { const c = M.clientOf(b); return [c && c.name, b.etype || b.service].filter(Boolean).join(' · ') || b.code; };
+const evMap = b => { const p = b.plan || {}, v = venueOf(b.loc); return p.map || (v ? mapLink(v) : b.loc ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.loc)}` : ''); };
+/** Everything about the planned events: clashes (with each other, appointments, and gear booked elsewhere). */
+function planCheck(evs) {
+  const cl = planClashes(evs, M.L('appt'));
+  const all = GEAR(), byEv = {};
+  for (const b of evs) {
+    const g = (b.plan || {}).gear || [];
+    if (!g.length || !okDate(b.sdate)) continue;
+    const j = M.jobByBooking.get(b.id), mine = new Set(M.L('move').filter(m => j && m.job === j.id).map(m => m.id));
+    const cf = gearConflicts(g, b.sdate, b.sdate, { ...all, checkouts: all.checkouts.filter(c => !mine.has(c.move)) });
+    Object.entries(cf).forEach(([id, why]) => cl.push({ kind: 'gear', gear: id, a: b.id, why }));
+  }
+  for (const c of cl) { (byEv[c.a] = byEv[c.a] || []).push(c); if (c.b && !c.appt) (byEv[c.b] = byEv[c.b] || []).push({ ...c, a: c.b, b: c.a }); }
+  return { list: cl, byEv };
+}
+const clashText = c => {
+  if (c.kind === 'staff') { const o = M.get(c.b); return `${c.who} is also ${c.appt ? 'at ' + (o ? o.title || o.type : 'an appointment') + (o && o.time ? ' at ' + timeLabel(o.time) : '') : 'on ' + (o ? evName(o) : 'another event')} at the same time`; }
+  const e = M.get(c.gear) || {}, o = c.b && M.get(c.b);
+  return `${e.code || ''} ${e.name || 'Gear'}: ${c.why || 'also planned for ' + (o ? evName(o) : 'another event')}`;
+};
+function plannerView() {
+  const days = planDays(), evs = planEvents(days), chk = planCheck(evs), wk = (tabs.plm || 'weekend') === 'week', off = +(tabs.plo || 0);
+  const rows = evs.map(b => ({ b, name: evName(b) }));
+  const duty = dutiesByPerson(rows), people = Object.keys(duty).sort();
+  const unplanned = evs.filter(b => !crewOf(b.plan).length);
+  const range = `${dayLabel(days[0])} to ${dayLabel(days[days.length - 1])}`;
+  const evCard = b => {
+    const p = b.plan || {}, c = M.clientOf(b), crew = crewOf(p), gear = (p.gear || []).map(id => M.get(id)).filter(Boolean), map = evMap(b), cs = chk.byEv[b.id] || [];
+    const T = [p.report && `Report <b>${timeLabel(p.report)}</b>`, p.depart && `Leave <b>${timeLabel(p.depart)}</b>`, b.stime && `Starts <b>${timeLabel(b.stime)}</b>${b.etime ? '–' + timeLabel(b.etime) : ''}`].filter(Boolean).join(' · ');
+    return `<section class="card plev${cs.length ? ' bad' : ''}"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(evName(b))}</h2><p class="sub" style="margin:2px 0 0">${esc([b.code, b.service, b.package].filter(Boolean).join(' · '))}${EARLY.includes(b.status) ? ' · <b style="color:var(--amber)">not confirmed yet</b>' : ''}</p></div>${chip(statusCls(b.status), b.status)}</div>
+      ${T ? `<p class="pltime">⏰ ${T}</p>` : '<p class="hint">No times yet.</p>'}
+      ${b.loc ? `<p>📍 ${esc(b.loc)}${map ? ` · <a href="${esc(safeUrl(map))}" target="_blank" rel="noopener">Map</a>` : ''}</p>` : ''}
+      ${c ? `<p>📞 ${esc(c.name)}${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}${c.phone || c.wa ? ` · <a href="${M.wa(c, `Hello ${firstName(c)}, `)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>` : ''}
+      ${crew.length ? `<div class="plcrew">${crew.map(x => `<span><small>${esc(roleName(x.role))}</small>${esc(x.name)}</span>`).join('')}</div>` : '<p class="hint" style="color:var(--amber)">No crew planned yet.</p>'}
+      ${gear.length ? `<p>🎒 ${gear.map(e => esc(e.code + ' ' + e.name)).join(', ')}</p>` : ''}
+      ${p.transport ? `<p>🚐 ${esc(p.transport)}</p>` : ''}${p.instr ? `<p class="note">📝 ${esc(p.instr)}</p>` : ''}${p.deliver ? `<p>📦 ${esc(p.deliver)}</p>` : ''}
+      ${cs.length ? `<div class="cardwarn">${cs.map(x => `⚠️ ${esc(clashText(x))}`).join('<br>')}</div>` : ''}
+      <div class="row" style="margin-top:10px">${can('booking') ? `<button class="btn pri sm" data-plan="${b.id}">${ic('edit')}Plan crew & gear</button>` : ''}${gear.length && can('checkout', true) ? `<button class="btn sm" data-plout="${b.id}">${ic('cam')}Check out this gear</button>` : ''}<button class="btn sm" data-go="booking" data-arg="${b.id}">Open booking</button></div></section>`;
+  };
+  return `<div class="ph"><div><h1>${wk ? 'Week planner' : 'Weekend planner'}</h1><p class="sub">${esc(range)} · ${evs.length} event${evs.length === 1 ? '' : 's'} · ${people.length} on duty${chk.list.length ? ` · <b style="color:var(--red)">${chk.list.length} clash${chk.list.length === 1 ? '' : 'es'}</b>` : ''}${unplanned.length ? ` · ${unplanned.length} without crew` : ''}</p></div>
+      <div class="row">${evs.length ? `<button class="btn" id="plwa">${ic('wa')}WhatsApp</button><button class="btn" id="plmail">${ic('mail')}Email</button><button class="btn" id="plpdf">${ic('print')}PDF</button>` : ''}</div></div>
+    <div class="row mb" style="flex-wrap:wrap;gap:6px"><div class="seg" role="group" style="min-width:200px">${[['weekend', 'Weekend'], ['week', 'Whole week']].map(([v, l]) => `<button data-tab="plm:${v}" aria-pressed="${(tabs.plm || 'weekend') === v}">${l}</button>`).join('')}</div>
+      <button class="btn sm" data-tab="plo:${off - 1}">← Before</button><button class="btn sm" data-tab="plo:0">${wk ? 'This week' : 'This weekend'}</button><button class="btn sm" data-tab="plo:${off + 1}">Next →</button></div>
+    ${days.map(d => { const l = evs.filter(b => b.sdate === d); return `<h2 class="plday">${esc(dayLabel(d, true))}</h2>${l.length ? l.map(evCard).join('') : '<p class="hint mb">Nothing booked.</p>'}`; }).join('')}
+    ${people.length ? `<h2 class="plday">Who is on duty</h2><section class="card"><div class="list">${people.map(n => `<div class="li"><div class="av">${initials(n)}</div><div class="m"><b>${esc(n)}</b><small>${duty[n].map(x => `${dayLabel(x.date)}${x.report ? ' ' + timeLabel(x.report) : ''}: ${roleName(x.role)}, ${x.event}`).map(esc).join('<br>')}</small></div></div>`).join('')}</div></section>` : ''}`;
+}
+const rosterRows = evs => evs.map(b => { const c = M.clientOf(b); return { b, name: evName(b), client: '', phone: c ? c.phone || '' : '', map: evMap(b), gearNames: ((b.plan || {}).gear || []).map(id => M.get(id)).filter(Boolean).map(e => `${e.code} ${e.name}`) }; });
+plannerView.after = () => {
+  document.querySelectorAll('[data-plout]').forEach(btn => btn.onclick = () => { const b = M.booking(btn.dataset.plout), j = M.jobByBooking.get(b.id); moveOut({ items: (b.plan || {}).gear || [], job: j ? j.id : '', event: evName(b), edate: b.sdate, loc: b.loc, who: (b.plan || {}).lead || '', due: addDays(b.sdate, 1) }); });
+  const days = planDays(), evs = planEvents(days);
+  if (!evs.length) return;
+  const title = `${(tabs.plm || 'weekend') === 'week' ? 'Week' : 'Weekend'} duty roster: ${dayLabel(days[0])} to ${dayLabel(days[days.length - 1])}`;
+  const txt = () => rosterText(rosterRows(evs), { title, biz: M.biz.name || 'jOsei Media Hub' });
+  $('plwa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(txt()), '_blank', 'noopener');
+  $('plmail').onclick = () => { const to = store.staff.filter(s => s.active && s.email && evs.some(b => crewOf(b.plan).some(c => c.name === s.name))).map(s => s.email).join(','); location.href = `mailto:${to}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(txt().replace(/\*/g, ''))}`; };
+  $('plpdf').onclick = () => printDoc(`<style>body{font-family:Poppins,Arial,sans-serif;font-size:10.5pt}h1{font-size:16pt;margin:0 0 4px}h2{font-size:12.5pt;margin:16px 0 6px;border-bottom:2px solid #4a0154;color:#4a0154}.ev{border:1px solid #ccc;border-radius:6px;padding:8px 10px;margin:0 0 8px;break-inside:avoid}.ev b{font-size:11.5pt}.ev p{margin:3px 0}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px;text-align:left;vertical-align:top}</style>
+    <h1>${esc(M.biz.name || 'jOsei Media Hub')}: ${esc(title)}</h1>
+    ${days.map(d => { const l = evs.filter(b => b.sdate === d); return l.length ? `<h2>${esc(dayLabel(d, true))}</h2>${l.map(b => { const p = b.plan || {}, c = M.clientOf(b); return `<div class="ev"><b>${esc(evName(b))}</b><p>${esc([p.report && 'Report ' + timeLabel(p.report), p.depart && 'Leave ' + timeLabel(p.depart), b.stime && 'Starts ' + timeLabel(b.stime) + (b.etime ? '–' + timeLabel(b.etime) : '')].filter(Boolean).join(' · '))}</p>${b.loc ? `<p>Venue: ${esc(b.loc)}</p>` : ''}${c ? `<p>Client: ${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''}</p>` : ''}<p>${crewOf(p).map(x => `${esc(roleName(x.role))}: <b>${esc(x.name)}</b>`).join(' · ') || 'Crew not planned'}</p>${(p.gear || []).length ? `<p>Gear: ${esc(p.gear.map(id => M.get(id)).filter(Boolean).map(e => e.code + ' ' + e.name).join(', '))}</p>` : ''}${p.transport ? `<p>Transport: ${esc(p.transport)}</p>` : ''}${p.instr ? `<p>Instructions: ${esc(p.instr)}</p>` : ''}${p.deliver ? `<p>Deliverables: ${esc(p.deliver)}</p>` : ''}</div>`; }).join('')}` : ''; }).join('')}
+    <h2>Who is on duty</h2><table>${Object.entries(dutiesByPerson(rosterRows(evs))).sort().map(([n, l]) => `<tr><th>${esc(n)}</th><td>${l.map(x => esc(`${dayLabel(x.date)}${x.report ? ' ' + timeLabel(x.report) : ''}: ${roleName(x.role)}, ${x.event}`)).join('<br>')}</td></tr>`).join('')}</table>`, title);
+};
+
+/** Plan one event: times, crew, gear, transport, instructions and deliverables. */
+function planSheet(id) {
+  const b = M.booking(id); if (!b) return;
+  if (!can('booking')) return toast("Your role can't change the plan.", 'error');
+  const p = b.plan || {}, cx = ctx(), v = venueOf(b.loc), j = M.jobByBooking.get(b.id);
+  const sel = new Set(p.gear || []);
+  const F1 = [['report', 'Report time (at the studio)', 'time'], ['depart', 'Departure time', 'time'], ['stime', 'Event starts', 'time'], ['etime', 'Event ends', 'time']];
+  const F2 = [['lead', 'Lead photographer', 'staff'], ['asst', 'Assistant photographer', 'staff'], ['videog', 'Videographer', 'staff'], ['drone', 'Drone pilot', 'staff'], ['live', 'Livestream team', 'staffs', { wide: 1 }]];
+  const F3 = [['map', 'Google Maps link', 'url', { wide: 1, hint: v && v.map ? 'Empty = the saved venue’s map link' : 'Paste the pin from Google Maps (Share → Copy link)' }], ['transport', 'Transport', 'text', { wide: 1, hint: 'e.g. Studio car, driver Kwame, leaves from the studio' }], ['instr', 'Special instructions', 'area', { wide: 1, rows: 2 }], ['deliver', 'Deliverables needed', 'area', { wide: 1, rows: 2, hint: 'e.g. 300 edited photos, 3-minute highlight film, same-day edit' }]];
+  const def = { ...p, stime: b.stime, etime: b.etime, lead: p.lead || (j && j.photog) || b.staff, videog: p.videog || (j && j.videog) };
+  const eq = M.L('equipment').filter(e => e.life !== 'Retired').sort((a, c) => String(a.cat + a.code).localeCompare(String(c.cat + c.code)));
+  open(`<div class="sh"><h2>Plan: ${esc(evName(b))}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">${esc([b.sdate && dayLabel(b.sdate, true), b.loc].filter(Boolean).join(' · '))}</p>
+    <form class="form" id="plf" novalidate>
+      <div class="sect">Times</div>${F1.map(f => field(f, def[f[0]], cx)).join('')}
+      <div class="sect">Crew</div>${F2.map(f => field(f, def[f[0]], cx)).join('')}
+      <div class="sect">Equipment</div><div class="wide plgear">${eq.map(e => `<label data-plg="${e.id}"><input type="checkbox" value="${e.id}"${sel.has(e.id) ? ' checked' : ''}><span><b>${esc(e.code)}</b> ${esc(e.name)}<small></small></span></label>`).join('') || '<p class="hint">No equipment in the list yet.</p>'}</div>
+      <div class="sect">Getting there and what to deliver</div>${F3.map(f => field(f, def[f[0]], cx)).join('')}
+    </form>
+    <div id="plcl" class="mb"></div>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="plsave">Save plan</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(x => x.onclick = close);
+    const form = $('plf');
+    const read = () => { const d = readForm(form, [...F1, ...F2, ...F3]); d.gear = [...form.querySelectorAll('.plgear input:checked')].map(i => i.value); return d; };
+    const check = () => {
+      const d = read(), draft = { ...b, stime: d.stime, etime: d.etime, plan: { ...p, ...d } };
+      const others = M.L('booking').filter(x => x.id !== b.id && x.sdate === b.sdate && !['Cancelled', 'Lost'].includes(x.status));
+      const cl = planCheck([draft, ...others]).byEv[b.id] || [];
+      $('plcl').innerHTML = cl.length ? `<div class="cardwarn">${cl.map(x => '⚠️ ' + esc(clashText(x))).join('<br>')}</div>` : (crewOf(d).length ? '<p class="hint" style="color:var(--green)">✓ No clashes for this crew and gear.</p>' : '');
+      const bad = new Set(cl.filter(x => x.kind === 'gear').map(x => x.gear));
+      sh.querySelectorAll('[data-plg]').forEach(l => { const s = gearState(M.get(l.dataset.plg), M.L('checkout'), b.sdate || today(), M.L('maint')); l.querySelector('small').textContent = bad.has(l.dataset.plg) ? ' · clash' : s.free ? '' : ' · ' + s.label.toLowerCase(); l.classList.toggle('bad', bad.has(l.dataset.plg)); });
+    };
+    form.addEventListener('change', check); check();
+    $('plsave').onclick = () => {
+      const d = read(), { stime, etime } = d; delete d.stime; delete d.etime;
+      M.save('booking', id, { plan: { ...p, ...d }, stime, etime, staff: b.staff || d.lead || '' });
+      if (j && ((d.lead && d.lead !== j.photog) || (d.videog && d.videog !== j.videog))) M.save('job', j.id, { photog: d.lead || j.photog, videog: d.videog || j.videog });
+      const newly = crewOf(d).map(x => x.name).filter(n => !crewOf(p).some(x => x.name === n) && n !== store.me.name);
+      M.notify(newly.map(to => ({ to, title: `You're on ${evName(b)}`, body: [dayLabel(b.sdate), d.report && 'report ' + timeLabel(d.report), roleName(crewOf(d).find(x => x.name === to).role)].filter(Boolean).join(' · ') })), id, 'plan');
+      close(); toast('Plan saved', 'ok'); render();
     };
   });
 }
