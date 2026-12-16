@@ -155,6 +155,7 @@ export const findByPhone = (clients, phone) => { const k = phoneKey(phone); retu
 /* ---------- equipment ---------- */
 export function checkoutState(co, today) {
   if (co.returned === 'Yes') return 'Returned';
+  if (co.lost === 'Yes') return 'Missing';
   if (!okDate(co.out) || today < co.out) return 'Booked';
   if (okDate(co.due) && today > co.due) return 'Overdue';
   return 'Out';

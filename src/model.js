@@ -4,6 +4,7 @@
 import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './defaults.js';
 import { GCOLORS, GFONTS, GCOVERS, GGRIDS } from './gthemes.js';
 import { taskNotices, taskDone } from './tasks.js';
+import { CARD_TYPES, cardCode } from './gear.js';
 import { SITE_TABS, bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
 // the public website's kinds-of-shoot pages an album or review can be placed on (empty = placed automatically)
 const WEB_TABS = [...SITE_TABS.map(t => [t.id, t.name]), ['none', 'Not on any page']];
@@ -14,7 +15,7 @@ export const KINDS = {
   equipment: ['EQ-', 3, 'Equipment'], maint: ['MT-', 4, 'Maintenance'], refund: ['RFN-', 4, 'Refund'], checkout: ['CO-', 4, 'Gear check-out'], appt: ['AP-', 4, 'Appointment'], rate: ['RT-', 3, 'Package'],
   review: ['RV-', 4, 'Review'], album: ['AL-', 3, 'Portfolio album'], pf: ['PF-', 3, 'Portfolio section'],
   gallery: ['GL-', 4, 'Gallery'], order: ['OR-', 4, 'Print order'], visitor: ['VI-', 5, 'Visitor'],
-  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'], venue: ['VN-', 3, 'Venue'], lform: ['LF-', 3, 'Contact form'], spost: ['SP-', 4, 'Social post'], paylink: ['PL-', 3, 'Payment link'], notif: ['NT-', 5, 'Notification'],
+  contract: ['CT-', 4, 'Contract'], quest: ['QN-', 4, 'Questionnaire'], coupon: ['CP-', 3, 'Coupon'], vr: ['VR-', 4, 'Film review'], drop: ['UP-', 4, 'Upload link'], kit: ['KT-', 3, 'Brand kit'], campaign: ['MC-', 3, 'Campaign'], gift: ['GV-', 4, 'Gift voucher'], mini: ['MS-', 3, 'Mini session'], venue: ['VN-', 3, 'Venue'], lform: ['LF-', 3, 'Contact form'], spost: ['SP-', 4, 'Social post'], paylink: ['PL-', 3, 'Payment link'], notif: ['NT-', 5, 'Notification'], move: ['MV-', 4, 'Gear movement'], card: ['SD-', 3, 'Memory card'],
 };
 /** Tags clients can tick on a review (same idea as Pixo's review chips). */
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
@@ -28,7 +29,7 @@ export function canRead(access, kind) {
 export function canWrite(access, kind, isNew) {
   if (access === 'admin') return true;
   if (access === 'secretary') return kind !== 'rate';
-  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order', 'notif'].includes(kind) || (kind === 'client' && isNew);
+  if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order', 'notif', 'move', 'card'].includes(kind) || (kind === 'client' && isNew);
   return false;
 }
 export const seesMoney = access => access === 'admin' || access === 'secretary';
@@ -89,7 +90,8 @@ export class Model {
   code(kind) { const [p, w] = KINDS[kind]; return nextCode(this.L(kind), p, w); }
   add(kind, data) {
     const today = todayISO();
-    const d = { ...data, code: data.code || this.code(kind) };
+    const d = { ...data, code: data.code || (kind === 'card' ? cardCode(data.type, this.L('card')) : this.code(kind)) };
+    if (kind === 'card' && !d.status) d.status = 'Available';
     if (kind === 'client' && !d.added) d.added = today;
     if (kind === 'booking' && !d.edate) d.edate = today;
     if (kind === 'followup' && !d.created) d.created = today;
@@ -154,6 +156,11 @@ export class Model {
     if (kind === 'refund') this.syncRefund(x);
     if (kind === 'maint' && x.status === 'Done' && !x.done) this.s.put('maint', { ...x, done: today }, x.id);
     if (kind === 'checkout' && x.returned === 'Yes' && !x.retdate) this.s.put('checkout', { ...x, retdate: today }, x.id);
+    if (kind === 'checkout' && ((x.lost === 'Yes' && changed('lost')) || (x.damaged === 'Yes' && changed('damaged')))) {
+      const e = this.get(x.equip), name = e ? `${e.code} ${e.name}` : 'Equipment';
+      const who = [...new Set([...this.officeNames(), x.issuer].filter(Boolean))].filter(n => n !== this.myName);
+      this.notify(who.map(to => ({ to, title: x.lost === 'Yes' ? `Missing: ${name}` : `Damaged: ${name}`, body: [x.who && `was with ${x.who}`, x.ref, x.retnote].filter(Boolean).join(' · ') })), x.move || x.id, 'gear');
+    }
     if (kind === 'payment' && x.booking) { const b = this.booking(x.booking); if (b && b.client) this.touchClient(b.client); }
   }
   get myName() { return (this.s.me && this.s.me.name) || ''; }
@@ -399,9 +406,14 @@ export const FORMS = {
     ['date', 'Date', 'date', { req: 1 }], ['repeat', 'Repeats every year?', 'yesno', { def: 'Yes' }], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   equipment: [
-    ['name', 'Equipment name', 'text', { req: 1 }], ['cat', 'Category', 'list:Equipment Categories'], ['serial', 'Serial no.'], ['cond', 'Condition', 'list:Condition', { def: 'Good' }], ['loc', 'Storage location (e.g. Studio cabinet A)'],
+    ['name', 'Equipment name', 'text', { req: 1 }], ['cat', 'Category', 'list:Equipment Categories'], ['brand', 'Brand'], ['model', 'Model'], ['serial', 'Serial no.'], ['cond', 'Condition', 'list:Condition', { def: 'Good' }], ['loc', 'Storage location (e.g. Studio cabinet A)'],
     ['rate', 'Rental rate per day (GH₵)', 'money'], ['owned', 'Owned or rented-in', 'select', { options: ['Owned', 'Rented-in'], def: 'Owned' }],
-    ['pdate', 'Purchase date', 'date'], ['pcost', 'Purchase cost (GH₵)', 'money'], ['notes', 'Notes', 'area', { wide: 1 }],
+    ['pdate', 'Purchase date', 'date'], ['pcost', 'Purchase cost (GH₵)', 'money'], ['keeper', 'Usual custodian (who keeps it between jobs)', 'staff'],
+    ['life', 'Status', 'select', { options: [['', 'In use (worked out automatically)'], 'Missing', 'Retired'], def: '' }], ['photo', 'Photo (Drive photo link)', 'url', { wide: 1 }], ['notes', 'Notes', 'area', { wide: 1 }],
+  ],
+  card: [
+    ['type', 'Card type', 'select', { req: 1, options: CARD_TYPES.map(t => t[0]), def: 'SD', hint: 'The card number (SD-001, CFEXPRESS-001…) is made from this' }], ['brand', 'Brand'], ['capacity', 'Capacity', 'text', { hint: 'e.g. 128 GB' }],
+    ['camera', 'Usual camera', 'pick', { items: 'equipment', wide: 1 }], ['label', 'Sticker / colour on the card'], ['notes', 'Notes', 'area', { wide: 1 }],
   ],
   refund: [
     ['booking', 'Booking', 'pick', { req: 1, items: 'booking', wide: 1 }], ['date', 'Date', 'date', { req: 1 }],

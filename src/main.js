@@ -22,8 +22,10 @@ import { promoSend, driveQuota, ytPostConnect, folderDates } from './drive.js';
 import { SORTS, sortName, needsDates, sortFiles, addSorted } from './gsort.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
-import { ask, askText, choose } from './ask.js';
+import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
+import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
+import { signPad, canScan, startScan, scannedId } from './sign.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
 /* ---------- icons (24px line icons) ---------- */
@@ -40,7 +42,7 @@ const P = {
   heart: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z', eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6', up: 'M12 21V9M7 14l5-5 5 5M5 3h14', trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15',
   link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7', star: 'M12 2l3 6.5 7 .7-5.3 4.7 1.6 7-6.3-3.8L5.7 21l1.6-7L2 9.2l7-.7z', follow: 'M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z',
   mail: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 7l9 6 9-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4', swap: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7', share: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
-  pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
+  sd: 'M7 3h7l4 4v14H7zM10 6v3M13 6v3M10 14h5', pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
 };
 const ic = k =>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
 
@@ -72,7 +74,7 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
 const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
@@ -80,6 +82,7 @@ function fromHash() {
   const h = location.hash.replace(/^#/, '');
   const [v, a] = h.split('/');
   if (v === 'eq' && a) { view = 'equipment'; arg = ''; if (isOpen()) close(); render(); setTimeout(() => eqSheet(a), 60); return; }
+  if (v === 'card' && a) { view = 'cards'; arg = ''; if (isOpen()) close(); render(); setTimeout(() => cardSheet(a), 60); return; }
   view = v || 'home'; arg = a || '';
   if (isOpen()) close();
   render(); window.scrollTo(0, 0);
@@ -201,7 +204,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, mytasks: myTasksView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = V();
   wire($('main'));
@@ -241,6 +244,9 @@ function openRecord(id) {
   if (k === 'vr') return go('vr', id);
   if (k === 'equipment') return eqSheet(id);
   if (k === 'task') return taskSheet(id);
+  if (k === 'move') return moveSheet(id);
+  if (k === 'card') return cardSheet(id);
+  if (k === 'checkout') { const co = M.get(id); if (co && co.move && M.get(co.move)) return moveSheet(co.move); }
   if (k === 'notif') { const n = M.get(id); return n && n.ref ? openRecord(n.ref) : notifSheet(); }
   edit(k, id);
 }
@@ -260,8 +266,9 @@ function attention() {
   const cos = M.L('checkout').filter(c => checkoutState(c, t) === 'Overdue');
   const appts = M.L('appt').filter(a => a.status === 'Scheduled' && (a.date === t || a.date === addDays(t, 1)));
   const ord = M.L('order').filter(o => o.status === 'New').length;
+  const cardsWait = M.L('card').filter(c => holdsUnsafeFiles(c) && c.status !== 'In Use' && Date.now() - Date.parse((c.use || {}).backAt || (c.use || {}).start || 0) > 864e5);
   const inst = money() ? M.dueInstalments(t).filter(x => ['overdue', 'today'].includes(x.r.state)) : [];
-  return { jobs, tasks, fus, cos, appts, inst, mytasks, fu: fus.length, ord, total: ord + jobs.length + tasks.length + fus.length + cos.length + appts.length + inst.length };
+  return { jobs, tasks, fus, cos, appts, inst, mytasks, cardsWait, fu: fus.length, ord, total: ord + cardsWait.length + jobs.length + tasks.length + fus.length + cos.length + appts.length + inst.length };
 }
 /* ---------- search ---------- */
 function searchResults() {
@@ -319,7 +326,7 @@ function apptLi(a) {
 function coLi(co) {
   const e = M.get(co.equip), st = checkoutState(co, today());
   return `<button class="li" data-open="${co.id}" data-row="co"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e ? e.name : 'Equipment')}</b><small>${esc([co.who, co.use, co.ref, 'back ' + (dayLabel(co.due) || '?')].filter(Boolean).join(' · '))}</small></div>
-    <div class="r">${chip(st === 'Overdue' ? 'c-red' : st === 'Out' ? 'c-amber' : st === 'Returned' ? 'c-green' : 'c-blue', st)}</div></button>`;
+    <div class="r">${chip(st === 'Overdue' || st === 'Missing' ? 'c-red' : st === 'Out' ? 'c-amber' : st === 'Returned' ? 'c-green' : 'c-blue', st)}</div></button>`;
 }
 const card = (title, inner, extra = '') => `<section class="card"><h2>${title}${extra}</h2>${inner}</section>`;
 const listOr = (arr, f, empty, max) => arr.length ? `<div class="list">${arr.slice(0, max || arr.length).map(f).join('')}</div>` : `<p class="empty">${empty}</p>`;
@@ -952,7 +959,8 @@ function notifSheet(tab) {
       ${a.tasks.length ? `<h2 class="mb">Tasks due</h2><div class="list mb">${a.tasks.map(taskLi).join('')}</div>` : ''}
       ${a.inst.length ? `<h2 class="mb">Payments due</h2><div class="list mb">${a.inst.map(instLi).join('')}</div>` : ''}
       ${a.fus.length ? `<h2 class="mb">Follow-ups due</h2><div class="list mb">${a.fus.map(fuLi).join('')}</div>` : ''}
-      ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list">${a.cos.map(coLi).join('')}</div>` : ''}`
+      ${a.cos.length ? `<h2 class="mb">Gear overdue</h2><div class="list mb">${a.cos.map(coLi).join('')}</div>` : ''}
+      ${a.cardsWait.length ? `<h2 class="mb">Memory cards waiting for backup</h2><div class="list">${a.cardsWait.map(c => cardLi(c)).join('')}</div>` : ''}`
     : `${g === 'mine' ? `<div class="row mb" style="justify-content:space-between"><div class="seg" role="group" style="min-width:180px">${[['all', 'All'], ['unread', 'Unread']].map(([v, l]) => `<button data-nf="${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>${unread.length ? '<button class="btn sm" id="nall">Mark all read</button>' : ''}</div>` : ''}
       ${canAlert && g === 'mine' ? `<p class="note mb">Get an alert on this device when something new comes in while the app is in the background. <button class="btn sm" id="nperm">Turn on alerts</button></p>` : ''}
       ${shown.length ? `<div class="list">${shown.map(li).join('')}</div>` : `<p class="empty">${g === 'arch' ? 'Nothing archived.' : f === 'unread' ? 'No unread notifications.' : 'No notifications yet. When someone gives you a task, comments, or asks for corrections, it shows here.'}</p>`}`}`, sh => {
@@ -2103,39 +2111,49 @@ function equipment() {
   const t = today(), g = tabs.eq || 'gear', cos = M.L('checkout');
   const all = M.L('equipment'), st = all.map(e => eqStat(e, cos, t)), mts = M.L('maint'), openFix = mts.filter(m => m.status !== 'Done');
   const tile = (n, l, c) => `<div class="eqt ${c}"><b>${n}</b><small>${l}</small></div>`;
-  const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">Know what you own, where it is and whether it's ready for the next shoot</p></div><div class="row">${all.length ? `<button class="btn" id="eqlab">${ic('print')}Print QR labels</button>` : ''}${can('maint', true) ? `<button class="btn" data-new="maint">${ic('plus')}Maintenance</button>` : ''}${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
-    <div class="eqts">${tile(all.length, 'Total items', 'c0')}${tile(st.filter(s => s.free).length, 'Available', 'c1')}${tile(st.filter(s => ['out', 'overdue'].includes(s.state)).length, 'Checked out', 'c2')}${tile(st.filter(s => s.state === 'repair').length, 'In maintenance', 'c3')}</div>
-    ${tabBar('eq', [['gear', 'All gear'], ['out', 'Out now'], ['log', 'Check-out log'], ['maint', `Maintenance${openFix.length ? ` (${openFix.length})` : ''}`]], 'gear')}`;
+  const head = `<div class="ph"><div><h1>Equipment</h1><p class="sub">Know what you own, where it is and whether it's ready for the next shoot</p></div><div class="row">${all.length ? `<button class="btn" id="eqlab">${ic('print')}Print QR labels</button>` : ''}<button class="btn" id="eqrep">${ic('chart')}Report</button>${canScan() ? `<button class="btn" id="eqscan">${ic('cam')}Scan</button>` : ''}${can('maint', true) ? `<button class="btn" data-new="maint">${ic('plus')}Maintenance</button>` : ''}${can('checkout', true) ? `<button class="btn pri" data-new="checkout">${ic('plus')}Check out gear</button>` : ''}${can('equipment', true) ? `<button class="btn" data-new="equipment">${ic('plus')}Equipment</button>` : ''}</div></div>
+    <div class="eqts">${tile(all.length, 'Total items', 'c0')}${tile(st.filter(s => s.free).length, 'Available', 'c1')}${tile(st.filter(s => ['out', 'overdue'].includes(s.state)).length, 'Checked out', 'c2')}${tile(st.filter(s => ['repair', 'missing'].includes(s.state)).length, 'Damaged, missing or in repair', 'c3')}</div>
+    ${tabBar('eq', [['gear', 'All gear'], ['moves', 'Gear for jobs'], ['out', 'Out now'], ['log', 'Item log'], ['maint', `Maintenance${openFix.length ? ` (${openFix.length})` : ''}`]], 'gear')}`;
   if (g === 'maint') {
     const rows = mts.sort((a, b) => (a.status === 'Done') - (b.status === 'Done') || String(b.date).localeCompare(String(a.date)));
     return head + `<section class="card">${filt('mt', 'Search maintenance…')}${rows.length ? `<div class="list">${rows.map(m => { const e = M.get(m.equip) || {}; return `<button class="li" data-open="${m.id}" data-row="mt"><span class="actv">${ic('set')}</span><div class="m"><b>${esc(e.name || 'Equipment')} · ${esc(m.type || 'Repair')}</b><small>${esc([m.code, dayLabel(m.date), m.who, m.back && m.status !== 'Done' ? 'back ' + dayLabel(m.back) : '', m.done ? 'done ' + dayLabel(m.done) : '', m.notes].filter(Boolean).join(' · '))}</small></div><div class="r">${money() && +m.cost ? `<b>${fmt(m.cost)}</b>` : ''}${chip(m.status === 'Done' ? 'c-green' : 'c-red', m.status || 'In maintenance')}</div></button>`; }).join('')}</div>` : '<p class="empty">No maintenance logged. Use “Maintenance” when a camera goes for repair or cleaning: it shows as unavailable until it is done.</p>'}</section>`;
   }
   if (g === 'gear') {
     const rows = M.L('equipment').sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    return head + `<section class="card">${filt('eq', 'Search gear…')}${rows.length ? `<div class="list">${rows.map(e => { const s = eqStat(e, cos, t); return `<button class="li" data-open="${e.id}" data-row="eq"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.name)}</b><small>${esc([e.code, e.cat, e.serial, e.loc ? '📍 ' + e.loc : '', s.with ? 'with ' + s.with : '', s.due ? 'back ' + dayLabel(s.due) : '', s.next ? 'booked ' + dayLabel(s.next.out) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(s.state === 'free' ? 'c-green' : s.state === 'out' ? 'c-amber' : 'c-red', s.label.replace(/^\S+\s/, ''))}</div></button>`; }).join('')}</div>` : '<p class="empty">No equipment yet.</p>'}</section>`;
+    return head + `<section class="card">${filt('eq', 'Search gear…')}${rows.length ? `<div class="list">${rows.map(e => { const s = eqStat(e, cos, t); return `<button class="li" data-open="${e.id}" data-row="eq"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.name)}</b><small>${esc([e.code, e.cat, e.serial, e.loc ? '📍 ' + e.loc : '', s.with ? 'with ' + s.with : '', s.due ? 'back ' + dayLabel(s.due) : '', s.next ? 'booked ' + dayLabel(s.next.out) : ''].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(GEAR_CLS[s.state] || '', s.label)}</div></button>`; }).join('')}</div>` : '<p class="empty">No equipment yet.</p>'}</section>`;
+  }
+  if (g === 'moves') {
+    const ms = M.L('move').map(m => ({ m, rows: moveRows(m, cos) })).map(x => ({ ...x, st: moveState(x.m, x.rows, t) })).sort((a, b) => (['Returned', 'Closed with missing items'].includes(a.st) - ['Returned', 'Closed with missing items'].includes(b.st)) || String(b.m.out).localeCompare(String(a.m.out)));
+    return head + `<section class="card">${filt('mv', 'Search jobs, people, gear…')}${listOr(ms, ({ m, rows, st: s2 }) => `<button class="li" data-open="${m.id}" data-row="mv" data-find="${esc(rows.map(r => (M.get(r.equip) || {}).code).join(' '))}">${dbadge(m.out)}<div class="m"><b>${esc(m.event || m.code)}</b><small>${esc([m.code, rows.length + ' item' + (rows.length === 1 ? '' : 's'), m.who, 'back ' + dayLabel(m.due)].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(MOVE_CLS[s2] || '', s2)}</div></button>`, 'No gear checked out for a job yet. Use “Check out gear” before leaving for a shoot.')}</section>`;
   }
   const rows = cos.filter(c => g === 'out' ? ['Out', 'Overdue', 'Booked'].includes(checkoutState(c, t)) : true).sort((a, b) => String(b.out).localeCompare(String(a.out)));
   return head + `<section class="card">${filt('co', 'Search…')}${listOr(rows, coLi, 'Nothing checked out.')}</section>`;
 }
-equipment.after = () => { const b = $('eqlab'); if (b) b.onclick = () => eqLabels(M.L('equipment')); };
+equipment.after = () => {
+  const b = $('eqlab'); if (b) b.onclick = () => eqLabels(M.L('equipment'));
+  const r = $('eqrep'); if (r) r.onclick = gearReport;
+  const sc = $('eqscan'); if (sc) sc.onclick = () => scanInto(id => { const e = findGear(id); if (!e) return 'Not found: ' + id; const ov = document.querySelector('.scanov button'); if (ov) ov.click(); eqSheet(e.id); return ''; }, 'Scan a gear label');
+};
 /** Equipment status, counting open maintenance. */
-const eqStat = (e, cos = M.L('checkout'), t = today()) => equipStatus(e, cos, t, M.L('maint'));
+const eqStat = (e, cos = M.L('checkout'), t = today()) => gearState(e, cos, t, M.L('maint'));
 const eqUrl = e => `${location.origin}${location.pathname}#eq/${e.id}`;
 const eqQR = async (e, w) => (w ? QRCode.toDataURL(eqUrl(e), { width: w, margin: 2, color: { dark: '#1b1520' } }) : QRCode.toString(eqUrl(e), { type: 'svg', margin: 1, color: { dark: '#1b1520', light: '#ffffff' } }));
 /* One piece of gear: its QR label, details, where it has been and what to do next. */
 async function eqSheet(id) {
   const e = M.get(id); if (!e) return toast('That item is not in the list (it may have been deleted).', 'error');
   const s = eqStat(e), svg = await eqQR(e);
-  const cos = M.L('checkout').filter(c => c.equip === id).sort((a, b) => String(b.out).localeCompare(String(a.out))).slice(0, 5);
+  const cos = M.L('checkout').filter(c => c.equip === id).sort((a, b) => String(b.out).localeCompare(String(a.out)));
   const mts = M.L('maint').filter(m => m.equip === id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
   const fact = (k, v) => v ? `<div><small>${k}</small><b>${esc(v)}</b></div>` : '';
   open(`<div class="sh"><h2>${esc(e.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
-    <div class="eqs"><div class="eqqr"><p class="eqb">${esc(M.biz.name || 'jOsei Media')}</p>${svg}<b>${esc(e.code)}</b>${chip(s.state === 'free' ? 'c-green' : s.state === 'repair' ? 'c-red' : 'c-amber', s.label.replace(/^\S+\s/, ''))}</div>
-    <div class="eqf">${fact('Category', e.cat)}${fact('Condition', e.cond)}${fact('Serial number', e.serial)}${fact('Storage location', e.loc)}${s.with ? fact('With', s.with) : ''}${s.due ? fact('Due back', dayLabel(s.due)) : ''}${s.fix ? fact('In maintenance', `${s.fix.type || 'Repair'}${s.fix.back ? ', back ' + dayLabel(s.fix.back) : ''}`) : ''}</div></div>
+    <div class="eqs"><div class="eqqr"><p class="eqb">${esc(M.biz.name || 'jOsei Media')}</p>${svg}<b>${esc(e.code)}</b>${chip(GEAR_CLS[s.state] || '', s.label)}</div>
+    <div class="eqf">${e.photo && imgSrc(e.photo) ? `<img class="eqph" src="${esc(imgSrc(e.photo))}" alt="">` : ''}${fact('Category', e.cat)}${fact('Brand / model', [e.brand, e.model].filter(Boolean).join(' '))}${fact('Custodian', s.with || e.keeper)}${money() && +e.pcost ? fact('Bought', [e.pdate && dayLabel(e.pdate), fmt(e.pcost)].filter(Boolean).join(' · ')) : ''}${fact('Condition', e.cond)}${fact('Serial number', e.serial)}${fact('Storage location', e.loc)}${s.with ? fact('With', s.with) : ''}${s.due ? fact('Due back', dayLabel(s.due)) : ''}${s.fix ? fact('In maintenance', `${s.fix.type || 'Repair'}${s.fix.back ? ', back ' + dayLabel(s.fix.back) : ''}`) : ''}</div></div>
     <p class="hint">Stick the printed label on the item. Anyone on the team can scan it with their phone camera to open this page.</p>
-    ${cos.length ? `<h3>Recent check-outs</h3><div class="list">${cos.map(coLi).join('')}</div>` : ''}
+    ${s.state === 'missing' && s.co ? `<p class="cardwarn">Missing since ${esc(dayLabel(s.co.retdate || s.co.due) || '?')}${s.co.who ? ', last with ' + esc(s.co.who) : ''}.</p>` : ''}
+    ${cos.length ? `<h3>Movement log (${cos.length})</h3><div class="list">${cos.map(coLi).join('')}</div>` : ''}
     ${mts.length ? `<h3>Maintenance</h3><div class="list">${mts.map(m => `<button class="li" data-open="${m.id}"><div class="m"><b>${esc(m.type || 'Repair')} · ${dayLabel(m.date)}</b><small>${esc([m.who, m.notes].filter(Boolean).join(' · '))}</small></div><div class="r">${chip(m.status === 'Done' ? 'c-green' : 'c-red', m.status || 'In maintenance')}</div></button>`).join('')}</div>` : ''}
-    <div class="fa">${can('equipment') ? `<button class="btn" data-edit="${e.id}">${ic('edit')}Edit</button>` : ''}<button class="btn" id="eqdl">Download QR</button><button class="btn" id="eqpr">${ic('print')}Print label</button>${can('maint', true) ? `<button class="btn" data-new="maint" data-preset='${esc(JSON.stringify({ equip: e.id }))}'>Log maintenance</button>` : ''}${s.free && can('checkout', true) ? `<button class="btn pri" data-new="checkout" data-preset='${esc(JSON.stringify({ equip: e.id, out: today() }))}'>Check out</button>` : ''}</div>`, sh => {
+    <div class="fa">${can('equipment') ? `<button class="btn" data-edit="${e.id}">${ic('edit')}Edit</button>` : ''}<button class="btn" id="eqdl">Download QR</button><button class="btn" id="eqpr">${ic('print')}Print label</button>${can('maint', true) ? `<button class="btn" data-new="maint" data-preset='${esc(JSON.stringify({ equip: e.id }))}'>Log maintenance</button>` : ''}${office() && s.co && s.state === 'missing' ? `<button class="btn" data-eqfix="found">Found it</button>` : ''}${office() && s.co && s.label === 'Damaged' ? `<button class="btn" data-eqfix="fine">It's fine</button>` : ''}${s.free && can('checkout', true) ? `<button class="btn pri" data-new="checkout" data-preset='${esc(JSON.stringify({ equip: e.id }))}'>Check out</button>` : ''}</div>`, sh => {
+    sh.querySelectorAll('[data-eqfix]').forEach(b => b.onclick = () => { M.save('checkout', s.co.id, b.dataset.eqfix === 'found' ? { lost: 'Found', returned: 'Yes', retdate: today(), retnote: 'Found (marked by the office)' } : { damaged: 'Checked OK' }); toast('Saved', 'ok'); eqSheet(id); });
     wire(sh);
     sh.querySelector('#eqpr').onclick = () => eqLabels([e]);
     sh.querySelector('#eqdl').onclick = async () => { const a = document.createElement('a'); a.href = await eqQR(e, 1000); a.download = `${e.code} ${e.name} QR.png`.replace(/[\\/:*?"<>|]/g, '_'); a.click(); };
@@ -2147,6 +2165,281 @@ async function eqLabels(list) {
   const cards = await Promise.all(items.map(async e => `<div class="eql">${await eqQR(e)}<div><small>${esc(M.biz.name || 'jOsei Media')}</small><b>${esc(e.name)}</b><span>${esc(e.code)}${e.cat ? ' · ' + esc(e.cat) : ''}</span>${e.serial ? `<span>S/N ${esc(e.serial)}</span>` : ''}</div></div>`));
   printDoc(`<style>.eqls{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;font-family:Poppins,Arial,sans-serif}.eql{display:flex;gap:3mm;align-items:center;border:1px dashed #999;border-radius:3mm;padding:3mm;break-inside:avoid}.eql svg{width:24mm;height:24mm;flex:none}.eql small{display:block;font-size:7pt;color:#666;text-transform:uppercase;letter-spacing:.08em}.eql b{display:block;font-size:10pt;margin:1mm 0}.eql span{display:block;font-size:8pt;color:#333}</style><div class="eqls">${cards.join('')}</div>`, `Equipment QR labels (${items.length})`);
 }
+
+/* ==========================================================
+   Gear for a job: check out several items with signatures, check them back in
+   ========================================================== */
+const GEAR = () => ({ equipment: M.L('equipment'), checkouts: M.L('checkout'), maints: M.L('maint') });
+const findGear = q => { const s = String(q || '').trim().toLowerCase(); return s ? M.L('equipment').find(e => e.id === q || String(e.code).toLowerCase() === s) : null; };
+const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const sigBox = (id, label) => `<div class="sigb"><span>${esc(label)}</span><canvas id="${id}"></canvas><button type="button" class="lk" data-sclear="${id}">Clear</button></div>`;
+const sigImg = (src, label) => src ? `<figure class="sigi"><img src="${esc(src)}" alt="Signature of ${esc(label)}"><figcaption>${esc(label)}</figcaption></figure>` : '';
+function wirePads(sh) {
+  const pads = {};
+  sh.querySelectorAll('.sigb canvas').forEach(cv => { pads[cv.id] = signPad(cv); });
+  sh.querySelectorAll('[data-sclear]').forEach(b => b.onclick = () => pads[b.dataset.sclear].clear());
+  return pads;
+}
+/** A scanner window over the open sheet: each QR read calls onCode(id), which returns a line to show. */
+async function scanInto(onCode, title = 'Scan QR labels') {
+  if (!canScan()) return tell('This phone’s browser can’t read QR codes inside the app.\n\nType the code from the label instead (for example EQ-003 or SD-001), or open the phone’s Camera app and point it at the label: that opens the item’s page.');
+  const ov = document.createElement('div'); ov.className = 'scanov';
+  ov.innerHTML = `<div class="scanbx"><b>${esc(title)}</b><video></video><p id="scanmsg">Point the camera at a label.</p><button class="btn pri">Done</button></div>`;
+  document.body.appendChild(ov);
+  let stop = () => {};
+  const end = () => { stop(); ov.remove(); };
+  ov.querySelector('button').onclick = end;
+  try { stop = await startScan(ov.querySelector('video'), t => { const msg = onCode(scannedId(t)); const m = ov.querySelector('#scanmsg'); if (m) m.textContent = msg || 'Read: ' + t; if (navigator.vibrate) navigator.vibrate(60); }); }
+  catch (e) { end(); toast('The camera could not be opened: ' + e.message, 'error'); }
+}
+
+/** Check out gear for a job or event: several items, conflict checks, both signatures. */
+function moveOut(preset = {}) {
+  if (!can('move', true) || !can('checkout', true)) return toast("Your role can't check out gear.", 'error');
+  const me = store.me.name, picked = new Map((preset.items || []).map(id => [id, null]));
+  const jobs = M.pickItems('job');
+  open(`<div class="sh"><h2>Check out gear</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="mvf" novalidate>
+      ${field(['job', 'Job (optional)', 'pick', { items: jobs, wide: 1 }], preset.job || '', ctx())}
+      ${field(['event', 'Event name', 'text', { req: 1, wide: 1, hint: 'e.g. Mensah wedding' }], preset.event || '', ctx())}
+      ${field(['edate', 'Event date', 'date'], preset.edate || today(), ctx())}${field(['loc', 'Event location', 'text', { dl: 'jsvenues' }], preset.loc || '', ctx())}
+      ${field(['who', 'Collected by', 'staff', { req: 1 }], preset.who || me, ctx())}${field(['issuer', 'Issued by', 'staff', { req: 1 }], office() ? me : '', ctx())}
+      ${field(['use', 'Used for', 'list:Equipment Use'], 'Job', ctx())}
+      ${field(['out', 'Collected on', 'date', { req: 1 }], today(), ctx())}${field(['outtime', 'Time collected', 'time'], nowHM(), ctx())}
+      ${field(['due', 'Back by (date)', 'date', { req: 1 }], preset.due || addDays(today(), 1), ctx())}${field(['duetime', 'Back by (time)', 'time'], '18:00', ctx())}
+      <div class="sect">Equipment</div>
+      <div class="wide mvadd"><input id="mvq" list="mveq" placeholder="Type a code or name (EQ-003…)" autocomplete="off" aria-label="Add equipment"><datalist id="mveq">${M.L('equipment').sort((a, b) => String(a.code).localeCompare(String(b.code))).map(e => `<option value="${esc(e.code)}">${esc(e.name)}</option>`).join('')}</datalist><button type="button" class="btn" id="mvaddb">Add</button>${canScan() ? `<button type="button" class="btn" id="mvscan">${ic('cam')}Scan</button>` : ''}</div>
+      <div class="wide" id="mvitems"></div>
+      ${field(['notes', 'Notes', 'area', { wide: 1, rows: 2 }], '', ctx())}
+      <div class="sect">Signatures</div>
+      <div class="wide sigs">${sigBox('sgwho', 'Person collecting')}${sigBox('sgiss', 'Person issuing')}</div>
+    </form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="mvsave">Check out</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const form = $('mvf'), pads = wirePads(sh);
+    const draw = () => {
+      const cf = gearConflicts([...picked.keys()], form.out.value, form.due.value, GEAR());
+      $('mvitems').innerHTML = picked.size ? `<div class="list">${[...picked.keys()].map(id => { const e = M.get(id); return `<div class="li"><span class="actv">${ic('cam')}</span><div class="m"><b>${esc(e.code)} · ${esc(e.name)}</b>${cf[id] ? `<small style="color:var(--red)">⚠️ Not free: ${esc(cf[id])}</small>` : `<small>${esc(e.cat || '')}</small>`}</div>
+        <div class="r row"><select data-mvcond="${id}" aria-label="Condition before leaving">${M.lists.Condition.map(c => `<option${(picked.get(id) || e.cond || 'Good') === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select><button type="button" class="btn sm" data-mvrm="${id}" aria-label="Remove">×</button></div></div>`; }).join('')}</div>
+        ${Object.keys(cf).length ? `<p class="hint" style="color:var(--red)">${office() ? 'Items marked ⚠️ clash with another job or are not usable. Remove them, or tick to send them anyway: <label><input type="checkbox" id="mvover"> send anyway</label>' : 'Items marked ⚠️ clash with another job or are not usable. Remove them, or ask the office.'}</p>` : ''}` : '<p class="hint">No equipment added yet.</p>';
+      sh.querySelectorAll('[data-mvrm]').forEach(b => b.onclick = () => { picked.delete(b.dataset.mvrm); draw(); });
+      sh.querySelectorAll('[data-mvcond]').forEach(s => s.onchange = () => picked.set(s.dataset.mvcond, s.value));
+    };
+    wirePicks(sh, () => jobs, (k, x) => {
+      const j = M.job(x.id), b = j && M.booking(j.booking), c = b && M.clientOf(b);
+      if (c && !form.event.value) form.event.value = [c.name, b.service].filter(Boolean).join(' · ');
+      if (b && b.sdate) { form.edate.value = b.sdate; if (form.out.value === today() && b.sdate > today()) form.out.value = b.sdate; if (form.due.value <= b.sdate) form.due.value = addDays(b.sdate, 1); }
+      if (b && b.loc && !form.loc.value) form.loc.value = b.loc;
+      draw();
+    });
+    const addOne = q => { const e = findGear(q); if (!e) return 'Not found: ' + q; if (picked.has(e.id)) return `${e.code} is already on the list`; picked.set(e.id, null); draw(); return `Added ${e.code} · ${e.name}`; };
+    $('mvaddb').onclick = () => { const m = addOne($('mvq').value); if (/^Not found/.test(m)) toast(m, 'error'); $('mvq').value = ''; };
+    $('mvq').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('mvaddb').click(); } };
+    const sc = $('mvscan'); if (sc) sc.onclick = () => scanInto(addOne, 'Scan the gear going out');
+    form.out.onchange = draw; form.due.onchange = draw;
+    draw();
+    $('mvsave').onclick = () => {
+      const d = readForm(form, [['job'], ['event'], ['edate'], ['loc'], ['who'], ['issuer'], ['use'], ['out'], ['outtime'], ['due'], ['duetime'], ['notes']]);
+      const miss = [!d.event && 'event name', !d.who && 'who is collecting', !d.issuer && 'who is issuing', !d.out && 'date collected', !d.due && 'back-by date', !picked.size && 'at least one item'].filter(Boolean);
+      if (miss.length) return toast('Please add: ' + miss.join(', '), 'error');
+      if (d.due < d.out) return toast('The back-by date is before the collection date.', 'error');
+      const cf = gearConflicts([...picked.keys()], d.out, d.due, GEAR());
+      if (Object.keys(cf).length && !($('mvover') && $('mvover').checked)) return toast('Some items are not free on those dates. Remove them' + (office() ? ' or tick “send anyway”.' : '.'), 'error');
+      if (pads.sgwho.empty() || pads.sgiss.empty()) return toast('Both people need to sign.', 'error');
+      const j = d.job && M.job(d.job), b = j && M.booking(j.booking);
+      const mid = M.add('move', { ...d, client: b ? b.client : '', sigWho: pads.sgwho.png(), sigIss: pads.sgiss.png(), at: new Date().toISOString(), items: [...picked.keys()] });
+      for (const [id, cond] of picked) M.add('checkout', { equip: id, use: d.use || 'Job', ref: d.event, who: d.who, issuer: d.issuer, out: d.out, outtime: d.outtime, due: d.due, duetime: d.duetime, cond: cond || (M.get(id) || {}).cond || 'Good', move: mid, job: d.job || '', returned: 'No', notes: d.notes });
+      const n = picked.size, mv = M.get(mid);
+      if (d.who !== me) M.notify([{ to: d.who, title: `Gear checked out to you: ${n} item${n === 1 ? '' : 's'}`, body: `${d.event} · back by ${dayLabel(d.due)}${d.duetime ? ' ' + d.duetime : ''}` }], mid, 'gear');
+      close(); toast(`${n} item${n === 1 ? '' : 's'} checked out (${mv ? mv.code : ''})`, 'ok'); moveSheet(mid);
+    };
+  });
+}
+
+function moveSheet(id) {
+  const mv = M.get(id); if (!mv) return toast('That gear record was deleted.', 'error');
+  const rows = moveRows(mv, M.L('checkout')), st = moveState(mv, rows, today()), j = M.job(mv.job);
+  const rowSt = r => r.lost === 'Yes' ? ['Missing', 'c-red'] : r.returned === 'Yes' ? (r.damaged === 'Yes' ? ['Damaged', 'c-red'] : ['Returned', 'c-green']) : checkoutState(r, today()) === 'Overdue' ? ['Overdue', 'c-red'] : checkoutState(r, today()) === 'Booked' ? ['Reserved', 'c-blue'] : ['Out', 'c-amber'];
+  const out = rows.filter(r => r.returned !== 'Yes' && r.lost !== 'Yes');
+  open(`<div class="sh"><h2>${esc(mv.event || 'Gear')} <small class="hint">${esc(mv.code || '')}</small></h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb">${chip(MOVE_CLS[st] || '', st)}<small class="hint">${rows.length} item${rows.length === 1 ? '' : 's'}${out.length && out.length < rows.length ? ` · ${out.length} still out` : ''}</small></div>
+    <div class="det">${[['Event date', mv.edate && dayLabel(mv.edate, true)], ['Location', mv.loc], ['Client', cname(mv.client)], ['Job', j && j.code], ['Collected by', mv.who], ['Issued by', mv.issuer], ['Collected', `${dayLabel(mv.out)}${mv.outtime ? ' ' + mv.outtime : ''}`], ['Back by', `${dayLabel(mv.due)}${mv.duetime ? ' ' + mv.duetime : ''}`], ['Used for', mv.use]].filter(x => x[1]).map(([l, v]) => `<div><span>${l}</span>${esc(v)}</div>`).join('')}</div>
+    ${mv.notes ? `<p class="note">${esc(mv.notes)}</p>` : ''}
+    <h3 class="tsub">Equipment</h3>
+    <div class="list">${rows.map(r => { const e = M.get(r.equip) || {}, [s2, c2] = rowSt(r); return `<div class="li"><span class="actv">${ic('cam')}</span><div class="m" data-open="${r.equip}" style="cursor:pointer"><b>${esc(e.code || '')} · ${esc(e.name || 'Equipment')}</b><small>${esc(['out: ' + (r.cond || '?'), r.returned === 'Yes' ? 'back: ' + (r.retcond || '?') + (r.retdate ? ' on ' + dayLabel(r.retdate) : '') : '', r.retby && 'returned by ' + r.retby, r.recv && 'received by ' + r.recv, r.retnote].filter(Boolean).join(' · '))}</small>${r.retphoto ? `<small><a href="${esc(safeUrl(r.retphoto))}" target="_blank" rel="noopener">Damage photo</a></small>` : ''}</div>
+      <div class="r row">${chip(c2, s2)}${office() && r.lost === 'Yes' ? `<button class="btn sm" data-found="${r.id}">Found it</button>` : ''}${office() && r.damaged === 'Yes' ? `<button class="btn sm" data-fine="${r.id}">It's fine</button>` : ''}</div></div>`; }).join('')}</div>
+    <h3 class="tsub">Signatures</h3><div class="sigs">${sigImg(mv.sigWho, 'Collected by ' + (mv.who || ''))}${sigImg(mv.sigIss, 'Issued by ' + (mv.issuer || ''))}</div>
+    ${(mv.checkins || []).map(c => `<h3 class="tsub">Check-in · ${esc(whenAt(c.at))}</h3><p class="hint">${c.items.length} item${c.items.length === 1 ? '' : 's'} · returned by ${esc(c.by || '')} · received by ${esc(c.recv || '')}${c.notes ? ' · ' + esc(c.notes) : ''}</p><div class="sigs">${sigImg(c.sigBy, 'Returned by ' + (c.by || ''))}${sigImg(c.sigRecv, 'Received by ' + (c.recv || ''))}</div>`).join('')}
+    <div class="fa"><button class="btn l" id="mvpr">${ic('print')}Print</button>${out.length && can('checkout') ? `<button class="btn pri" id="mvin">Check in</button>` : ''}<button class="btn" data-close>Close</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    wire(sh);
+    const ci = $('mvin'); if (ci) ci.onclick = () => checkIn(id);
+    $('mvpr').onclick = () => gearReportPrint([mv], `${mv.code} ${mv.event || ''}`);
+    sh.querySelectorAll('[data-found]').forEach(b => b.onclick = () => { M.save('checkout', b.dataset.found, { lost: 'Found', returned: 'Yes', retdate: today(), retnote: 'Found (marked by the office)' }); toast('Marked as found', 'ok'); moveSheet(id); });
+    sh.querySelectorAll('[data-fine]').forEach(b => b.onclick = () => { M.save('checkout', b.dataset.fine, { damaged: 'Checked OK' }); toast('Marked as fine', 'ok'); moveSheet(id); });
+  });
+}
+
+/** The check-in checklist: every item still out → back / damaged / missing / still out. */
+function checkIn(id) {
+  const mv = M.get(id), me = store.me.name, rows = moveRows(mv, M.L('checkout')).filter(r => r.returned !== 'Yes' && r.lost !== 'Yes');
+  const how = new Map(rows.map(r => [r.id, 'returned']));
+  open(`<div class="sh"><h2>Check in · ${esc(mv.event || mv.code)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">Mark each item as it comes back. Anything left as “Still out” stays with ${esc(mv.who || 'the person who took it')}.</p>
+    ${canScan() ? `<button class="btn mb" id="ciscan">${ic('cam')}Scan items back in</button>` : ''}
+    <form class="form" id="cif" novalidate>
+      <div class="wide list">${rows.map(r => { const e = M.get(r.equip) || {}; return `<div class="li cirow" data-ci="${r.id}"><div class="m"><b>${esc(e.code || '')} · ${esc(e.name || '')}</b><small>left in ${esc(r.cond || '?')} condition</small>
+        <div class="seg cihow" role="group" aria-label="${esc(e.code || '')}">${[['returned', 'Back'], ['damaged', 'Damaged'], ['missing', 'Missing'], ['out', 'Still out']].map(([v, l]) => `<button type="button" data-how="${v}" aria-pressed="${v === 'returned'}">${l}</button>`).join('')}</div>
+        <div class="row cimore"><select data-cicond aria-label="Condition now">${M.lists.Condition.map(c => `<option${(r.cond || 'Good') === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select><input data-cinote placeholder="Note (what happened)" style="flex:1;min-width:120px"><input data-ciphoto placeholder="Damage photo link" hidden style="flex:1;min-width:120px"></div></div></div>`; }).join('')}</div>
+      ${field(['by', 'Returned by', 'staff', { req: 1 }], mv.who || me, ctx())}${field(['recv', 'Received by', 'staff', { req: 1 }], me, ctx())}
+      ${field(['notes', 'Notes', 'area', { wide: 1, rows: 2 }], '', ctx())}
+      <div class="wide sigs">${sigBox('sgby', 'Person returning')}${sigBox('sgrecv', 'Person receiving')}</div>
+    </form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="cisave">Save check-in</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const pads = wirePads(sh);
+    const setHow = (rid, v) => { how.set(rid, v); const row = sh.querySelector(`[data-ci="${rid}"]`); row.querySelectorAll('[data-how]').forEach(b => b.setAttribute('aria-pressed', b.dataset.how === v)); row.querySelector('.cimore').hidden = v === 'out'; row.querySelector('[data-ciphoto]').hidden = v !== 'damaged'; row.querySelector('[data-cicond]').hidden = v === 'missing'; };
+    sh.querySelectorAll('[data-ci]').forEach(row => row.querySelectorAll('[data-how]').forEach(b => b.onclick = () => setHow(row.dataset.ci, b.dataset.how)));
+    const sc = $('ciscan'); if (sc) sc.onclick = () => { rows.forEach(r => setHow(r.id, 'out')); scanInto(q => { const e = findGear(q); const r = e && rows.find(x => x.equip === e.id); if (!r) return 'Not on this list: ' + q; setHow(r.id, 'returned'); return `Back: ${e.code} · ${e.name}`; }, 'Scan the gear coming back'); };
+    $('cisave').onclick = () => {
+      const f = $('cif'), by = f.by.value, recv = f.recv.value;
+      if (!by || !recv) return toast('Say who returned it and who received it.', 'error');
+      const done = rows.filter(r => how.get(r.id) !== 'out');
+      if (!done.length) return toast('Nothing is marked as back, damaged or missing.', 'error');
+      if (pads.sgby.empty() || pads.sgrecv.empty()) return toast('Both people need to sign.', 'error');
+      const at = new Date().toISOString();
+      for (const r of done) {
+        const row = sh.querySelector(`[data-ci="${r.id}"]`);
+        const p = checkinPatch(how.get(r.id), { cond: row.querySelector('[data-cicond]').value, note: row.querySelector('[data-cinote]').value.trim(), photo: row.querySelector('[data-ciphoto]').value.trim(), by, recv, at });
+        if (p) M.save('checkout', r.id, p);
+      }
+      M.save('move', id, { checkins: [...(mv.checkins || []), { at, by, recv, items: done.map(r => r.id), notes: f.notes.value.trim(), sigBy: pads.sgby.png(), sigRecv: pads.sgrecv.png() }] });
+      const left = rows.filter(r => how.get(r.id) === 'out');
+      if (left.length && mv.who && mv.who !== me) M.notify([{ to: mv.who, title: `Still with you: ${left.length} item${left.length === 1 ? '' : 's'}`, body: `${mv.event} · ${left.map(r => (M.get(r.equip) || {}).code).join(', ')}` }], id, 'gear');
+      close(); toast(`Checked in ${done.length} item${done.length === 1 ? '' : 's'}${left.length ? `, ${left.length} still out` : ''}`, 'ok'); moveSheet(id);
+    };
+  });
+}
+
+/* ---------- gear movement report (print / CSV) ---------- */
+function gearReportPrint(moves, title) {
+  const all = M.L('checkout');
+  const body = moves.map(mv => { const rows = moveRows(mv, all); return `<h2>${esc(mv.code)} · ${esc(mv.event || '')}</h2><p>${esc([mv.edate && dayLabel(mv.edate, true), mv.loc, 'collected by ' + (mv.who || '?'), 'issued by ' + (mv.issuer || '?'), `out ${mv.out} ${mv.outtime || ''}`, `back by ${mv.due} ${mv.duetime || ''}`, moveState(mv, rows, today())].filter(Boolean).join(' · '))}</p>
+    <table><tr><th>Item</th><th>Out</th><th>Back</th><th>Returned by / received by</th><th>Notes</th></tr>${rows.map(r => { const e = M.get(r.equip) || {}; return `<tr><td>${esc(e.code || '')} ${esc(e.name || '')}</td><td>${esc(r.cond || '')}</td><td>${r.lost === 'Yes' ? '<b>MISSING</b>' : r.returned === 'Yes' ? esc((r.retcond || '') + ' ' + (r.retdate || '')) + (r.damaged === 'Yes' ? ' <b>DAMAGED</b>' : '') : '<b>Still out</b>'}</td><td>${esc([r.retby, r.recv].filter(Boolean).join(' / '))}</td><td>${esc(r.retnote || '')}</td></tr>`; }).join('')}</table>
+    <div class="sg">${mv.sigWho ? `<figure><img src="${mv.sigWho}"><figcaption>Collected: ${esc(mv.who || '')}</figcaption></figure>` : ''}${mv.sigIss ? `<figure><img src="${mv.sigIss}"><figcaption>Issued: ${esc(mv.issuer || '')}</figcaption></figure>` : ''}${(mv.checkins || []).map(c => `${c.sigBy ? `<figure><img src="${c.sigBy}"><figcaption>Returned: ${esc(c.by || '')}</figcaption></figure>` : ''}${c.sigRecv ? `<figure><img src="${c.sigRecv}"><figcaption>Received: ${esc(c.recv || '')}</figcaption></figure>` : ''}`).join('')}</div>`; }).join('');
+  printDoc(`<style>body{font-family:Poppins,Arial,sans-serif;font-size:10pt}h1{font-size:15pt}h2{font-size:12pt;margin:14px 0 2px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:4px;text-align:left;vertical-align:top}.sg{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px}.sg img{height:42px;border-bottom:1px solid #999}figure{margin:0}figcaption{font-size:8pt;color:#555}</style><h1>${esc(M.biz.name || 'jOsei Media Hub')}: equipment movement</h1>${body || '<p>No movements in this period.</p>'}`, title || 'Equipment movement report');
+}
+function gearReport() {
+  const first = today().slice(0, 8) + '01';
+  open(`<div class="sh"><h2>Equipment movement report</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="form"><label class="fld"><span>From</span><input type="date" id="grf" value="${first}"></label><label class="fld"><span>To</span><input type="date" id="grt" value="${today()}"></label></div>
+    <div id="grsum" class="mb"></div>
+    <div class="fa"><button class="btn" id="grcsv">Download (CSV)</button><button class="btn pri" id="grpr">${ic('print')}Print</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const pick = () => { const a = $('grf').value, b = $('grt').value; return M.L('move').filter(m => String(m.out) >= a && String(m.out) <= b).sort((x, y) => String(x.out).localeCompare(String(y.out))); };
+    const show = () => { const ms = pick(), rows = ms.flatMap(m => moveRows(m, M.L('checkout'))); $('grsum').innerHTML = `<dl class="kv"><dt>Jobs / events</dt><dd>${ms.length}</dd><dt>Items taken out</dt><dd>${rows.length}</dd><dt>Still out</dt><dd>${rows.filter(r => r.returned !== 'Yes' && r.lost !== 'Yes').length}</dd><dt>Damaged</dt><dd>${rows.filter(r => r.damaged === 'Yes').length}</dd><dt>Missing</dt><dd>${rows.filter(r => r.lost === 'Yes').length}</dd></dl>`; };
+    $('grf').onchange = show; $('grt').onchange = show; show();
+    $('grpr').onclick = () => gearReportPrint(pick(), `Equipment movement ${$('grf').value} to ${$('grt').value}`);
+    $('grcsv').onclick = () => downloadCSV(`Equipment movement ${$('grf').value} to ${$('grt').value}.csv`, [['Movement', 'Event', 'Event date', 'Location', 'Item code', 'Item', 'Collected by', 'Issued by', 'Out date', 'Out time', 'Back by', 'Condition out', 'Status', 'Returned on', 'Condition back', 'Returned by', 'Received by', 'Notes'],
+      ...pick().flatMap(m => moveRows(m, M.L('checkout')).map(r => { const e = M.get(r.equip) || {}; return [m.code, m.event, m.edate, m.loc, e.code, e.name, m.who, m.issuer, m.out, m.outtime, m.due, r.cond, r.lost === 'Yes' ? 'Missing' : r.returned === 'Yes' ? (r.damaged === 'Yes' ? 'Damaged' : 'Returned') : 'Still out', r.retdate, r.retcond, r.retby, r.recv, r.retnote]; }))]);
+  });
+}
+
+/* ==========================================================
+   Memory cards: which card was used where, and is it safe to format?
+   ========================================================== */
+const cardUrl = c => `${location.origin}${location.pathname}#card/${c.id}`;
+const cardLi = (c, u, past) => { const s2 = past ? 'Used before' : cStatus(c), uu = u || c.use || {};
+  return `<button class="li" data-open="${c.id}" data-row="card"><span class="actv"${holdsUnsafeFiles(c) && !past ? ' style="background:var(--redL);color:var(--red)"' : ''}>${ic('sd')}</span><div class="m"><b>${esc(c.code)}${c.capacity ? ' · ' + esc(c.capacity) : ''}${uu.event ? ' · ' + esc(uu.event) : ''}</b><small>${esc([c.brand, uu.edate && dayLabel(uu.edate), uu.who, uu.primary && 'main: ' + uu.primary, uu.backup && 'backup: ' + uu.backup, past && uu.fmtAt ? 'formatted ' + dayLabel(uu.fmtAt.slice(0, 10)) : ''].filter(Boolean).join(' · '))}</small></div>
+  <div class="r">${chip(past ? 'c-grey' : CARD_CLS[s2] || '', s2 === 'Formatted and Available' ? 'Available' : s2)}</div></button>`; };
+function cardsView() {
+  const all = M.L('card').sort((a, b) => String(a.code).localeCompare(String(b.code))), g = tabs.cd || 'all', q = tabs.cdq || '';
+  const unsafe = all.filter(holdsUnsafeFiles), waiting = all.filter(c => ['Backup Verified', 'Approved for Formatting'].includes(cStatus(c))), free = all.filter(cardFree);
+  const tile = (n, l, c) => `<div class="eqt ${c}"><b>${n}</b><small>${l}</small></div>`;
+  const head = `<div class="ph"><div><h1>Memory cards</h1><p class="sub">Which card was used for which shoot, who has it, and where its files went</p></div><div class="row">${all.length ? `<button class="btn" id="cdlab">${ic('print')}Print labels</button>` : ''}${canScan() ? `<button class="btn" id="cdscan">${ic('cam')}Scan</button>` : ''}${can('card', true) ? `<button class="btn pri" data-new="card">${ic('plus')}Card</button>` : ''}</div></div>
+    <div class="eqts">${tile(all.length, 'Cards', 'c0')}${tile(free.length, 'Empty and free', 'c1')}${tile(unsafe.length, 'Files not backed up', unsafe.length ? 'c3' : 'c0')}${tile(waiting.length, 'Backed up, not formatted', 'c2')}</div>
+    ${unsafe.length ? `<div class="cardwarn mb">⚠️ <b>Do not format ${unsafe.map(c => esc(c.code)).join(', ')}.</b> Their files are not backed up and checked yet.</div>` : ''}
+    <div class="filters mb"><input type="search" id="cdq" placeholder="Find a shoot: event, client, date, card, photographer, camera, file name, drive…" value="${esc(q)}" aria-label="Search cards"></div>`;
+  if (q.trim()) { const hits = cardSearch(all, q, id => { const x = id && M.get(id); return x ? x.name || x.code || '' : ''; }); return head + `<section class="card"><h2>${hits.length} match${hits.length === 1 ? '' : 'es'}</h2>${listOr(hits, h => cardLi(h.c, h.u, h.past), 'Nothing found. Try the client’s name, the date (2026-12) or the drive name.')}</section>`; }
+  const rows = g === 'unsafe' ? unsafe : g === 'free' ? free : g === 'out' ? all.filter(c => ['Assigned to Event', 'In Use'].includes(cStatus(c))) : all;
+  return head + tabBar('cd', [['all', 'All'], ['out', 'Out on shoots'], ['unsafe', 'Files not safe yet'], ['free', 'Free']], 'all') + `<section class="card">${listOr(rows, c => cardLi(c), all.length ? 'No cards here.' : 'No memory cards yet. Add each card once (it gets a number like SD-001), print its label and stick it on.')}</section>`;
+}
+cardsView.after = () => {
+  const q = $('cdq'); if (q) { let t; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { tabs.cdq = q.value; render(); const n = $('cdq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); }; }
+  const l = $('cdlab'); if (l) l.onclick = () => cardLabels(M.L('card'));
+  const s = $('cdscan'); if (s) s.onclick = () => scanInto(id => { const c = M.get(id) || M.L('card').find(x => String(x.code).toLowerCase() === String(id).toLowerCase()); if (!c) return 'Not a card: ' + id; const ov = document.querySelector('.scanov button'); if (ov) ov.click(); cardSheet(c.id); return ''; }, 'Scan a card label');
+};
+async function cardLabels(list) {
+  const items = list.slice().sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  const cards = await Promise.all(items.map(async c => `<div class="eql">${await QRCode.toString(cardUrl(c), { type: 'svg', margin: 1 })}<div><small>${esc(M.biz.name || 'jOsei Media')}</small><b>${esc(c.code)}</b><span>${esc([c.type, c.capacity, c.brand].filter(Boolean).join(' · '))}</span></div></div>`));
+  printDoc(`<style>.eqls{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;font-family:Poppins,Arial,sans-serif}.eql{display:flex;gap:2mm;align-items:center;border:1px dashed #999;border-radius:2mm;padding:2mm;break-inside:avoid}.eql svg{width:16mm;height:16mm;flex:none}.eql small{display:block;font-size:6pt;color:#666;text-transform:uppercase}.eql b{display:block;font-size:10pt}.eql span{display:block;font-size:7pt}</style><div class="eqls">${cards.join('')}</div>`, `Memory card labels (${items.length})`);
+}
+function cardSheet(id) {
+  const c = M.get(id); if (!c) return toast('That card is not in the list.', 'error');
+  const u = c.use || {}, nx = cardNext(c), s2 = cStatus(c), j = u.job && M.job(u.job), cam = u.camera && M.get(u.camera);
+  const D = (l, v) => v ? `<div><span>${l}</span>${esc(v)}</div>` : '';
+  const blockers = formatBlockers(u), stepOK = nx && can('card') && (nx.act !== 'approve' || office());
+  const k = CARD_FLOW.indexOf(s2 === 'Formatted and Available' ? 'Available' : s2);
+  open(`<div class="sh"><h2>${esc(c.code)}${c.capacity ? ' · ' + esc(c.capacity) : ''}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="row mb">${chip(CARD_CLS[s2] || '', s2)}<small class="hint">${esc([c.type, c.brand, c.label].filter(Boolean).join(' · '))}${+c.uses ? ` · used ${c.uses} time${+c.uses === 1 ? '' : 's'} before` : ''}</small></div>
+    ${holdsUnsafeFiles(c) ? `<div class="cardwarn mb">⚠️ <b>DO NOT FORMAT THIS CARD.</b> Its files are not backed up and checked yet.</div>` : ''}
+    ${k >= 0 ? `<ol class="cflow">${CARD_FLOW.slice(0, 9).map((f, i) => `<li class="${i < k ? 'done' : i === k ? 'now' : ''}">${esc(f)}</li>`).join('')}</ol>` : ''}
+    ${Object.keys(u).length ? `<div class="det">${D('Event', u.event)}${D('Client', cname(u.client))}${D('Job', j && j.code)}${D('Event date', u.edate && dayLabel(u.edate, true))}${D('Camera', cam ? `${cam.code} · ${cam.name}` : '')}${D('Shot by', u.who)}${D('Content', u.content)}${D('Files', u.files)}${D('File names', u.range)}${D('Transferred by', u.xferBy)}${D('Transferred', u.xferAt && whenAt(u.xferAt))}${D('Main copy', u.primary)}${D('Backup copy', u.backup)}${D('Backup checked by', u.verBy && `${u.verBy}, ${whenAt(u.verAt)}`)}${D('Formatting approved by', u.okBy)}</div>` : '<p class="hint">Empty and free. Assign it to an event when it goes out.</p>'}
+    ${nx && nx.act === 'approve' && blockers.length ? `<p class="note" style="color:var(--red)">Before it can be formatted we still need: ${esc(blockers.join('; '))}.</p>` : ''}
+    <div class="row" style="margin:12px 0">${stepOK ? `<button class="btn pri" id="cdnext">${esc(nx.label)}</button>` : nx && nx.act === 'approve' ? '<span class="hint">Waiting for the admin or secretary to approve formatting.</span>' : ''}${office() && !['Lost', 'Damaged'].includes(s2) ? `<button class="btn del" data-cdbad="lost">Lost</button><button class="btn del" data-cdbad="damaged">Damaged</button>` : ''}${office() && ['Lost', 'Damaged'].includes(s2) ? `<button class="btn" id="cdback">Found / working again</button>` : ''}</div>
+    ${(c.history || []).length ? `<h3 class="tsub">Used before (kept for good)</h3><div class="list">${[...c.history].reverse().map(h => `<div class="li"><div class="m"><b>${esc(h.event || 'Event')}${h.edate ? ' · ' + esc(dayLabel(h.edate)) : ''}</b><small style="white-space:normal">${esc([h.who && 'shot by ' + h.who, h.files && h.files + ' files', h.range, h.primary && 'main: ' + h.primary, h.backup && 'backup: ' + h.backup, h.verBy && 'checked by ' + h.verBy, h.fmtBy && 'formatted by ' + h.fmtBy + (h.fmtAt ? ' ' + dayLabel(h.fmtAt.slice(0, 10)) : '')].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : ''}
+    ${(c.log || []).length ? `<details style="margin-top:12px"><summary>Every step (${c.log.length})</summary><div class="tlog">${[...c.log].reverse().map(h => `<div><small>${esc(whenAt(h.at))}</small> <b>${esc(h.by || '')}</b> ${esc(h.text)}</div>`).join('')}</div></details>` : ''}
+    <div class="fa"><button class="btn l" id="cdpr">${ic('print')}Label</button>${can('card') ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}<button class="btn" data-close>Close</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    wire(sh);
+    $('cdpr').onclick = () => cardLabels([c]);
+    const nb = $('cdnext'); if (nb) nb.onclick = () => cardStep(id, nx);
+    sh.querySelectorAll('[data-cdbad]').forEach(b => b.onclick = async () => { const note = await askText(b.dataset.cdbad === 'lost' ? 'Where was it last seen?' : 'What is wrong with it?'); if (note === null || note === undefined) return; cardDo(id, b.dataset.cdbad, { note }); });
+    const bk = $('cdback'); if (bk) bk.onclick = () => { const u2 = M.get(id).use || {}; M.save('card', id, { status: Object.keys(u2).length ? (u2.backup ? 'Backup Completed' : 'Returned with Files') : 'Available', log: [...(c.log || []), { at: new Date().toISOString(), by: store.me.name, text: 'Found / working again' }] }); cardSheet(id); };
+  });
+}
+function cardDo(id, act, d) {
+  const c = M.get(id), r = cardAct(c, act, d, { by: store.me.name, office: office() });
+  if (r.error) { toast(r.error, 'error'); return false; }
+  M.save('card', id, r.patch);
+  if (act === 'verify') M.notify(M.officeNames().map(to => ({ to, title: `${c.code} backed up and checked`, body: `${(c.use || {}).event || ''} · ready for you to approve formatting` })), id, 'card');
+  if (act === 'queue' && d.xferBy && d.xferBy !== store.me.name) M.notify([{ to: d.xferBy, title: `Copy the files off ${c.code}`, body: (c.use || {}).event || '' }], id, 'card');
+  if (act === 'lost') M.notify(M.officeNames().map(to => ({ to, title: `Memory card lost: ${c.code}`, body: [(c.use || {}).event, d.note].filter(Boolean).join(' · ') })), id, 'card');
+  toast(`${c.code}: ${r.patch.status}`, 'ok'); cardSheet(id); return true;
+}
+/** The form for one step of a card's journey. */
+function cardStep(id, nx) {
+  const c = M.get(id), u = c.use || {}, me = store.me.name, cx = ctx();
+  const F = {
+    assign: [['job', 'Job (optional)', 'pick', { items: M.pickItems('job'), wide: 1 }], ['event', 'Event name', 'text', { req: 1, wide: 1 }], ['edate', 'Event date', 'date'], ['camera', 'Camera', 'pick', { items: M.pickItems('equipment').filter(x => /camera|drone/i.test(x.sub || '')), wide: 1 }], ['who', 'Photographer / videographer', 'staff', { req: 1 }], ['content', 'What will be recorded', 'select', { options: ['Photos', 'Video', 'Photos and video', 'Drone footage', 'Audio', 'Other'] }]],
+    back: [['files', 'Number of files', 'num'], ['range', 'File names (first to last)', 'text', { wide: 1, hint: 'e.g. IMG_1001 to IMG_1450' }]],
+    queue: [['xferBy', 'Who will copy the files off', 'staff', { req: 1 }]],
+    xfer: [['primary', 'Copied to (main storage)', 'text', { req: 1, wide: 1, hint: 'e.g. Studio PC D:\\2026\\Mensah wedding, or a Drive folder link' }], ['xferBy', 'Copied by', 'staff']],
+    backup: [['backup', 'Backup copy is on', 'text', { req: 1, wide: 1, hint: 'A different drive from the main copy, e.g. Backup HDD 2 or Google Drive' }]],
+    verify: [['files', 'Files counted in the backup', 'num']],
+  }[nx.act] || [];
+  const def = { who: u.who || me, xferBy: u.xferBy || me, files: u.files, range: u.range, camera: c.camera, edate: today() };
+  open(`<div class="sh"><h2>${esc(c.code)}: ${esc(nx.label)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${nx.act === 'approve' ? `<p class="note">Main copy: <b>${esc(u.primary || '—')}</b><br>Backup: <b>${esc(u.backup || '—')}</b><br>Checked by: <b>${esc(u.verBy || '—')}</b>${u.verFiles !== undefined && u.verFiles !== '' ? ` (${esc(u.verFiles)} files${u.files ? ', ' + esc(u.files) + ' on the card' : ''})` : ''}</p>` : ''}
+    ${nx.act === 'format' ? `<p class="cardwarn">Only press this after you have formatted the card in the camera. The shoot details stay in this card’s history.</p>` : ''}
+    ${nx.act === 'use' ? '<p class="sub">The card is in the camera and recording.</p>' : ''}
+    <form class="form" id="cdf" novalidate>${F.map(f => field(f, def[f[0]], cx)).join('')}
+      ${nx.act === 'verify' ? `<label class="wide chk"><input type="checkbox" name="checked"> I opened the backup copy, the photos/videos open, and the number of files matches the card.</label>` : ''}</form>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="cdgo">${esc(nx.act === 'approve' ? 'Approve formatting' : nx.act === 'format' ? 'Yes, it is formatted' : 'Save')}</button></div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = () => cardSheet(id));
+    const form = $('cdf');
+    wirePicks(sh, k => (F.find(f => f[0] === k) || [])[3].items, (k, x) => { if (k === 'job') { const j = M.job(x.id), b = j && M.booking(j.booking), cl = b && M.clientOf(b); if (cl && !form.event.value) form.event.value = [cl.name, b.service].filter(Boolean).join(' · '); if (b && b.sdate) form.edate.value = b.sdate; } });
+    $('cdgo').onclick = () => {
+      const d = readForm(form, F);
+      const miss = F.filter(f => f[3] && f[3].req && !d[f[0]]).map(f => f[1]);
+      if (miss.length) return toast('Please fill in: ' + miss.join(', '), 'error');
+      if (nx.act === 'assign' && d.job) { const j = M.job(d.job), b = j && M.booking(j.booking); d.client = b ? b.client : ''; }
+      if (nx.act === 'verify') d.checked = form.checked.checked;
+      cardDo(id, nx.act, d);
+    };
+  });
+}
+
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
 const driveOn = () => !!(store.settings.drive && store.settings.drive.connected);
 // On the live site, gallery links go through a small share page (g/<slug>/) so WhatsApp's preview shows the cover photo.
@@ -4158,6 +4451,7 @@ function acctSheet() {
    The editor (any record) with the quick-booking extras
    ========================================================== */
 function edit(kind, id, preset = {}, after) {
+  if (kind === 'checkout' && !id) return moveOut({ items: preset.equip ? [preset.equip] : [] });
   if (!FORMS[kind]) return;
   const rec = id ? M.get(id) : null, isNew = !rec;
   if (!can(kind, isNew) && !(rec && canRead(A(), kind))) return toast("Your role can't do that.", 'error');
