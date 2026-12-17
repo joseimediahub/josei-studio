@@ -6,7 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, campMessage, campCheck, offerDates, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -281,6 +281,38 @@ async function waSend(num: string, msg: Record<string, any>, by: string, ref = '
 }
 
 /* ---------- CRM follow-up sequences: queue the steps that are due, send the approved ones (Africa/Accra = UTC) ---------- */
+/** Scheduled campaigns (CRM phase 5): at their time, each client still allowed to get offers goes into Scheduled Messages. */
+async function campRun(now: Date, dry = false) {
+  const out: string[] = [], iso = now.toISOString();
+  const cR = await rows('campaign'), due = cR.map(r => ({ ...r.data, id: r.id }) as any).filter(x => x.status === 'Scheduled' && x.when && String(x.when) <= iso);
+  if (!due.length) return out;
+  const s = await settings(), sys = (s.system || {}) as Record<string, any>, S = { ...SEQ_DEF, ...(sys.seq || {}) } as Record<string, any>, biz = (s.business || {}).name || 'jOsei Media Hub';
+  const [clR, wR, qR] = await Promise.all(['client', 'waconv', 'fuq'].map(k => rows(k)));
+  const D = (l: Row[]) => l.map(r => ({ ...r.data, id: r.id })) as any[];
+  const convs = D(wR), queue = D(qR), cl = new Map(clR.map(r => [r.id, { ...r.data, id: r.id } as any]));
+  const key9 = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+  const convOf = (c: any) => convs.find(w => w.client === c.id || (key9(c.wa || c.phone) && key9(w.phone || String(w.id).replace(/^wc-/, '')) === key9(c.wa || c.phone))) || null;
+  const offers = (offerDates as any)({ campaigns: cR.map(r => ({ ...r.data, id: r.id })), fuq: queue }), ago = new Date(now.getTime() - 30 * 864e5).toISOString();
+  for (const x of due) {
+    let made = 0; const skip: Record<string, number> = {};
+    for (const id of (Array.isArray(x.ids) ? x.ids : [])) {
+      const c = cl.get(id); if (!c) { skip['Deleted'] = (skip['Deleted'] || 0) + 1; continue; }
+      const madeHere = queue.filter(q => q.client === id && q.promo && String(q.made || '') >= ago).length;
+      const why = (campCheck as any)(c, { conv: convOf(c), offers30: Math.max(madeHere, ((offers.get(id) || []) as string[]).filter(a => a >= ago).length), max: S.maxPromo30, chan: 'wa' });
+      if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
+      const qid = ('cq-' + x.id + '-' + id).replace(/[^\w:.-]/g, '_').slice(0, 180);
+      const data = { client: id, seq: 'K', step: 0, key: 'K:' + x.id, label: 'Campaign: ' + clean(x.name || 'Campaign', 80), why: 'Scheduled campaign', text: (campMessage as any)(x, c, biz), promo: true, state: S.mode === 'auto' ? 'approved' : 'pending', made: iso, mode: S.mode, camp: x.id };
+      if (dry) { made++; continue; }
+      const { error } = await db.from('studio_rows').insert({ id: qid, kind: 'fuq', data, deleted: false });
+      if (!error) { made++; queue.push({ ...data, id: qid }); }
+    }
+    out.push(`campaign ${clean(x.name, 40)}: ${made} queued${Object.keys(skip).length ? ', left out ' + JSON.stringify(skip) : ''}`);
+    if (dry) continue;
+    const { id: _id, ...base } = x;
+    await db.from('studio_rows').update({ data: { ...base, status: 'Queued', queued: made, skipped: skip, queuedAt: iso } }).eq('id', x.id);
+  }
+  return out;
+}
 async function seqRun(now: Date, { dry = false, send = true, report = false } = {}) {
   const s = await settings(), sys = (s.system || {}) as Record<string, any>, S = { ...SEQ_DEF, ...(sys.seq || {}) } as Record<string, any>;
   const out: string[] = [], day = now.toISOString().slice(0, 10), hhmm = now.toISOString().slice(11, 16), ago = (n: number) => new Date(now.getTime() - n * 864e5).toISOString();
@@ -2290,6 +2322,7 @@ Deno.serve(async req => {
         }
       }
       // CRM follow-up sequences; the office hears once a day when messages wait for approval
+      out.push(...await campRun(now, !!b.dry).catch(e => { console.error('camp', e); return [] as string[]; }));
       const sysNow = ((await settings()).system || {}) as Record<string, any>, repAt = String((sysNow.seq || {}).reportAt || '08:00');
       const wantRep = (sysNow.seq || {}).report !== false && hhmm >= repAt && await once(`oppr:${day}`);
       const sq = await seqRun(now, { dry: !!b.dry, report: wantRep }).catch(e => { console.error('seq', e); return null; });

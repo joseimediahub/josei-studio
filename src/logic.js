@@ -1229,6 +1229,102 @@ export function morningReport(list = [], { items = [], S = {}, bookings = [], na
   return { greeting: `Good morning, ${name || 'George'} 👋`, lines, figures: withMoney ? [['Estimated potential bookings', S.estimate || 0], ['Outstanding payments', S.owed || 0]].filter(([, v]) => v > 0) : [], weddings: wed };
 }
 
+/* ---------- CRM: campaigns (phase 5) and the revenue recovery report ---------- */
+const callNameOf = p => String(p.nick || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'there';
+/** One person's campaign message: heading, message, flyer/photo/video/PDF link, button link, and how to stop. x.linkUrl is the button's resolved link. */
+export function campMessage(x = {}, p = {}, biz = 'jOsei Media Hub') {
+  const fill = t => String(t || '').replace(/\{name\}/g, callNameOf(p)).replace(/\{studio\}/g, biz);
+  return [x.head && fill(x.head), fill(x.body), x.media && `${fill(x.mediaLabel || 'See it here')}: ${x.media}`, x.linkUrl && `${x.btn ? fill(x.btn) + ': ' : ''}${x.linkUrl}`, x.stop !== false && 'Reply STOP if you would rather not get these messages.']
+    .filter(Boolean).join('\n\n');
+}
+/** Why a client may not get a campaign ('' = they may): consent, Do Not Contact, STOP, no number, or the monthly offer limit. */
+export function campCheck(c = {}, { conv = null, offers30 = 0, max = 4, chan = 'wa' } = {}) {
+  if (c.dnc === 'Yes' || c.updates === 'No') return 'Do not contact';
+  if (c.updates !== 'Yes') return 'Did not agree to offers';
+  if (c.active === 'Inactive') return 'Inactive';
+  if (chan === 'wa' && conv && conv.optout) return 'Wrote STOP';
+  if (chan === 'email' ? !/@/.test(c.email || '') : !(c.wa || c.phone)) return chan === 'email' ? 'No e-mail' : 'No phone number';
+  if (max && offers30 >= max) return `Already had ${offers30} offers this month`;
+  return '';
+}
+/** When each person got campaigns and offers: campaign sends (by hand) and sent Scheduled Messages. → Map client → [iso, …] */
+export function offerDates({ campaigns = [], fuq = [] } = {}) {
+  const m = new Map(), add = (id, at) => { if (!id || !at) return; const a = m.get(id) || []; a.push(String(at)); m.set(id, a); };
+  for (const x of campaigns) for (const [id, at] of Object.entries(x.sentAt || {})) add(id, at);
+  for (const q of fuq) if (q.promo && q.state === 'sent') add(q.client, q.at || q.made);
+  return m;
+}
+const dd = v => String(v || '').slice(0, 10);
+/** Every follow-up "touch" per client: done follow-ups, sent scheduled messages, campaign sends, and "converted". */
+export function touches({ followups = [], fuq = [], campaigns = [], clients = [] } = {}) {
+  const m = new Map(), add = (id, t) => { if (!id || !okDate(t.d)) return; const a = m.get(id) || []; a.push(t); m.set(id, a); };
+  for (const f of followups) if (f.status === 'Done') add(f.client, { d: dd(f.doneAt || f.done || f.due), kind: 'fu', who: f.who || f.by || 'Office', what: f.reason || 'Follow-up' });
+  for (const q of fuq) if (q.state === 'sent') add(q.client, { d: dd(q.at || q.made), kind: q.camp ? 'camp' : 'seq', what: q.camp ? q.label : (q.label || 'Scheduled message'), camp: q.camp || '' });
+  for (const x of campaigns) for (const [id, at] of Object.entries(x.sentAt || {})) add(id, { d: dd(at), kind: 'camp', what: 'Campaign: ' + (x.name || 'Campaign'), camp: x.id });
+  for (const c of clients) if (c.won && c.won.at) add(c.id, { d: dd(c.won.at), kind: 'won', who: c.won.by || '', what: 'Marked as converted', booking: c.won.booking || '' });
+  for (const a of m.values()) a.sort((x, y) => x.d.localeCompare(y.d));
+  return m;
+}
+/** The touch a booking came from: "converted" on that booking, or the latest touch up to 60 days before it was made. */
+export function attribute(b, tl = []) {
+  const won = tl.find(t => t.kind === 'won' && t.booking === b.id); if (won) return won;
+  const made = dd(b.edate || b.sdate); if (!okDate(made)) return null;
+  const before = tl.filter(t => t.d <= made && daysBetween(t.d, made) <= 60 && t.kind !== 'won');
+  return before.length ? before[before.length - 1] : null;
+}
+/** A campaign's results: sent, replies, bookings within 60 days, money received on them, cost and return. */
+export function campStats(x = {}, { fuq = [], clients = [], bookings = [], payments = [] } = {}) {
+  const at = new Map(Object.entries(x.sentAt || {}));
+  for (const q of fuq) if (q.camp === x.id && q.state === 'sent') at.set(q.client, q.at || q.made);
+  const cl = new Map(clients.map(c => [c.id, c]));
+  const replied = [...at].filter(([id, a]) => { const c = cl.get(id) || {}; return [c.lastIn, c.lastHeard].some(v => v && String(v) > String(a)); }).length;
+  const bks = bookings.filter(b => LIVE.includes(b.status) && at.has(b.client) && okDate(dd(b.edate)) && dd(b.edate) >= dd(at.get(b.client)) && daysBetween(dd(at.get(b.client)), dd(b.edate)) <= 60);
+  const ids = new Set(bks.map(b => b.id)), revenue = Math.round(payments.filter(p => ids.has(p.booking) && +p.amount > 0).reduce((t, p) => t + +p.amount, 0));
+  const cost = Math.max(0, +x.cost || 0);
+  return { sent: at.size, replied, booked: bks.length, revenue, cost, ret: revenue - cost };
+}
+/**
+ * Revenue recovery and follow-up performance for a period (spec section 14). Money is real money only: payments received on
+ * bookings that came from a follow-up, a scheduled message or a campaign (made within 60 days after it) or were marked converted.
+ * list: crmList rows [{ c, x }]. Estimates are not mixed in: the Follow-Up Centre keeps them apart.
+ */
+export function recoveryReport({ from = '', to = '' } = {}, { list = [], bookings = [], payments = [], followups = [], fuq = [], campaigns = [], today = '' } = {}) {
+  const inP = d => okDate(dd(d)) && dd(d) >= from && dd(d) <= to;
+  const clients = list.map(r => r.c), cat = new Map(list.map(r => [r.c.id, r.x.cat])), cl = new Map(clients.map(c => [c.id, c]));
+  const T = touches({ followups, fuq, campaigns, clients });
+  const contacted = new Set([...T].filter(([, a]) => a.some(t => inP(t.d) && t.kind !== 'won')).map(([id]) => id));
+  for (const c of clients) if (inP(c.lastc)) contacted.add(c.id);
+  const firstIn = id => ((T.get(id) || []).find(t => inP(t.d)) || {}).d || dd((cl.get(id) || {}).lastc);
+  const responses = [...contacted].filter(id => { const c = cl.get(id) || {}, f = firstIn(id); return f && [c.lastIn, c.lastHeard].some(v => v && dd(v) >= f); }).length;
+  const sent = fuq.filter(q => q.state === 'sent' && inP(q.at || q.made)).length + campaigns.reduce((n, x) => n + Object.values(x.sentAt || {}).filter(inP).length, 0);
+  const secured = bookings.filter(b => LIVE.includes(b.status) && inP(b.edate || b.sdate)).map(b => ({ b, t: attribute(b, T.get(b.client) || []) })).filter(x => x.t);
+  const paid = id => Math.round(payments.filter(p => p.booking === id && +p.amount > 0).reduce((t, p) => t + +p.amount, 0));
+  const recIds = new Set(bookings.filter(b => LIVE.includes(b.status) && attribute(b, T.get(b.client) || [])).map(b => b.id));
+  const revenue = Math.round(payments.filter(p => recIds.has(p.booking) && inP(p.date) && +p.amount > 0).reduce((t, p) => t + +p.amount, 0));
+  const earlier = b => bookings.some(o => o.id !== b.id && o.client === b.client && LIVE.includes(o.status) && dd(o.sdate || o.edate) < dd(b.edate || b.sdate));
+  const group = (key, rows) => { const m = new Map(); for (const r of rows) { const k = key(r); if (!k) continue; const g = m.get(k) || { name: k, bookings: 0, revenue: 0 }; g.bookings++; g.revenue += paid(r.b.id); m.set(k, g); } return [...m.values()].sort((a, b) => b.revenue - a.revenue || b.bookings - a.bookings); };
+  // staff: follow-ups assigned in the period, done, missed, bookings and money that came from them
+  const staff = new Map(), st = n => { if (!staff.has(n)) staff.set(n, { name: n, assigned: 0, done: 0, missed: 0, bookings: 0, revenue: 0 }); return staff.get(n); };
+  for (const f of followups) { if (!f.who || !inP(f.due)) continue; const s = st(f.who); s.assigned++; if (f.status === 'Done') s.done++; else if (!['Cancelled', 'No Response'].includes(f.status) && okDate(f.due) && f.due < today) s.missed++; }
+  for (const { b, t } of secured) if (t.kind === 'fu' || (t.kind === 'won' && t.who)) { const s = st(t.who); s.bookings++; s.revenue += paid(b.id); }
+  // messages: each scheduled-message step and each campaign, with replies and bookings
+  const msgs = new Map(), mg = k => { if (!msgs.has(k)) msgs.set(k, { name: k, sent: 0, replies: 0, bookings: 0, revenue: 0 }); return msgs.get(k); };
+  for (const q of fuq) if (q.state === 'sent' && inP(q.at || q.made)) { const g = mg(q.label || 'Scheduled message'), c = cl.get(q.client) || {}; g.sent++; if ([c.lastIn, c.lastHeard].some(v => v && String(v) > String(q.at || q.made))) g.replies++; }
+  for (const x of campaigns) for (const [id, at] of Object.entries(x.sentAt || {})) { if (!inP(at)) continue; const g = mg('Campaign: ' + (x.name || 'Campaign')), c = cl.get(id) || {}; g.sent++; if ([c.lastIn, c.lastHeard].some(v => v && String(v) > String(at))) g.replies++; }
+  for (const { b, t } of secured) if (t.kind === 'seq' || t.kind === 'camp') { const g = mg(t.what); g.bookings++; g.revenue += paid(b.id); }
+  const cats = new Map(); for (const p of payments) { if (!inP(p.date) || !(+p.amount > 0)) continue; const b = bookings.find(x => x.id === p.booking); if (!b) continue; const k = cat.get(b.client) || ''; cats.set(k, (cats.get(k) || 0) + +p.amount); }
+  return {
+    contacted: contacted.size, sent, responses, quotes: bookings.filter(b => inP(b.qsent)).length,
+    secured: secured.length, lostRecovered: secured.filter(({ b }) => { const c = cl.get(b.client) || {}; return c.lostAt && dd(c.lostAt) <= dd(b.edate || b.sdate); }).length,
+    repeat: secured.filter(({ b }) => earlier(b)).length, conversion: contacted.size ? Math.round(new Set(secured.map(x => x.b.client)).size / contacted.size * 100) : 0,
+    revenue, bySource: group(({ t }) => ({ fu: 'Follow-ups by the team', seq: 'Scheduled messages', camp: 'Campaigns', won: 'Marked converted' })[t.kind], secured),
+    staff: [...staff.values()].sort((a, b) => b.revenue - a.revenue || b.done - a.done), messages: [...msgs.values()].filter(g => g.sent || g.bookings).sort((a, b) => b.bookings - a.bookings || b.replies - a.replies || b.sent - a.sent),
+    categories: [...cats].map(([k, v]) => ({ cat: k, revenue: Math.round(v) })).sort((a, b) => b.revenue - a.revenue),
+    campaigns: campaigns.map(x => ({ id: x.id, name: x.name || 'Campaign', ...campStats(x, { fuq, clients, bookings, payments }) })).filter(x => x.sent),
+    bookings: secured.map(({ b, t }) => ({ id: b.id, code: b.code || '', client: (cl.get(b.client) || {}).name || '', service: b.service || '', made: dd(b.edate || b.sdate), from: t.what, who: t.who || '', paid: paid(b.id) })),
+  };
+}
+
 /* ---------- CRM: automatic follow-up sequences and the rules that protect clients (shared with the server) ---------- */
 /** Next shoot to suggest after a service (photography recovery table). Funerals and the like are never promoted. */
 export const RECOVERY = [
