@@ -2186,3 +2186,8 @@ body.gvx-on{overflow:hidden}
 .warnbox{background:var(--redL);color:var(--red);border-radius:10px;padding:10px 12px;margin:8px 0}
 .crmline{display:flex;gap:8px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;cursor:pointer;color:inherit;font:inherit}
 .crmline small{display:block;opacity:.75}
+.fugl{margin-bottom:12px}.fugl .gl{text-align:left;cursor:pointer;border:1px solid var(--line);font:inherit;color:inherit}
+.fugl .gl b{font-size:22px;display:block}.fugl .gl small{opacity:.8}
+.fugl .gl.bad b{color:var(--red)}.fugl .gl.good b{color:var(--green)}
+.fuli .m>small{display:block;margin-top:2px}
+.fuli .funext{font-weight:600}

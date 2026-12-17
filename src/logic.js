@@ -1113,3 +1113,99 @@ export function crmMerge(keep = {}, drop = {}) {
   d.merged = [...(keep.merged || []), { code: drop.code || '', name: drop.name || '', at: new Date().toISOString() }];
   return d;
 }
+
+/* ---------- Follow-Up Centre: who to contact today, and the figures (shared with the server) ---------- */
+/** Kinds of reasons, most urgent first: [key, label, what to do]. */
+export const FU_KINDS = [
+  ['fu', 'Follow-up due', 'Do the follow-up'],
+  ['wa', 'Unanswered WhatsApp', 'Reply on WhatsApp'],
+  ['new', 'New enquiry', 'Thank them and answer their question'],
+  ['hot', 'Hot lead', 'Call or message to secure the booking'],
+  ['quote', 'Quotation waiting', 'Ask if they got the quote or want changes'],
+  ['warm', 'Warm lead', 'Check if they need help choosing a package'],
+  ['owing', 'Balance unpaid', 'Send a friendly payment reminder'],
+  ['occasion', 'Special day coming', 'Send a wish or a matching shoot offer'],
+  ['dormant', 'Past client gone quiet', 'Check in personally'],
+];
+const OCC = [['bday', 'Birthday'], ['wed', 'Wedding anniversary'], ['coann', 'Company anniversary'], ['chbday', "Child's birthday"]];
+/** Next yearly occasions within `days`: [{ k, label, date }] (date = this year's or next year's). */
+export function occasionsOf(c = {}, today = '', days = 30) {
+  const out = [];
+  for (const [k, label] of OCC) {
+    const v = c[k]; if (!okDate(v)) continue;
+    const on = y => { const d = y + v.slice(4); return new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d ? d : y + '-02-28'; }; // 29 Feb → 28 Feb in a normal year
+    let d = on(today.slice(0, 4)); if (d < today) d = on(String(+today.slice(0, 4) + 1));
+    const n = daysBetween(today, d); if (n <= days) out.push({ k, label: k === 'chbday' && c.child ? `${c.child}'s birthday` : label, date: d, in: n });
+  }
+  return out;
+}
+/**
+ * Today's list: one line per person, the most urgent reason first.
+ * list: [{ c, x, owedNow }] (x from crmOf); followups: open follow-up records; convs: WhatsApp chats.
+ */
+export function fuToday(list = [], { followups = [], convs = [], today = '', dormantPerDay = 5 } = {}) {
+  const byClient = new Map(), add = (c, x, kind, why, extra = {}) => {
+    const cur = byClient.get(c.id), k = FU_KINDS.findIndex(f => f[0] === kind);
+    const it = { id: c.id, c, x, kind, label: FU_KINDS[k][1], why, action: FU_KINDS[k][2], prio: k, more: [], ...extra };
+    if (!cur) byClient.set(c.id, it); else if (k < cur.prio) { it.more = [cur.why, ...cur.more]; byClient.set(c.id, it); } else cur.more.push(why);
+  };
+  const conv = new Map(); for (const w of convs) if (w.client) conv.set(w.client, w);
+  const open = followups.filter(f => !['Done', 'Cancelled', 'No Response'].includes(f.status) && okDate(f.due) && f.due <= today);
+  const fuBy = new Map(); for (const f of open) { const a = fuBy.get(f.client) || []; a.push(f); fuBy.set(f.client, a); }
+  const ago = n => (n == null ? '' : n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`);
+  const dorm = [];
+  for (const r of list) {
+    const { c, x } = r;
+    if (x.dnc) continue;
+    for (const f of fuBy.get(c.id) || []) add(c, x, 'fu', `${f.reason || 'Follow-up'}${f.due < today ? ` (was due ${f.due})` : ''}`, { fu: f, who: f.who || '', overdue: f.due < today });
+    if (okDate(c.snooze) && c.snooze > today) continue;
+    if (c.lastc === today) continue; // already contacted today
+    const w = conv.get(c.id);
+    if (w && w.lastDir === 'in' && !w.optout) add(c, x, 'wa', `Wrote on WhatsApp ${ago(daysBetween(String(w.lastIn || w.lastAt).slice(0, 10), today))}: “${String(w.last || '').slice(0, 80)}”`);
+    const leadDays = c.leadAt ? daysBetween(String(c.leadAt).slice(0, 10), today) : null;
+    if (x.open && leadDays != null && leadDays <= 1 && (!c.stage || c.stage === 'New Lead') && !c.fuStop) add(c, x, 'new', `New enquiry ${ago(leadDays)}${c.interest ? ': ' + c.interest : ''}`);
+    if (x.cat === 'hot' && (x.days ?? 99) >= 2) add(c, x, 'hot', `Score ${x.score}: ${x.why[0] || 'ready to book'}; last contact ${ago(x.days)}`);
+    if (x.open && x.quoted && (x.days ?? 99) >= 3) add(c, x, 'quote', `Quotation waiting, last contact ${ago(x.days)}`);
+    if (x.cat === 'warm' && (x.days ?? 99) >= 3) add(c, x, 'warm', `${x.why[0] || 'Showed interest'}; last contact ${ago(x.days)}`);
+    if (r.owedNow > 0 && (x.days ?? 99) >= 7) add(c, x, 'owing', `Owes GH₵ ${Math.round(r.owedNow).toLocaleString('en-GB')} after their event`);
+    if (c.updates === 'Yes') for (const o of occasionsOf(c, today, 7)) add(c, x, 'occasion', `${o.label} ${o.in === 0 ? 'today' : o.in === 1 ? 'tomorrow' : 'in ' + o.in + ' days'} (${o.date})`);
+    if (x.cat === 'dormant') dorm.push(r);
+  }
+  // a few dormant clients each day, the best customers first, so the list stays doable
+  dorm.sort((a, b) => (+b.st?.spent || 0) - (+a.st?.spent || 0)).filter(r => !byClient.has(r.c.id)).slice(0, dormantPerDay)
+    .forEach(r => add(r.c, r.x, 'dormant', `Past client, no contact for ${r.x.days} days`));
+  return [...byClient.values()].sort((a, b) => a.prio - b.prio || b.x.score - a.x.score);
+}
+/**
+ * The Follow-Up Centre figures. paid(b) → GH₵ paid on a booking; total(b) → its price.
+ * Recovered revenue: payments on bookings that came after a follow-up (one done in the 60 days before the booking was made)
+ * or that the team marked as converted. Estimates are kept apart from real money.
+ */
+export function fuStats(list = [], { followups = [], convs = [], bookings = [], payments = [], today = '', avgJob = 0 } = {}) {
+  const has = k => list.filter(r => !r.x.dnc && r.x.cat === k);
+  const openFu = followups.filter(f => !['Done', 'Cancelled', 'No Response'].includes(f.status));
+  const month = today.slice(0, 7);
+  const recent = (d, n) => d && daysBetween(String(d).slice(0, 10), today) <= n;
+  const doneFu = new Map(); for (const f of followups) if (['Done'].includes(f.status) && f.client) { const a = doneFu.get(f.client) || []; a.push(String(f.doneAt || f.done || f.due || '').slice(0, 10)); doneFu.set(f.client, a); }
+  const won = new Map(list.filter(r => r.c.won && r.c.won.booking).map(r => [r.c.won.booking, r.c.id]));
+  const rec = bookings.filter(b => LIVE.includes(b.status) && (won.has(b.id) || (doneFu.get(b.client) || []).some(d => okDate(d) && okDate(b.edate) && d <= b.edate && daysBetween(d, b.edate) <= 60)));
+  const recIds = new Set(rec.map(b => b.id)), recPays = payments.filter(p => recIds.has(p.booking) && +p.amount > 0);
+  const leadsNoQuote = list.filter(r => r.x.open && !r.x.quoted && !r.x.dnc);
+  const estQuotes = list.reduce((s, r) => s + (r.x.dnc ? 0 : +r.x.est || 0), 0), estLeads = Math.round(leadsNoQuote.reduce((s, r) => s + avgJob * r.x.score / 100, 0));
+  const lastJobDays = r => (r.st && r.st.lastJob ? daysBetween(r.st.lastJob, today) : null);
+  return {
+    potential: list.filter(r => !r.x.dnc && (r.x.open || ['lost', 'dormant'].includes(r.x.cat))).length,
+    newEnq: list.filter(r => r.c.leadAt && recent(r.c.leadAt, 7)).length,
+    hot: has('hot').length, warm: has('warm').length, cold: has('cold').length, lost: has('lost').length, dormant: has('dormant').length,
+    overdue: openFu.filter(f => okDate(f.due) && f.due < today).length,
+    dueToday: openFu.filter(f => f.due === today).length,
+    unanswered: convs.filter(w => w.lastDir === 'in' && !w.optout).length,
+    awaitingQuote: list.filter(r => r.x.open && !r.x.quoted && !r.x.dnc && ['', 'New Lead', 'Contact Pending', 'Contacted', 'Interested'].includes(r.c.stage || '')).length,
+    quotesWaiting: list.filter(r => r.x.open && r.x.quoted && !r.x.dnc).length,
+    occasions: list.filter(r => !r.x.dnc && occasionsOf(r.c, today, 30).length).length,
+    repeat: list.filter(r => !r.x.dnc && !r.x.open && ['existing', 'loyal', 'vip', 'dormant'].includes(r.x.cat) && (lastJobDays(r) ?? 0) >= 90 && !bookings.some(b => b.client === r.c.id && okDate(b.sdate) && b.sdate >= today && !['Cancelled', 'Lost'].includes(b.status))).length,
+    owing: list.filter(r => r.owedNow > 0).length, owed: Math.round(list.reduce((s, r) => s + (r.owedNow || 0), 0)),
+    estQuotes: Math.round(estQuotes), estLeads, estimate: Math.round(estQuotes + estLeads),
+    recovered: Math.round(recPays.reduce((s, p) => s + +p.amount, 0)), recoveredMonth: Math.round(recPays.filter(p => String(p.date || '').slice(0, 7) === month).reduce((s, p) => s + +p.amount, 0)), recoveredBookings: rec.length,
+  };
+}

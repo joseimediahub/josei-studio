@@ -2165,7 +2165,7 @@ Deno.serve(async req => {
         out.push(`${type} -> ${to}: ${title}${b.dry ? ' | ' + body.replace(/\n/g, ' / ') : ''}`);
         if (!b.dry) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to, title, body, ref, type, prio, at: now.toISOString(), by: 'jOsei Studio', read: '', arch: '' } });
       };
-      const [staff, tR, bR, jR, cR, eR, clR] = await Promise.all([staffAll(), rows('task'), rows('booking'), rows('job'), rows('checkout'), rows('equipment'), rows('client')]);
+      const [staff, tR, bR, jR, cR, eR, clR, fR] = await Promise.all([staffAll(), rows('task'), rows('booking'), rows('job'), rows('checkout'), rows('equipment'), rows('client'), rows('followup')]);
       const D = (l: Row[]) => l.map(r => ({ ...r.data, id: r.id })) as any[];
       const tasks = tR.map(r => ({ ...r.data, id: r.id, _at: r.updated_at })) as any[], bookings = D(bR), eq = new Map(eR.map(r => [r.id, r.data])), cl = new Map(clR.map(r => [r.id, r.data]));
       const cos = D(cR).map(c => ({ ...c, code: [eq.get(c.equip)?.code, eq.get(c.equip)?.name].filter(Boolean).join(' ') || c.code }));
@@ -2202,6 +2202,15 @@ Deno.serve(async req => {
           if (done(t) || !/^\d{4}-\d\d-\d\d$/.test(t.due || '')) continue;
           if (R.due !== false && t.due === tmr && await once(`due:${t.id}:${t.due}`)) for (const n of ppl(t)) await note(n, `Due tomorrow${t.dtime ? ' at ' + String(t.dtime).slice(0, 5) : ''}`, label(t), 'due', t.id);
           if (R.over !== false && t.due < day && await once(`over:${t.id}:${t.due}`)) for (const n of ppl(t)) await note(n, 'Overdue', `${label(t)} (was due ${t.due})`, 'overdue', t.id, 'high');
+        }
+        // follow-ups handed to someone and not done by the deadline: tell them, and tell the office once
+        for (const f of D(fR)) {
+          if (!f.who || !/^\d{4}-\d\d-\d\d$/.test(f.due || '') || f.due >= day || ['Done', 'Cancelled', 'No Response'].includes(f.status)) continue;
+          if (!await once(`fumiss:${f.id}:${f.due}`)) continue;
+          const who = clean(String(cl.get(f.client)?.name || 'a client'), 80), why = clean(f.reason || 'Follow-up', 160);
+          await note(f.who, `Follow-up missed: ${who}`, `${why} (was due ${f.due})`, 'overdue', f.id, 'high');
+          for (const n of office.filter(n => n !== f.who && n !== f.by)) await note(n, `${f.who} has not done a follow-up`, `${who}: ${why} (was due ${f.due})`, 'lead', f.id, 'high');
+          if (f.by && f.by !== f.who) await note(f.by, `${f.who} has not done a follow-up`, `${who}: ${why} (was due ${f.due})`, 'lead', f.id, 'high');
         }
         if (R.gear !== false) for (const c of cos) {
           if (c.returned === 'Yes' || c.lost === 'Yes' || !c.who || !/^\d{4}-\d\d-\d\d$/.test(c.due || '')) continue;

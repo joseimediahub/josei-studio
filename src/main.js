@@ -29,7 +29,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf, FU_KINDS, fuToday, fuStats, occasionsOf } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -66,7 +66,7 @@ const PM = () => (store.me && store.me.perms) || {};
 const money = () => seesMoney(A(), PM());
 const can = (k, isNew) => canWrite(A(), k, isNew, PM());
 // which permission area each page belongs to (pages not listed are open to everyone on the team)
-const VIEW_AREA = { crm: 'clients', whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
+const VIEW_AREA = { fuc: 'clients', crm: 'clients', whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
   work: 'jobs', job: 'jobs', equipment: 'gear', cards: 'cards', gallery: 'gallery', gal: 'gallery', orders: 'gallery', visitors: 'gallery', psearch: 'gallery',
   invoices: 'money', payments: 'money', expenses: 'money', reminders: 'money', reports: 'money', coupons: 'money', rates: 'rates',
   social: 'marketing', campaigns: 'marketing', content: 'marketing', web: 'web', audit: 'audit' };
@@ -86,7 +86,7 @@ applyTheme();
 /* ---------- navigation ---------- */
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'],
-  ['#crm', 'CRM & Follow-Ups'], ['crm', 'All Contacts', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['followups', 'Follow-ups', 'follow', null], ['campaigns', 'Campaigns', 'bell', 'money'], ['web', 'Website visitors', 'chart', 'money'],
+  ['#crm', 'CRM & Follow-Ups'], ['fuc', 'Follow-Up Centre', 'phone'], ['crm', 'All Contacts', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['followups', 'Follow-ups', 'follow', null], ['campaigns', 'Campaigns', 'bell', 'money'], ['web', 'Website visitors', 'chart', 'money'],
   ['#studio', 'Studio'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['breport', 'Business report', 'chart', 'office'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
@@ -224,7 +224,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { crm: crmView, breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { fuc: fuCentre, crm: crmView, breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
@@ -505,7 +505,7 @@ function home() {
       ${money() ? stat('invoices', 'inv', 'i-red', 'Owed to us', fmt(owed), 'Invoices', `<em class="${owing.length ? 'bad' : ''}">${owing.length} client${owing.length === 1 ? '' : 's'}</em>`) : ''}
       ${stat('equipment', 'cam', 'i-gold', 'Equipment', `${free} of ${eq.length} free`, 'Manage equipment', `<em class="${att.cos.length ? 'bad' : ''}">${att.cos.length ? att.cos.length + ' overdue' : (eq.length - free) + ' out'}</em>`)}
     </div>
-    ${glanceCard()}${prioCard()}${setupCard()}${money() ? yearCard() : ''}
+    ${fuHomeCard()}${glanceCard()}${prioCard()}${setupCard()}${money() ? yearCard() : ''}
     <div class="grid g2 mb">
       ${card('Upcoming bookings', listOr(upcoming, b => bookingLi(b), 'No shoots in the next 2 weeks.', 6), `<small>next 14 days</small>`)}
       ${card('Recent activity', activity.length ? `<div class="list">${activity.map(r => { const [a, b] = actLabel(r); return `<button class="li" data-open="${r.id}"><span class="actv">${ic(actIcon[r.kind] || 'edit')}</span><div class="m"><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`; }).join('')}</div>` : '<p class="empty">Nothing yet.</p>')}
@@ -5447,6 +5447,237 @@ function chatImport(text, fname) {
       toast(`Chat added to ${c.name}.${found.length ? ' Found: ' + found.join(', ').toLowerCase() + '.' : ''}`, 'ok'); close(); go('crm'); setTimeout(() => crmSheet(id), 300);
     };
   });
+}
+
+/* ==========================================================
+   CRM & Follow-Ups → Follow-Up Centre: who to contact today and why, what it could be worth, quick actions on every
+   person, and follow-ups handed to the team (with an alert to the office when one is missed).
+   ========================================================== */
+const fuOffice = () => A() !== 'staff' || can('client');
+function fuData() {
+  const t = today(), list = crmList();
+  const fus = M.L('followup'), convs = M.L('waconv');
+  const done = M.L('booking').filter(b => b.status === 'Completed' && okDate(b.sdate) && daysBetween(b.sdate, t) <= 365).map(b => M.money(b).total).filter(v => v > 0);
+  const avgJob = done.length ? done.reduce((a, b) => a + b, 0) / done.length : 1500;
+  const items = fuToday(list, { followups: fus, convs, today: t });
+  const S = fuStats(list, { followups: fus, convs, bookings: M.L('booking'), payments: M.L('payment'), today: t, avgJob });
+  return { t, list, items, S, avgJob };
+}
+/** Dashboard line: today's follow-ups at a glance. */
+function fuHomeCard() {
+  if (!areaOK('fuc')) return '';
+  const { items, S } = fuData(), me = store.me ? store.me.name : '';
+  const mine = fuOffice() ? items : items.filter(i => i.who === me);
+  if (!mine.length && !S.overdue) return '';
+  return `<button class="crmline mb" data-go="fuc"><span class="crme">📞</span><span><b>${mine.length} ${mine.length === 1 ? 'person' : 'people'} to contact today</b>${S.overdue ? ` · <span style="color:var(--red)">${S.overdue} overdue</span>` : ''}${money() && fuOffice() && S.estimate ? ` · about ${fmt(S.estimate)} in possible bookings` : ''}<small>${esc(mine.slice(0, 3).map(i => `${i.c.name}: ${i.label.toLowerCase()}`).join(' · '))} → Follow-Up Centre</small></span></button>`;
+}
+function fuCentre() {
+  const { items, S, list, t } = fuData(), me = store.me ? store.me.name : '', off = fuOffice(), m = money() && off;
+  const tab = tabs.fuc || 'today';
+  const mine = off ? items : items.filter(i => i.who === me);
+  const fil = tabs.fuk || '';
+  const shown = mine.filter(i => !fil || i.kind === fil);
+  const T = (v, l, go, cls = '') => `<button class="gl${cls ? ' ' + cls : ''}"${go ? ` data-fgo="${go}"` : ''}><b>${v}</b><small>${l}</small></button>`;
+  const tiles = off ? `<div class="glance fugl">${[
+    T(S.potential, 'potential customers', 'crm:'), T(S.newEnq, 'new enquiries (7 days)', 'k:new'), T(S.hot, '🔥 hot leads', 'crm:hot'), T(S.warm, '🟠 warm leads', 'crm:warm'),
+    T(mine.length, 'to contact today', 'k:'), T(S.overdue, 'overdue follow-ups', 'k:fu', S.overdue ? 'bad' : ''), T(S.unanswered, 'unanswered WhatsApp', 'go:whatsapp', S.unanswered ? 'bad' : ''),
+    T(S.awaitingQuote, 'waiting for a quotation', 'go:leads'), T(S.quotesWaiting, 'quotations awaiting a reply', 'crm:pending'), T(S.dormant, '⚪ dormant customers', 'crm:dormant'),
+    T(S.occasions, 'birthdays & anniversaries (30 days)', 'tab:dates'), T(S.repeat, 'possible repeat bookings', 'tab:repeat'),
+    ...(m ? [T(fmt(S.owed), `outstanding (${S.owing} client${S.owing === 1 ? '' : 's'})`, 'crm:owing'), T(fmt(S.estimate), 'estimated potential revenue', 'est'), T(fmt(S.recovered), `recovered by follow-ups (${fmt(S.recoveredMonth)} this month)`, 'rec', 'good')] : []),
+  ].join('')}</div>` : '';
+  const kinds = [...new Set(mine.map(i => i.kind))];
+  const body = tab === 'assign' ? fuAssignList() : tab === 'dates' ? fuDatesList(list, t) : tab === 'repeat' ? fuRepeatList(list, t) : `
+    ${kinds.length > 1 ? `<div class="crmchips"><button data-fuk=""${!fil ? ' aria-pressed="true"' : ''}>All <b>${mine.length}</b></button>${FU_KINDS.filter(k => kinds.includes(k[0])).map(k => `<button data-fuk="${k[0]}"${fil === k[0] ? ' aria-pressed="true"' : ''}>${esc(k[1])} <b>${mine.filter(i => i.kind === k[0]).length}</b></button>`).join('')}</div>` : ''}
+    <section class="card">${shown.length ? `<div class="list">${shown.map(fuRow).join('')}</div>` : `<p class="empty">${off ? 'Nobody needs a follow-up right now. 🎉' : 'No follow-ups assigned to you today.'}</p>`}</section>`;
+  return `<div class="ph"><div><h1>Follow-Up Centre</h1><p class="sub">${mine.length} ${mine.length === 1 ? 'person' : 'people'} to contact today${S.overdue && off ? ` · ${S.overdue} overdue` : ''}</p></div>
+    <div class="row">${off ? `<button class="btn" data-go="crm">${ic('users')}All Contacts</button>` : ''}</div></div>
+    ${tiles}
+    ${tabBar('fuc', [['today', `Today (${mine.length})`], ['assign', 'Staff assignments'], ['dates', 'Birthdays & anniversaries'], ['repeat', 'Repeat bookings']], 'today')}
+    ${body}
+    ${off && tab === 'today' ? `<p class="hint">The list is worked out each time you open it: follow-ups due, unanswered WhatsApp chats, new enquiries, hot leads, quotations with no reply, warm leads, unpaid balances after an event, special days of people who agreed to greetings, and a few dormant clients a day. People marked Do Not Contact or snoozed are left out. ${m ? `Estimated revenue = open quotations (${fmt(S.estQuotes)}) + leads without a quote × your average job (${fmt(Math.round(fuData().avgJob))}) × their score. Recovered revenue is real money: payments on bookings made within 60 days after a follow-up, or marked as converted.` : ''}</p>` : ''}`;
+}
+function fuRow(i) {
+  const { c, x } = i, wa = M.wa(c, fuMsg(i, 'friendly'));
+  return `<div class="li fuli" style="cursor:auto"><span class="crme">${crmCat(x.cat, crmCustom())[1]}</span><div class="m"><b>${esc(c.name || c.phone || 'No name')} <span class="chip ${i.prio <= 1 ? 'c-red' : i.prio <= 4 ? 'c-amber' : 'c-blue'}">${esc(i.label)}</span>${i.who ? ` <span class="chip c-purple">${esc(i.who)}</span>` : ''}</b>
+    <small>${esc(i.why)}</small>${i.more.length ? `<small class="sub">Also: ${esc(i.more.join(' · '))}</small>` : ''}<small class="funext">→ Next: ${esc(i.action)}</small>
+    <div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}<button class="btn sm" data-fmsg="${c.id}">${ic('edit')}Message</button><button class="btn sm" data-fdone="${c.id}">${ic('check')}${i.fu ? 'Done' : 'Contacted'}</button><button class="btn sm" data-fmore="${c.id}" aria-label="More actions">${ic('more')}More</button></div></div>
+    <span class="score ${scoreCls(x.score)}" title="${esc(x.band)}">${x.score}</span></div>`;
+}
+fuCentre.after = () => {
+  document.querySelectorAll('[data-fgo]').forEach(b => b.onclick = () => {
+    const [k, v] = b.dataset.fgo.split(':');
+    if (k === 'crm') { tabs.crmc = v || 'all'; go('crm'); } else if (k === 'go') go(v); else if (k === 'tab') { tabs.fuc = v; render(); } else if (k === 'k') { tabs.fuc = 'today'; tabs.fuk = v; render(); }
+    else if (k === 'est') { const { S } = fuData(); tell(`Estimated potential revenue: ${fmt(S.estimate)}\n\n• Open quotations: ${fmt(S.estQuotes)}\n• Leads without a quote: ${fmt(S.estLeads)} (your average job × each lead's score)\n\nThis is an estimate, not money in hand.`); }
+    else if (k === 'rec') { const { S } = fuData(); tell(`Recovered through follow-ups: ${fmt(S.recovered)} received (${fmt(S.recoveredMonth)} this month) on ${S.recoveredBookings} booking${S.recoveredBookings === 1 ? '' : 's'}.\n\nThese are real payments on bookings made within 60 days after a follow-up was done, or marked “Converted”.`); }
+  });
+  document.querySelectorAll('[data-fuk]').forEach(b => b.onclick = () => { tabs.fuk = b.dataset.fuk; render(); });
+  const item = id => fuData().items.find(i => i.id === id) || (() => { const r = crmList().find(x => x.c.id === id); return r ? { id, c: r.c, x: r.x, kind: 'warm', label: 'Follow-up', why: r.x.why[0] || '', action: '', prio: 9, more: [] } : null; })();
+  document.querySelectorAll('[data-fmsg]').forEach(b => b.onclick = () => msgSheet(item(b.dataset.fmsg)));
+  document.querySelectorAll('[data-fdone]').forEach(b => b.onclick = () => fuContacted(item(b.dataset.fdone)));
+  document.querySelectorAll('[data-fmore]').forEach(b => b.onclick = () => fuMore(item(b.dataset.fmore)));
+  document.querySelectorAll('[data-fua]').forEach(b => b.onclick = () => edit('followup', b.dataset.fua));
+  document.querySelectorAll('[data-crm]').forEach(b => b.onclick = () => crmSheet(b.dataset.crm));
+};
+/** "Contacted" today: the contact date moves on (so they leave today's list) and a due follow-up is closed. */
+function fuContacted(i) {
+  if (!i) return;
+  const t = today();
+  M.save('client', i.c.id, { lastc: t, snooze: '' });
+  if (i.fu) M.save('followup', i.fu.id, { status: 'Done', outcome: [i.fu.outcome, `Contacted ${t}`].filter(Boolean).join(' · ') });
+  crmMemo.v = -1; toast(`${i.c.name}: marked as contacted today.`, 'ok'); render();
+}
+async function fuMore(i) {
+  if (!i) return;
+  const { c, x } = i, ed = can('client');
+  const conv = M.L('waconv').find(w => w.client === c.id || (waNumOf(w.phone || '') && waNumOf(w.phone) === waNumOf(c.wa || c.phone)));
+  const opts = [
+    ['sched', 'Schedule a follow-up', 'Pick a date and a reason'], ['quote', 'Send a quotation', 'Open their enquiry, or start a quote'], ['port', 'Send the portfolio', 'WhatsApp them a link to your work'],
+    ['conv', 'View the conversation', conv ? 'Open the WhatsApp chat' : c.chat ? 'Read the imported chat' : 'No chat on record yet'], ['book', 'Create a booking', 'New booking for them'],
+    ...(fuOffice() ? [['assign', 'Assign to a team member', 'With the reason, a summary and a suggested message']] : []),
+    ['snooze', 'Snooze', 'Hide them from today’s list for a while'], ['won', 'Mark as converted', 'They booked: counts towards recovered revenue'], ['lost', 'Mark as lost', 'They will not book this time'],
+    ['dnc', 'Do not contact', 'Never message them again (recorded with the date)'], ['card', 'Contact details and score', 'Category, reasons and consent'],
+  ].filter(o => ed || ['conv', 'card', 'port'].includes(o[0]));
+  const v = await choose({ title: c.name, msg: i.why, options: opts.map(([v, label, desc]) => ({ v, label, desc })) });
+  if (!v) return;
+  if (v === 'sched') return fuSchedSheet(c);
+  if (v === 'assign') return fuAssignSheet(i);
+  if (v === 'card') return crmSheet(c.id);
+  if (v === 'book') return edit('booking', null, { client: c.id });
+  if (v === 'quote') { const b = M.L('booking').filter(b => b.client === c.id && EARLY.includes(b.status)).sort((a, b) => String(b.edate).localeCompare(String(a.edate)))[0]; return b ? go('booking', b.id) : edit('booking', null, { client: c.id, status: 'New Enquiry' }); }
+  if (v === 'port') { const link = publicLink('services'); const u = M.wa(c, M.sign(`Hello ${firstName(c)}, here are some of our recent photos and videos: ${link}\n\nTell me what you are planning and I will suggest the right package. 😊`)); if (u) window.open(u, '_blank', 'noopener'); return; }
+  if (v === 'conv') { if (conv) return go('whatsapp', conv.id); if (c.chat) return chatSheet(c); return tell('There is no WhatsApp chat for them yet. Once WhatsApp is connected their messages appear here; you can also import an exported chat in All Contacts → Import.'); }
+  if (v === 'snooze') {
+    const d = await choose({ title: `Snooze ${c.name}`, options: [[1, 'Until tomorrow'], [3, 'For 3 days'], [7, 'For a week'], [14, 'For 2 weeks'], [30, 'For a month']].map(([v, label]) => ({ v, label })) });
+    if (!d) return; M.save('client', c.id, { snooze: addDays(today(), d) }); crmMemo.v = -1; toast(`Snoozed until ${dayLabel(addDays(today(), d))}`, 'ok'); return render();
+  }
+  if (v === 'won') {
+    const bks = M.L('booking').filter(b => b.client === c.id && !['Cancelled', 'Lost'].includes(b.status)).sort((a, b) => String(b.edate).localeCompare(String(a.edate)));
+    const pick = bks.length ? await choose({ title: 'Which booking did they make?', msg: 'Payments on it count as revenue recovered through follow-ups.', options: [...bks.slice(0, 5).map(b => ({ v: b.id, label: `${b.code} · ${b.service || 'Booking'}`, desc: [b.sdate && dayLabel(b.sdate), b.status].filter(Boolean).join(' · ') })), { v: 'new', label: 'Not in the app yet', desc: 'Create the booking now' }] }) : 'new';
+    if (!pick) return;
+    if (pick === 'new') { M.save('client', c.id, { won: { at: new Date().toISOString(), by: store.me ? store.me.name : '' }, stage: 'Booking Confirmed' }); return edit('booking', null, { client: c.id, status: 'Confirmed' }); }
+    M.save('client', c.id, { won: { at: new Date().toISOString(), by: store.me ? store.me.name : '', booking: pick }, stage: 'Booking Confirmed' });
+    const pb = M.booking(pick); if (pb && EARLY.includes(pb.status)) { M.save('booking', pb.id, { status: 'Confirmed' }); toast(`${pb.code} is now Confirmed`, 'ok'); }
+    M.L('followup').filter(f => f.client === c.id && !['Done', 'Cancelled'].includes(f.status)).forEach(f => M.save('followup', f.id, { status: 'Done', outcome: [f.outcome, 'Converted: they booked'].filter(Boolean).join(' · ') }));
+    crmMemo.v = -1; toast(`${c.name}: converted 🎉`, 'ok'); return render();
+  }
+  if (v === 'lost') {
+    const why = await askText('Why did they not book? (helps the reports later)', ''); if (why === null) return;
+    M.save('client', c.id, { stage: 'Lost Lead', lostWhy: why, lostAt: new Date().toISOString() });
+    M.L('followup').filter(f => f.client === c.id && !['Done', 'Cancelled'].includes(f.status)).forEach(f => M.save('followup', f.id, { status: 'Cancelled', outcome: [f.outcome, 'Lost' + (why ? ': ' + why : '')].filter(Boolean).join(' · ') }));
+    crmMemo.v = -1; toast(`${c.name}: marked as lost`, 'ok'); return render();
+  }
+  if (v === 'dnc') {
+    if (!await ask(`Never contact ${c.name} again? Offers, follow-ups and greetings stop for them.`, 'Do not contact')) return;
+    M.save('client', c.id, { dnc: 'Yes', fuOff: 'Yes', consents: [...(c.consents || []), { at: new Date().toISOString(), by: store.me ? store.me.name : '', what: 'dnc', v: 'Yes', how: 'Follow-Up Centre' }] });
+    M.L('followup').filter(f => f.client === c.id && !['Done', 'Cancelled'].includes(f.status)).forEach(f => M.save('followup', f.id, { status: 'Cancelled', outcome: [f.outcome, 'Do not contact'].filter(Boolean).join(' · ') }));
+    crmMemo.v = -1; toast('Recorded: do not contact', 'ok'); return render();
+  }
+}
+function fuSchedSheet(c, pre = {}) {
+  const reasons = [...new Set(['Lead follow-up', ...(M.lists['Follow-up Reasons'] || [])])];
+  open(`<div class="sh"><h2>Follow up ${esc(c.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="fsf"><label class="fld"><span>When</span><input name="due" type="date" value="${pre.due || addDays(today(), 3)}" min="${today()}" required></label>
+      <label class="fld"><span>Reason</span><input name="reason" list="fsr" value="${esc(pre.reason || reasons[0])}" required><datalist id="fsr">${reasons.map(r => `<option value="${esc(r)}">`).join('')}</datalist></label>
+      <label class="fld"><span>Who does it</span><select name="who"><option value="">Anyone in the office</option>${M.staffNames().map(n => `<option${n === pre.who ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="fld wide"><span>Note</span><input name="outcome" value="${esc(pre.outcome || '')}" placeholder="e.g. Asked to call back after payday"></label>
+      <div class="fa"><button class="btn pri">Save the follow-up</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('fsf').onsubmit = e => {
+      e.preventDefault(); const f = e.target;
+      M.add('followup', { client: c.id, due: f.due.value, reason: f.reason.value.trim(), who: f.who.value, status: 'Open', outcome: f.outcome.value.trim() });
+      if (f.who.value && f.who.value !== (store.me && store.me.name)) M.notify([{ to: f.who.value, title: `Follow up ${c.name} on ${dayLabel(f.due.value)}`, body: f.reason.value.trim() }], c.id, 'lead');
+      crmMemo.v = -1; toast('Follow-up saved', 'ok'); close(); render();
+    };
+  });
+}
+
+/* ---------- messages from your own templates (AI writing comes with the AI assistant) ---------- */
+const MSG_STYLES = [['friendly', 'Friendly'], ['professional', 'Professional'], ['casual', 'Casual'], ['persuasive', 'Persuasive'], ['appreciative', 'Appreciative'], ['short', 'Short and direct'], ['formal', 'Formal (corporate)']];
+function fuMsg(i, style = 'friendly') {
+  const c = i.c, n = firstName(c) || c.name || '', biz = M.biz.name || 'jOsei Media Hub', me = (store.me && store.me.name) || 'George';
+  const h = new Date().getHours(), tod = h < 12 ? 'good morning' : h < 17 ? 'good afternoon' : 'good evening';
+  const what = c.interest || 'photography and video';
+  const core = {
+    fu: `I'm following up on ${c.interest ? 'your enquiry about ' + String(c.interest).toLowerCase() : 'our last conversation'}.`,
+    wa: `Thank you for your message, and sorry for the wait.`,
+    new: `Thank you for reaching out to ${biz}${c.interest ? ' about ' + String(c.interest).toLowerCase() : ''}! I'd be glad to help.`,
+    hot: `I'm following up on ${c.interest ? 'your ' + String(c.interest).toLowerCase() : 'your booking'}${okDate(c.edate) ? ' on ' + dayLabel(c.edate) : ''}. Would you like me to secure the date for you?`,
+    quote: `I'm checking that you received our quotation. Please let me know if you'd like any changes to the package.`,
+    warm: `I'm following up on your recent enquiry about our ${what} packages. Please let me know if you need any clarification or help choosing a suitable package.`,
+    owing: `Thank you again for choosing ${biz}. This is a gentle reminder about the balance on your booking. Please let me know if you have any questions.`,
+    occasion: `${(i.why || '').toLowerCase().includes('anniversary') ? 'Your anniversary' : 'Your special day'} is coming up soon! 🎉 Would you like us to help you capture some beautiful memories this year?`,
+    dormant: `It's been a while! I just wanted to check up on you and let you know that we're available whenever you need photography or video coverage.`,
+  }[i.kind] || `I hope you're doing well.`;
+  const S = {
+    friendly: `Hello ${n}, ${tod}! I hope you're doing well. ${core} 😊`,
+    professional: `Hello ${n}, ${tod}. I hope you're doing well. ${core}`,
+    casual: `Hi ${n}! ${core}`,
+    persuasive: `Hello ${n}, ${tod}! ${core} Our calendar is filling up quickly, so it's best to confirm early.`,
+    appreciative: `Hello ${n}, ${tod}! Thank you for your interest in ${biz}, we really appreciate it. ${core}`,
+    short: `Hi ${n}, ${core}`,
+    formal: `Good ${tod.split(' ')[1]} ${c.name}. I trust you are doing well. I am reaching out on behalf of ${biz}. ${core} We would be delighted to work with ${c.org || 'you'}.`,
+  }[style];
+  return M.sign(`${S}${['dormant', 'new'].includes(i.kind) && style !== 'formal' ? `\n\n${me}, ${biz}` : ''}`);
+}
+function msgSheet(i) {
+  if (!i) return;
+  let style = 'friendly';
+  const paint = () => `<div class="sh"><h2>Message for ${esc(i.c.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${esc(i.label)}: ${esc(i.why)}</p>
+    <div class="crmchips">${MSG_STYLES.map(([k, l]) => `<button data-sty="${k}"${k === style ? ' aria-pressed="true"' : ''}>${l}</button>`).join('')}</div>
+    <textarea id="fmt" rows="7" style="width:100%">${esc(fuMsg(i, style))}</textarea>
+    <p class="hint">A suggestion from your own wording. Change anything before you send it. ${i.x && i.x.dnc ? '<b>This person asked not to be contacted.</b>' : ''}</p>
+    <div class="fa"><button class="btn" id="fmc">${ic('copy')}Copy</button>${i.x && !i.x.dnc ? `<button class="btn pri wa" id="fms">${ic('wa')}Send on WhatsApp</button>` : ''}</div>`;
+  open(paint(), function wire(sh) {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-sty]').forEach(b => b.onclick = () => { style = b.dataset.sty; sh.innerHTML = paint(); wire(sh); });
+    $('fmc').onclick = async () => { try { await navigator.clipboard.writeText($('fmt').value); toast('Copied', 'ok'); } catch { toast('Copy did not work: select the text and copy it', 'error'); } };
+    const s = $('fms'); if (s) s.onclick = () => { const u = M.wa(i.c, $('fmt').value); if (!u) return toast('They have no phone number', 'error'); window.open(u, '_blank', 'noopener'); M.save('client', i.c.id, { lastc: today() }); crmMemo.v = -1; close(); render(); };
+  });
+}
+
+/* ---------- handing a follow-up to someone on the team ---------- */
+function fuAssignSheet(i) {
+  const c = i.c, chat = (c.chat && c.chat.msgs) || [];
+  const summary = [...(i.x ? i.x.why : []), chat.length ? `Last message from them: “${String((chat.filter(m => m.from === 'them').pop() || {}).t || '').slice(0, 160)}”` : '', c.notes ? 'Notes: ' + String(c.notes).slice(0, 200) : ''].filter(Boolean).join('\n');
+  open(`<div class="sh"><h2>Assign ${esc(c.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="faf"><label class="fld"><span>Assign to</span><select name="who" required><option value="">Choose…</option>${M.staffNames().map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Deadline</span><input name="due" type="date" value="${addDays(today(), 1)}" min="${today()}" required></label>
+      <label class="fld wide"><span>Reason for the follow-up</span><input name="reason" value="${esc(i.label + (i.why ? ': ' + i.why : ''))}" required></label>
+      <label class="fld wide"><span>What has happened so far</span><textarea name="summary" rows="3">${esc(summary)}</textarea></label>
+      <label class="fld wide"><span>Suggested message</span><textarea name="msg" rows="4">${esc(fuMsg(i, 'friendly'))}</textarea></label>
+      <label class="fld wide"><span>What we hope for</span><input name="expect" value="${esc({ quote: 'They confirm the quotation or tell us what to change', hot: 'They pay the deposit and the date is secured', owing: 'They pay the balance or agree a date', warm: 'They ask for a quotation', new: 'They get an answer and ask for a quote' }[i.kind] || 'They reply and we agree the next step')}"></label>
+      <div class="fa"><button class="btn pri">Assign</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('faf').onsubmit = e => {
+      e.preventDefault(); const f = e.target;
+      const id = M.add('followup', { client: c.id, who: f.who.value, due: f.due.value, reason: f.reason.value.trim().slice(0, 200), summary: f.summary.value.trim(), msg: f.msg.value.trim(), expect: f.expect.value.trim(), status: 'Open', by: store.me ? store.me.name : '' });
+      M.notify([{ to: f.who.value, title: `Follow up ${c.name} by ${dayLabel(f.due.value)}`, body: f.reason.value.trim() }], id, 'lead');
+      crmMemo.v = -1; toast(`Assigned to ${f.who.value}`, 'ok'); close(); render();
+    };
+  });
+}
+function fuAssignList() {
+  const me = store.me ? store.me.name : '', t = today();
+  const all = M.L('followup').filter(f => f.who && (fuOffice() || f.who === me)).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+  const open = all.filter(f => !['Done', 'Cancelled', 'No Response'].includes(f.status)), shut = all.filter(f => !open.includes(f)).reverse().slice(0, 30);
+  const li = f => { const c = M.client(f.client) || {}; const late = okDate(f.due) && f.due < t && open.includes(f);
+    return `<button class="li" data-fua="${f.id}"><div class="m"><b>${esc(c.name || 'Client')} <span class="chip c-purple">${esc(f.who)}</span>${late ? ' <span class="chip c-red">Missed</span>' : ''}</b><small>${esc(f.reason || '')}</small><small>${esc([`due ${dayLabel(f.due)}`, f.status, f.response && 'Reply: ' + f.response, f.next && 'Next: ' + f.next].filter(Boolean).join(' · '))}</small></div></button>`; };
+  return `<section class="card"><h3>Open (${open.length})</h3>${open.length ? `<div class="list">${open.map(li).join('')}</div>` : '<p class="empty">No open assignments.</p>'}</section>
+    ${shut.length ? `<section class="card"><h3>Finished</h3><div class="list">${shut.map(li).join('')}</div></section>` : ''}
+    <p class="hint">Tap one to record the client's response, the next action and the status. The person assigned is notified straight away; if the deadline passes and it is still open, they and the office are told the next morning.</p>`;
+}
+function fuDatesList(list, t) {
+  const rows = list.filter(r => !r.x.dnc).flatMap(r => occasionsOf(r.c, t, 30).map(o => ({ r, o }))).sort((a, b) => a.o.date.localeCompare(b.o.date));
+  return `<section class="card">${rows.length ? `<div class="list">${rows.map(({ r, o }) => `<button class="li" data-crm="${r.c.id}"><span class="crme">${o.k === 'wed' || o.k === 'coann' ? '💍' : '🎂'}</span><div class="m"><b>${esc(r.c.name)}</b><small>${esc(o.label)} · ${esc(dayLabel(o.date))} (${o.in === 0 ? 'today' : o.in === 1 ? 'tomorrow' : 'in ' + o.in + ' days'})${r.c.updates === 'Yes' ? '' : ' · has not agreed to greetings yet'}</small></div></button>`).join('')}</div>` : '<p class="empty">No birthdays or anniversaries in the next 30 days. Add them on client records.</p>'}</section>
+    <p class="hint">Only people who agreed to greetings and offers appear on today's list (7 days before). Reminders 30, 14 and 7 days before come with the automatic sequences.</p>`;
+}
+function fuRepeatList(list, t) {
+  const rows = list.filter(r => !r.x.dnc && !r.x.open && ['existing', 'loyal', 'vip', 'dormant'].includes(r.x.cat) && r.st.lastJob && daysBetween(r.st.lastJob, t) >= 90 && !M.L('booking').some(b => b.client === r.c.id && okDate(b.sdate) && b.sdate >= t && !['Cancelled', 'Lost'].includes(b.status)))
+    .sort((a, b) => (b.st.spent || 0) - (a.st.spent || 0));
+  return `<section class="card">${rows.length ? `<div class="list">${rows.map(r => { const last = M.L('booking').filter(b => b.client === r.c.id && b.sdate === r.st.lastJob)[0];
+    return `<button class="li" data-crm="${r.c.id}"><span class="crme">${crmCat(r.x.cat, crmCustom())[1]}</span><div class="m"><b>${esc(r.c.name)}</b><small>${esc([last && (last.service || last.etype), 'last job ' + dayLabel(r.st.lastJob), `${r.st.jobs} job${r.st.jobs === 1 ? '' : 's'}`, money() ? 'spent ' + fmt(r.st.spent) : ''].filter(Boolean).join(' · '))}</small></div><span class="score ${scoreCls(r.x.score)}">${r.x.score}</span></button>`; }).join('')}</div>` : '<p class="empty">No past clients due for another booking yet.</p>'}</section>
+    <p class="hint">Past clients whose last job was over 3 months ago and who have nothing booked. Matching offers (wedding → anniversary shoot, maternity → newborn…) come with the automatic sequences.</p>`;
 }
 
 /* ---------- Custom fields: the studio's own extra questions on clients and bookings ---------- */

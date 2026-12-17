@@ -407,7 +407,9 @@ export const FORMS = {
   ],
   followup: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['reason', 'Reason', 'list:Follow-up Reasons', { req: 1 }], ['due', 'Due date', 'date', { req: 1 }],
-    ['who', 'Assigned to', 'staff'], ['status', 'Status', 'list:Follow-up Status', { def: 'Open' }], ['related', 'Related booking / job'], ['outcome', 'Outcome / notes', 'area', { wide: 1 }],
+    ['who', 'Assigned to', 'staff'], ['status', 'Status', 'list:Follow-up Status', { def: 'Open' }], ['related', 'Related booking / job'],
+    ['summary', 'What has happened so far', 'area', { wide: 1 }], ['msg', 'Suggested message', 'area', { wide: 1 }], ['expect', 'What we hope for', 'text', { wide: 1 }],
+    ['response', 'Their response', 'area', { wide: 1 }], ['next', 'Next action', 'text', { wide: 1 }], ['outcome', 'Outcome / notes', 'area', { wide: 1 }],
   ],
   date: [
     ['client', 'Client', 'pick', { req: 1, items: 'client', wide: 1 }], ['occasion', 'Occasion', 'list:Occasions', { req: 1 }], ['person', 'For whom / details'],
