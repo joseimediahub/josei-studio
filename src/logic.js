@@ -1210,6 +1210,25 @@ export function fuStats(list = [], { followups = [], convs = [], bookings = [], 
   };
 }
 
+/** The 8 am business opportunity report (spec section 7): the morning greeting with today's figures. Lines with 0 are left out. */
+export function morningReport(list = [], { items = [], S = {}, bookings = [], name = 'George', withMoney = true } = {}) {
+  const WED = /wedding|nikah|marriage|engagement/i;
+  const wed = list.filter(r => !r.x.dnc && r.x.open && (WED.test(r.c.interest || '') || bookings.some(b => b.client === r.c.id && EARLY.includes(b.status) && WED.test(b.service || b.etype || '')))).length;
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const lines = [
+    [items.length, n(items.length, 'person needs a follow-up today', 'people need a follow-up today')],
+    [S.overdue, n(S.overdue, 'follow-up is overdue', 'follow-ups are overdue')],
+    [S.unanswered, n(S.unanswered, 'WhatsApp chat is waiting for an answer', 'WhatsApp chats are waiting for an answer')],
+    [S.awaitingQuote, n(S.awaitingQuote, 'client asked about prices and has no quotation yet', 'clients asked about prices and have no quotation yet')],
+    [wed, n(wed, 'wedding enquiry is waiting for confirmation', 'wedding enquiries are waiting for confirmation')],
+    [S.quotesWaiting, n(S.quotesWaiting, 'quotation is waiting for a reply', 'quotations are waiting for a reply')],
+    [S.occasions, n(S.occasions, 'client has a birthday or anniversary in the next 30 days', 'clients have birthdays or anniversaries in the next 30 days')],
+    [withMoney ? S.owing : 0, n(S.owing, 'client has a balance to pay', 'clients have balances to pay')],
+    [S.dormant, n(S.dormant, 'dormant client could be won back', 'dormant clients could be won back')],
+  ].filter(([v]) => v > 0).map(([, l]) => l);
+  return { greeting: `Good morning, ${name || 'George'} 👋`, lines, figures: withMoney ? [['Estimated potential bookings', S.estimate || 0], ['Outstanding payments', S.owed || 0]].filter(([, v]) => v > 0) : [], weddings: wed };
+}
+
 /* ---------- CRM: automatic follow-up sequences and the rules that protect clients (shared with the server) ---------- */
 /** Next shoot to suggest after a service (photography recovery table). Funerals and the like are never promoted. */
 export const RECOVERY = [

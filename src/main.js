@@ -26,10 +26,12 @@ import { SORTS, sortName, needsDates, sortFiles, addSorted } from './gsort.js';
 import { sendSheet, priceSheet, importCards, missing } from './ratesui.js';
 import { PRICE_LINKS } from './pricespage.js';
 import { ask, askText, choose, tell } from './ask.js';
-import { askSheet } from './jobai.js';
+import { askSheet, aiCost } from './jobai.js';
+import { aiContext, statementLabel } from './crmai.js';
+import { allItems } from './ratecards.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf, FU_KINDS, fuToday, fuStats, occasionsOf, SEQS, SEQ_DEF, seqDays, RECOVERY } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf, FU_KINDS, fuToday, fuStats, occasionsOf, SEQS, SEQ_DEF, seqDays, RECOVERY, morningReport } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -254,6 +256,7 @@ function filterRows(root, g, q) {
 }
 const kindOf = id => { const r = store.rows.get(id); return r ? r.kind : ''; };
 function openRecord(id) {
+  if (id === 'fuc') return go('fuc');
   const k = kindOf(id);
   if (k === 'booking') return go('booking', id);
   if (k === 'client') return go('client', id);
@@ -1010,7 +1013,7 @@ function notifSheet(tab) {
     sh.querySelectorAll('[data-nf]').forEach(b => b.onclick = () => { tabs.nf = b.dataset.nf; notifSheet('mine'); });
     sh.querySelectorAll('[data-nread]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = M.get(b.dataset.nread); M.save('notif', n.id, { read: n.read ? '' : new Date().toISOString() }); notifSheet(g); });
     sh.querySelectorAll('[data-narch]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = M.get(b.dataset.narch); M.save('notif', n.id, { arch: new Date().toISOString(), read: n.read || new Date().toISOString() }); notifSheet(g); });
-    sh.querySelectorAll('[data-nopen]').forEach(b => b.onclick = () => { const n = M.get(b.dataset.nopen); if (!n.read) M.save('notif', n.id, { read: new Date().toISOString() }); if (n.ref && kindOf(n.ref)) { close(); openRecord(n.ref); } else notifSheet(g); });
+    sh.querySelectorAll('[data-nopen]').forEach(b => b.onclick = () => { const n = M.get(b.dataset.nopen); if (!n.read) M.save('notif', n.id, { read: new Date().toISOString() }); if (n.ref && (kindOf(n.ref) || n.ref === 'fuc')) { close(); openRecord(n.ref); } else notifSheet(g); });
     const na = $('nall'); if (na) na.onclick = () => { const at = new Date().toISOString(); unread.forEach(n => M.save('notif', n.id, { read: at })); notifSheet('mine'); };
     const npr = $('nprefs'); if (npr) npr.onclick = () => notifPrefsSheet();
     sh.querySelectorAll('[data-nc]').forEach(b => b.onclick = () => { tabs.nc = b.dataset.nc; notifSheet(g); });
@@ -5243,10 +5246,12 @@ function crmSheet(id) {
       <label class="fld wide"><span>How they told you (for the consent record)</span><input name="how" placeholder="e.g. Said yes on WhatsApp, ticked the box on the booking form"></label>
       <div class="fa"><button class="btn pri">Save</button></div></form>` : ''}
     <h3 class="mt">Consent record</h3>${cons.length ? `<div class="list">${cons.map(k => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(k.what === 'dnc' ? (k.v === 'Yes' ? 'Do not contact' : 'Contact allowed again') : 'Messages: ' + (k.v || 'Not asked yet'))}</b><small>${esc([dayLabel(String(k.at).slice(0, 10)), k.by, k.how].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : `<p class="empty">No consent recorded yet${c.updates ? ` (their record says: ${esc(c.updates)})` : ''}.</p>`}
+    ${aiPanel(c)}
     ${c.chat ? `<h3 class="mt">Imported WhatsApp chat</h3><p class="sub">${c.chat.n} messages, ${esc(dayLabel(String(c.chat.first).slice(0, 10)))} to ${esc(dayLabel(String(c.chat.last).slice(0, 10)))}${c.chat.file ? ' · ' + esc(c.chat.file) : ''}</p><button class="btn sm" id="crchat">Read the chat</button>` : ''}
     ${(c.merged || []).length ? `<h3 class="mt">Merged records</h3><p class="sub">${c.merged.map(m => esc(`${m.code} ${m.name}`.trim() + ' on ' + dayLabel(String(m.at).slice(0, 10)))).join('<br>')}</p>` : ''}`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     $('cropen').onclick = () => { close(); go('client', c.id); };
+    aiWire(sh, c, () => { close(); crmSheet(id); });
     const ch = $('crchat'); if (ch) ch.onclick = () => chatSheet(c);
     const f = $('crf'); if (f) f.onsubmit = e => {
       e.preventDefault();
@@ -5466,6 +5471,7 @@ function fuData() {
 /** Dashboard line: today's follow-ups at a glance. */
 function fuHomeCard() {
   if (!areaOK('fuc')) return '';
+  if (A() === 'admin') return fuGreetCard();
   const { items, S } = fuData(), me = store.me ? store.me.name : '';
   const mine = fuOffice() ? items : items.filter(i => i.who === me);
   if (!mine.length && !S.overdue) return '';
@@ -5490,7 +5496,7 @@ function fuCentre() {
     ${kinds.length > 1 ? `<div class="crmchips"><button data-fuk=""${!fil ? ' aria-pressed="true"' : ''}>All <b>${mine.length}</b></button>${FU_KINDS.filter(k => kinds.includes(k[0])).map(k => `<button data-fuk="${k[0]}"${fil === k[0] ? ' aria-pressed="true"' : ''}>${esc(k[1])} <b>${mine.filter(i => i.kind === k[0]).length}</b></button>`).join('')}</div>` : ''}
     <section class="card">${shown.length ? `<div class="list">${shown.map(fuRow).join('')}</div>` : `<p class="empty">${off ? 'Nobody needs a follow-up right now. 🎉' : 'No follow-ups assigned to you today.'}</p>`}</section>`;
   return `<div class="ph"><div><h1>Follow-Up Centre</h1><p class="sub">${mine.length} ${mine.length === 1 ? 'person' : 'people'} to contact today${S.overdue && off ? ` · ${S.overdue} overdue` : ''}</p></div>
-    <div class="row">${off ? `<button class="btn" data-go="crm">${ic('users')}All Contacts</button>` : ''}</div></div>
+    <div class="row">${mine.length ? `<button class="btn pri" data-fuwalk>▶ Start today's follow-ups</button>` : ''}${off ? `<button class="btn" data-go="crm">${ic('users')}All Contacts</button>` : ''}</div></div>
     ${tiles}
     ${tabBar('fuc', [['today', `Today (${mine.length})`], ['assign', 'Staff assignments'], ['dates', 'Birthdays & anniversaries'], ['repeat', 'Repeat bookings']], 'today')}
     ${body}
@@ -5519,12 +5525,15 @@ fuCentre.after = () => {
   document.querySelectorAll('[data-crm]').forEach(b => b.onclick = () => crmSheet(b.dataset.crm));
 };
 /** "Contacted" today: the contact date moves on (so they leave today's list) and a due follow-up is closed. */
-function fuContacted(i) {
-  if (!i) return;
+function fuMark(i) {
   const t = today();
   M.save('client', i.c.id, { lastc: t, snooze: '' });
   if (i.fu) M.save('followup', i.fu.id, { status: 'Done', outcome: [i.fu.outcome, `Contacted ${t}`].filter(Boolean).join(' · ') });
-  crmMemo.v = -1; toast(`${i.c.name}: marked as contacted today.`, 'ok'); render();
+  crmMemo.v = -1;
+}
+function fuContacted(i) {
+  if (!i) return;
+  fuMark(i); toast(`${i.c.name}: marked as contacted today.`, 'ok'); render();
 }
 async function fuMore(i) {
   if (!i) return;
@@ -5619,22 +5628,133 @@ function fuMsg(i, style = 'friendly') {
   }[style];
   return M.sign(`${S}${['dormant', 'new'].includes(i.kind) && style !== 'formal' ? `\n\n${me}, ${biz}` : ''}`);
 }
-function msgSheet(i) {
+function msgSheet(i, pre = null) {
   if (!i) return;
-  let style = 'friendly';
+  let style = 'friendly', txt = pre;
   const paint = () => `<div class="sh"><h2>Message for ${esc(i.c.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub">${esc(i.label)}: ${esc(i.why)}</p>
     <div class="crmchips">${MSG_STYLES.map(([k, l]) => `<button data-sty="${k}"${k === style ? ' aria-pressed="true"' : ''}>${l}</button>`).join('')}</div>
-    <textarea id="fmt" rows="7" style="width:100%">${esc(fuMsg(i, style))}</textarea>
-    <p class="hint">A suggestion from your own wording. Change anything before you send it. ${i.x && i.x.dnc ? '<b>This person asked not to be contacted.</b>' : ''}</p>
-    <div class="fa"><button class="btn" id="fmc">${ic('copy')}Copy</button>${i.x && !i.x.dnc ? `<button class="btn pri wa" id="fms">${ic('wa')}Send on WhatsApp</button>` : ''}</div>`;
+    <textarea id="fmt" rows="7" style="width:100%">${esc(txt ?? fuMsg(i, style))}</textarea>
+    <p class="hint">${txt !== null ? 'Written by the assistant from their chat and history: read it before you send it.' : 'A suggestion from your own wording.'} Change anything before you send it. ${i.x && i.x.dnc ? '<b>This person asked not to be contacted.</b>' : ''}</p>
+    <div class="fa">${aiOK() ? '<button class="btn" id="fmai">✨ Write with AI</button>' : ''}<button class="btn" id="fmc">${ic('copy')}Copy</button>${i.x && !i.x.dnc ? `<button class="btn pri wa" id="fms">${ic('wa')}Send on WhatsApp</button>` : ''}</div>`;
   open(paint(), function wire(sh) {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
-    sh.querySelectorAll('[data-sty]').forEach(b => b.onclick = () => { style = b.dataset.sty; sh.innerHTML = paint(); wire(sh); });
+    sh.querySelectorAll('[data-sty]').forEach(b => b.onclick = () => { style = b.dataset.sty; txt = null; sh.innerHTML = paint(); wire(sh); });
+    const ai = $('fmai'); if (ai) ai.onclick = async () => { ai.disabled = true; ai.textContent = 'Writing…'; try { txt = await aiWrite(i.c, style, `${i.label}: ${i.why}${i.action ? '. Next step: ' + i.action : ''}`); sh.innerHTML = paint(); wire(sh); } catch (e) { toast(e.message, 'error'); ai.disabled = false; ai.textContent = '✨ Write with AI'; } };
     $('fmc').onclick = async () => { try { await navigator.clipboard.writeText($('fmt').value); toast('Copied', 'ok'); } catch { toast('Copy did not work: select the text and copy it', 'error'); } };
     const s = $('fms'); if (s) s.onclick = () => { const u = M.wa(i.c, $('fmt').value); if (!u) return toast('They have no phone number', 'error'); window.open(u, '_blank', 'noopener'); M.save('client', i.c.id, { lastc: today() }); crmMemo.v = -1; close(); render(); };
   });
 }
+
+/* ==========================================================
+   CRM & Follow-Ups → the assistant (CRM phase 4): reads one client's chat and record (confirmed facts kept apart from its
+   suggestions), writes follow-up messages in the seven styles from their real history and the saved price list, and the
+   "Start today's follow-ups" walk-through. Only the office (admin, secretary) can ask the assistant; phone numbers and
+   e-mail addresses are taken out before anything is sent.
+   ========================================================== */
+const aiOK = () => ['admin', 'secretary'].includes(A());
+async function aiFn(body) {
+  const { data, error } = await store.sb.functions.invoke('studio-ai', { body });
+  if (error) { let m = ''; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch { /* keep */ } throw new Error(m || 'The assistant could not be reached right now. Check the connection and try again.'); }
+  return data;
+}
+/** Their imported chat and their WhatsApp Business messages, together. */
+async function aiMsgs(c) {
+  const out = ((c.chat && c.chat.msgs) || []).map(m => ({ at: m.at, from: m.from, t: m.t }));
+  const n = waNumOf(c.wa || c.phone || ''), conv = M.L('waconv').find(w => w.client === c.id || (n && waNumOf(w.phone || String(w.id).replace(/^wc-/, '')) === n));
+  if (conv) { try { (await waMsgs(conv.id)).forEach(m => { if (m.body) out.push({ at: m.at, from: m.dir === 'out' ? 'us' : 'them', t: m.body }); }); } catch { /* the imported chat is enough */ } }
+  return out;
+}
+async function aiText(c) {
+  const r = crmList().find(x => x.c.id === c.id);
+  return aiContext({
+    c, cat: r ? crmCat(r.x.cat, crmCustom())[2] : '', today: today(), me: SEQ().me || (store.me && store.me.name) || 'George', biz: M.biz.name || 'jOsei Media Hub',
+    bks: M.L('booking').filter(b => b.client === c.id).sort((a, b) => String(b.sdate || b.edate || '').localeCompare(String(a.sdate || a.edate || ''))),
+    money: money() ? b => M.money(b) : null, fus: M.L('followup').filter(f => f.client === c.id).sort((a, b) => String(a.due || '').localeCompare(String(b.due || ''))), msgs: await aiMsgs(c),
+  });
+}
+const aiUse = r => (r && r.usage ? ` (about $${aiCost(r.usage).toFixed(2)})` : '');
+async function aiRead(c) {
+  const r = await aiFn({ action: 'crm', text: await aiText(c) });
+  M.save('client', c.id, { ai: { ...r.read, at: new Date().toISOString(), by: store.me ? store.me.name : '' } });
+  toast(`Read${aiUse(r)}`, 'ok');
+  return r.read;
+}
+async function aiWrite(c, style, purpose, extra = '') {
+  const r = await aiFn({ action: 'write', text: await aiText(c), style, purpose, ask: extra });
+  toast(`Written${aiUse(r)}`, 'ok');
+  return M.sign(r.message || '');
+}
+const AI_FACTS = [['service', 'Service'], ['last_contact', 'Last contact'], ['price_discussed', 'Price or package discussed'], ['event_date', 'Event date'], ['quotation', 'Quotation'], ['booking', 'Booking']];
+/** The assistant's reading of one client: confirmed (with the words it comes from) and suggested, shown apart. */
+function aiPanel(c) {
+  if (!aiOK()) return '';
+  const a = c.ai;
+  if (!a) return `<h3 class="mt">✨ Assistant</h3><p class="hint">The assistant reads their chat and your records: what they asked about, what they said, why they may not have booked, the next step, when to follow up and a message. Phone numbers and e-mail addresses are taken out first.</p><button class="btn" id="aird">✨ Read the conversation</button>`;
+  const facts = AI_FACTS.filter(([k]) => a[k] && a[k].value), items = allItems(M.L('rate'));
+  const pk = (a.packages || []).map(p => ({ p, i: items.find(x => x.key === p.key) })).filter(x => x.i);
+  return `<h3 class="mt">✨ Assistant</h3>${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+    ${a.we_did_not_reply ? '<p class="warnbox">💬 Their last message has not been answered yet.</p>' : ''}
+    <div class="aibox"><b class="aih">✔ Confirmed from the chat and your records</b>${facts.length || (a.statements || []).length ? `<div class="list">${facts.map(([k, l]) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(l)}: ${esc(k.includes('date') || k === 'last_contact' ? dayLabel(a[k].value) : a[k].value)}</b><small class="sub">“${esc(a[k].evidence)}”</small></div></div>`).join('')}
+      ${(a.statements || []).map(s => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(statementLabel(s.kind))}</b><small class="sub">“${esc(s.quote)}”</small></div></div>`).join('')}</div>` : '<p class="empty">Nothing in the chat or records could be confirmed.</p>'}</div>
+    <div class="aibox sug"><b class="aih">💡 The assistant suggests</b>
+      ${(a.reasons || []).length ? `<p><small class="sub">Possible reasons they have not booked:</small><br>${a.reasons.map(x => '• ' + esc(x)).join('<br>')}</p>` : ''}
+      ${a.next_action ? `<p><b>Next:</b> ${esc(a.next_action)}</p>` : ''}
+      ${a.follow_up_date ? `<p><b>Follow up:</b> ${esc(dayLabel(a.follow_up_date))}${a.follow_up_why ? ' · ' + esc(a.follow_up_why) : ''} ${can('followup', true) ? '<button class="btn sm" id="aisch">Schedule it</button>' : ''}</p>` : ''}
+      ${pk.length ? `<p><small class="sub">From your price list:</small><br>${pk.map(({ p, i }) => `• ${esc(i.name)} – ${money() ? fmt(i.price) + (i.unit ? ' ' + esc(i.unit) : '') : ''}${p.why ? ` <small class="sub">(${esc(p.why)})</small>` : ''}`).join('<br>')}</p>` : ''}
+      ${a.message ? `<p class="sqtxt">${esc(a.message)}</p>` : ''}
+      <div class="row" style="gap:6px;flex-wrap:wrap">${a.message ? '<button class="btn sm pri" id="aiuse">Use this message</button>' : ''}${money() && can('booking', true) ? '<button class="btn sm" id="aiprice">Price it with the job assistant</button>' : ''}<button class="btn sm" id="aird">↻ Read again</button></div>
+      <small class="sub">Read ${esc(dayLabel(String(a.at).slice(0, 10)))}${a.by ? ' by ' + esc(a.by) : ''}. Suggestions are ideas, not facts: check them before acting.</small></div>`;
+}
+function aiWire(sh, c, again) {
+  const rd = sh.querySelector('#aird'); if (rd) rd.onclick = async () => { rd.disabled = true; rd.textContent = 'Reading… (10 to 30 seconds)'; try { await aiRead(c); again(); } catch (e) { toast(e.message, 'error'); rd.disabled = false; rd.textContent = '✨ Read the conversation'; } };
+  const cur = () => M.client(c.id) || c;
+  const sc = sh.querySelector('#aisch'); if (sc) sc.onclick = () => { const a = cur().ai; fuSchedSheet(cur(), { due: a.follow_up_date, reason: 'Lead follow-up', outcome: a.next_action }); };
+  const us = sh.querySelector('#aiuse'); if (us) us.onclick = () => { const r = crmList().find(x => x.c.id === c.id); msgSheet({ c: cur(), x: r && r.x, kind: 'warm', label: 'Follow-up', why: cur().ai.next_action || '' }, M.sign(cur().ai.message)); };
+  const pr = sh.querySelector('#aiprice'); if (pr) pr.onclick = async () => { const ms = (await aiMsgs(cur())).filter(m => m.from === 'them').slice(-12).map(m => m.t).join('\n'); close(); askJob({ text: ms || cur().interest || '' }); };
+}
+
+/** "Start today's follow-ups": one person at a time, with a message ready to check and send. */
+function fuWalk(list) {
+  if (!list.length) return toast('Nobody to contact today 🎉', 'ok');
+  let k = 0, style = 'friendly', txt = null, sent = 0, skipped = 0;
+  const paint = () => {
+    if (k >= list.length) return `<div class="sh"><h2>All done 🎉</h2><button class="x" data-close aria-label="Close">×</button></div><p>You went through ${list.length} ${list.length === 1 ? 'person' : 'people'}: ${sent} contacted, ${skipped} skipped.</p><div class="fa"><button class="btn pri" data-close>Close</button></div>`;
+    const i = list[k], c = M.client(i.c.id) || i.c;
+    return `<div class="sh"><h2>${esc(c.name || c.phone || 'Contact')}</h2><button class="x" data-close aria-label="Close">×</button></div>
+      <p class="sub">${k + 1} of ${list.length} · <span class="chip ${i.prio <= 1 ? 'c-red' : i.prio <= 4 ? 'c-amber' : 'c-blue'}">${esc(i.label)}</span> ${esc(i.why)}</p>
+      ${i.more && i.more.length ? `<p class="sub">Also: ${esc(i.more.join(' · '))}</p>` : ''}${i.action ? `<p class="funext">→ Next: ${esc(i.action)}</p>` : ''}
+      ${c.ai && c.ai.summary ? `<p class="hint">✨ ${esc(c.ai.summary)}</p>` : ''}
+      <div class="crmchips">${MSG_STYLES.map(([s, l]) => `<button data-wsty="${s}"${s === style ? ' aria-pressed="true"' : ''}>${l}</button>`).join('')}</div>
+      <textarea id="fwt" rows="7" style="width:100%">${esc(txt ?? fuMsg({ ...i, c }, style))}</textarea>
+      <p class="hint">${txt !== null ? 'Written by the assistant: read it before you send it.' : 'From your own wording.'} Change anything you like.</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${aiOK() ? '<button class="btn" id="fwai">✨ Write with AI</button>' : ''}${c.phone || c.wa ? `<button class="btn pri wa" id="fwsend">${ic('wa')}Send on WhatsApp</button>` : ''}<button class="btn" id="fwdone">${ic('check')}Contacted</button><button class="btn" id="fwsnz">Snooze 3 days</button><button class="btn" id="fwskip">Skip</button>${k ? '<button class="btn" id="fwback">← Back</button>' : ''}</div>`;
+  };
+  const next = () => { k++; style = 'friendly'; txt = null; };
+  open(paint(), function wire(sh) {
+    const again = () => { sh.innerHTML = paint(); wire(sh); };
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { close(); render(); });
+    if (k >= list.length) return;
+    const i = list[k], c = M.client(i.c.id) || i.c, $w = q => sh.querySelector(q);
+    sh.querySelectorAll('[data-wsty]').forEach(b => b.onclick = () => { style = b.dataset.wsty; txt = null; again(); });
+    const ai = $w('#fwai'); if (ai) ai.onclick = async () => { ai.disabled = true; ai.textContent = 'Writing…'; try { txt = await aiWrite(c, style, `${i.label}: ${i.why}${i.action ? '. Next step: ' + i.action : ''}`); again(); } catch (e) { toast(e.message, 'error'); ai.disabled = false; ai.textContent = '✨ Write with AI'; } };
+    const se = $w('#fwsend'); if (se) se.onclick = () => { const u = M.wa(c, $w('#fwt').value); if (!u) return toast('They have no phone number', 'error'); window.open(u, '_blank', 'noopener'); fuMark(i); sent++; next(); again(); };
+    $w('#fwdone').onclick = () => { fuMark(i); sent++; next(); again(); };
+    $w('#fwsnz').onclick = () => { M.save('client', c.id, { snooze: addDays(today(), 3) }); crmMemo.v = -1; skipped++; next(); again(); };
+    $w('#fwskip').onclick = () => { skipped++; next(); again(); };
+    const bk = $w('#fwback'); if (bk) bk.onclick = () => { k--; style = 'friendly'; txt = null; again(); };
+  });
+}
+/** The morning greeting on the dashboard (spec section 7), with the same figures as the 8 am report. */
+function fuGreetCard() {
+  const { items, S, list } = fuData();
+  const h = new Date().getHours(), R = morningReport(list, { items, S, bookings: M.L('booking'), name: String((store.me && store.me.name) || 'George').split(' ')[0], withMoney: money() });
+  if (!R.lines.length) return '';
+  return `<section class="card fugreet mb"><h3>${esc(R.greeting.replace('Good morning', h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'))}</h3><p class="sub">Here are today's business opportunities for ${esc(M.biz.name || 'jOsei Media Hub')}.</p>
+    <ul class="crmwhy">${R.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>${R.figures.length ? `<p>${R.figures.map(([l, v]) => `<b>${esc(l)}: ${fmt(v)}</b>`).join('<br>')}</p>` : ''}
+    <div class="row" style="gap:6px;flex-wrap:wrap">${items.length ? `<button class="btn pri" data-fuwalk>▶ Start today's follow-ups</button>` : ''}<button class="btn" data-go="fuc">Follow-Up Centre</button></div></section>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-fuwalk]'); if (!b) return; const { items } = fuData(), me = store.me ? store.me.name : ''; fuWalk(fuOffice() ? items : items.filter(i => i.who === me)); });
 
 /* ---------- handing a follow-up to someone on the team ---------- */
 function fuAssignSheet(i) {
@@ -5752,6 +5872,7 @@ function seqSettings() {
       <label class="chk wide"><input type="checkbox" name="sms"${S.sms ? ' checked' : ''}> Send by SMS when WhatsApp cannot (costs SMS credit)</label>
       <div class="fa"><button class="btn pri">Save</button></div></form>
       <p class="hint">Always on: nothing goes to people marked Do Not Contact, who chose “No messages” or wrote STOP; offers only go to people who agreed to offers; enquiry and quote messages stop when they reply, book or their event date passes; nobody is messaged while a team member is following them up or was contacted in the last 2 days; one sequence at a time per person.</p></section>
+    <section class="card"><h3>Morning opportunity report</h3><label class="chk" style="display:flex;gap:8px"><input type="checkbox" id="sqrep"${S.report !== false ? ' checked' : ''}> <span>Send me the day's follow-ups and opportunities every morning at <input type="time" id="sqrat" value="${esc(S.reportAt || '08:00')}" style="width:auto"></span></label><p class="hint">Goes to administrators as a notification, with the same figures as the Follow-Up Centre. The dashboard shows it all day.</p></section>
     ${Object.keys(SEQS).map(k => `<section class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3>${k === 'O' ? '' : k + '. '}${esc(SEQS[k].name)}</h3><label class="chk"><input type="checkbox" data-son="${k}"${S.on[k] ? ' checked' : ''}> On</label></div>
       <div class="list">${stepRows(k)}</div>${overlap[k] ? `<p class="hint">${esc(overlap[k])}</p>` : ''}</section>`).join('')}
     <section class="card"><h3>What to suggest next (photography recovery)</h3><div class="list">${RECOVERY.map(([, next, label]) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(label)}</b><small>→ ${esc(next)}</small></div></div>`).join('')}</div><p class="hint">Used in the after-event and dormant messages.</p></section>
@@ -5759,6 +5880,7 @@ function seqSettings() {
 }
 seqSettings.after = () => {
   document.querySelectorAll('[name=sqmode]').forEach(r => r.onchange = async () => { await saveSeq({ mode: r.value }); toast(`${MODES.find(m => m[0] === r.value)[1]} mode`, 'ok'); render(); });
+  const rp = $('sqrep'), ra = $('sqrat'); if (rp) rp.onchange = ra.onchange = async () => { await saveSeq({ report: rp.checked, reportAt: ra.value || '08:00' }); toast('Saved', 'ok'); };
   const te = $('sqtest'); if (te) te.onchange = async () => { await saveSeq({ test: te.checked }); toast(te.checked ? 'Test mode on: nothing is sent' : 'Test mode off: approved messages will be sent', 'ok'); render(); };
   const f = $('sqpf'); if (f) f.onsubmit = async e => {
     e.preventDefault(); const n = (k, lo, hi) => Math.min(hi, Math.max(lo, +f[k].value || SEQ_DEF[k]));

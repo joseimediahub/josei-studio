@@ -2193,3 +2193,5 @@ body.gvx-on{overflow:hidden}
 .fuli .funext{font-weight:600}
 .sqli{align-items:flex-start}.sqli>input{margin-top:4px}
 .sqtxt{white-space:pre-wrap;background:var(--bg2,#f7f5fb);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}
+.aibox{border:1px solid var(--line,#e6e1ef);border-radius:12px;padding:10px 12px;margin:8px 0}.aibox.sug{background:var(--amberL,#fff8e6);border-color:transparent}.aibox .aih{display:block;margin-bottom:6px}
+.fugreet ul{margin:6px 0 10px}
