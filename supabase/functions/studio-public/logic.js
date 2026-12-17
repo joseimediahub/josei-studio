@@ -937,7 +937,18 @@ export const STAFF_ROLES = [
   ['Equipment Manager', 'staff', P('nvvnneevnnn'), 'All equipment, check-outs, repairs and memory cards.'],
   ['Freelancer', 'staff', P('vvvnnvennnn'), 'Only the events and tasks they are given, gear they take and cards they use.'],
 ];
-export const roleOf = name => STAFF_ROLES.find(r => r[0] === name) || null;
+/** One role, or several joined with ", " (e.g. "Photographer, Drone Pilot"): each area gets the most any of them allows,
+ *  and the access level is the highest of them. Returns [name, access, perms, description] or null. */
+const LV_RANK = { none: 0, view: 1, edit: 2 }, BASE_RANK = { staff: 0, secretary: 1, admin: 2 };
+export const roleNames = s => String(s || '').split(/\s*,\s*/).filter(n => STAFF_ROLES.some(r => r[0] === n));
+export function roleOf(name) {
+  const rs = roleNames(name).map(n => STAFF_ROLES.find(r => r[0] === n));
+  if (!rs.length) return null;
+  if (rs.length === 1) return rs[0];
+  const base = rs.reduce((a, r) => BASE_RANK[r[1]] > BASE_RANK[a] ? r[1] : a, 'staff');
+  const perms = Object.fromEntries(PERM_AREAS.map(([k]) => [k, rs.reduce((a, r) => LV_RANK[r[2][k]] > LV_RANK[a] ? r[2][k] : a, 'none')]));
+  return [rs.map(r => r[0]).join(', '), base, perms, 'Together: ' + rs.map(r => r[0]).join(', ') + '. Each area gets the most any of these roles allows.'];
+}
 /** The person's level for an area: 'edit' | 'view' | 'none'; null when they have no system role yet (old access levels apply). */
 export function permLevel(person, area) {
   if (!person) return 'none';

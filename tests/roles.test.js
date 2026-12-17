@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { STAFF_ROLES, PERM_AREAS, KIND_AREA, roleOf, permLevel } from '../src/logic.js';
+import { STAFF_ROLES, PERM_AREAS, KIND_AREA, roleOf, roleNames, permLevel } from '../src/logic.js';
 import { canRead, canWrite, seesMoney } from '../src/model.js';
 
 describe('roles and permissions', () => {
@@ -50,5 +50,21 @@ describe('roles and permissions', () => {
       expect(line, kind).toBeTruthy();
       expect(line, kind).toContain(`then '${area}'`);
     }
+  });
+  it('several roles together give the most any of them allows', () => {
+    const r = roleOf('Photographer, Videographer, Photo Editor, Drone Pilot');
+    expect(r[1]).toBe('staff');
+    expect(r[2].gear).toBe('edit');
+    expect(r[2].jobs).toBe('edit');
+    expect(r[2].money).toBe('none');
+    expect(roleNames(r[0])).toEqual(['Photographer', 'Videographer', 'Photo Editor', 'Drone Pilot']);
+    const mix = roleOf('Accountant, Graphic Designer');
+    expect(mix[1]).toBe('secretary');
+    expect(mix[2].money).toBe('edit');
+    expect(mix[2].marketing).toBe('edit');
+    expect(mix[2].cards).toBe('view');
+    expect(roleOf('Photographer')).toBe(STAFF_ROLES.find(x => x[0] === 'Photographer'));
+    expect(roleOf('Creative Director')).toBe(null);
+    expect(roleOf('')).toBe(null);
   });
 });

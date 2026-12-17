@@ -28,7 +28,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -4461,16 +4461,16 @@ function staffSheet(s) {
   const roleOpts = STAFF_ROLES.filter(r => r[0] !== 'Super Administrator' || amSuper());
   const grid = () => {
     const r = roleOf(role);
-    if (!r) return `<p class="hint">No role yet: the old access level applies (${esc((s && s.access) || 'staff')}). Pick a role to set exactly what they can see and change.</p>`;
+    if (!r) return `<p class="hint">No role yet: the old access level applies (${esc((s && s.access) || 'staff')}). Tick one or more roles to set exactly what they can see and change.</p>`;
     if (r[1] === 'admin') return `<p class="hint">${esc(r[0])}: everything, including the team and settings.</p>`;
     return `<div class="list">${PERM_AREAS.map(([k, l]) => { const cur = perms[k] || r[2][k]; return `<div class="li"><div class="m"><b>${esc(l)}</b>${cur !== r[2][k] ? '<small style="color:var(--amber, #b7791f)">changed from the role</small>' : ''}</div>
       <div class="seg" role="group" style="min-width:290px">${['none', 'view', 'edit'].map(x => `<button type="button" data-pa="${k}:${x}" aria-pressed="${cur === x}">${LV[x][0]}</button>`).join('')}</div></div>`; }).join('')}</div>
-      <button type="button" class="btn sm" id="preset" style="margin-top:8px">Reset to the ${esc(r[0])} role</button>`;
+      <button type="button" class="btn sm" id="preset" style="margin-top:8px">Reset to what ${roleNames(r[0]).length > 1 ? 'these roles allow' : 'the ' + esc(r[0]) + ' role allows'}</button>`;
   };
   open(`<div class="sh"><h2>${s ? 'Edit ' + esc(s.name) : 'New team member'}</h2>${s && A() === 'admin' ? `<button class="btn sm" id="sthist" style="margin-left:auto;margin-right:8px">${ic('eye')}History</button>` : ''}<button class="x" data-close aria-label="Close">×</button></div>
     <form class="form" id="sf">${F.map(f => field(f, v[f[0]], { lists: L, staffNames: [] })).join('')}</form>
     <section class="card mb" style="margin-top:12px"><h2>Role and permissions</h2>
-      <label class="fld"><span>Role</span><select id="srole"><option value="">No role (old access level)</option>${roleOpts.map(r => `<option${r[0] === role ? ' selected' : ''}>${esc(r[0])}</option>`).join('')}</select></label>
+      <div class="fld"><span>Roles <small>(tick all that apply)</small></span><div class="rolepick" id="srole">${roleOpts.map(r => `<label><input type="checkbox" value="${esc(r[0])}"${roleNames(role).includes(r[0]) ? ' checked' : ''}> ${esc(r[0])}</label>`).join('')}</div></div>
       <p class="hint" id="rdesc" style="margin:6px 0 10px"></p><div id="pgrid"></div></section>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ss">Save</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
@@ -4481,7 +4481,14 @@ function staffSheet(s) {
       sh.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { const [k, x] = b.dataset.pa.split(':'); perms[k] = x; paint(); });
       const rs = $('preset'); if (rs) rs.onclick = () => { perms = {}; paint(); };
     };
-    $('srole').onchange = e => { role = e.target.value; perms = {}; paint(); };
+    $('srole').onchange = e => {
+      let names = [...sh.querySelectorAll('#srole input:checked')].map(x => x.value);
+      // a Super Administrator has everything already: that role stands alone
+      if (e.target.value === 'Super Administrator' && e.target.checked) names = ['Super Administrator'];
+      else names = names.filter(n => n !== 'Super Administrator');
+      sh.querySelectorAll('#srole input').forEach(x => { x.checked = names.includes(x.value); });
+      role = STAFF_ROLES.map(r => r[0]).filter(n => names.includes(n)).join(', '); perms = {}; paint();
+    };
     paint();
     $('ss').onclick = async () => {
       const d = readForm($('sf'), F); if (!d.name) return toast('Name is needed', 'error');
