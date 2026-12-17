@@ -10,6 +10,8 @@ import { framed, printSize } from './framekit.js';
 import { $, esc, safeUrl, fmt, imgSrc, coverBg, MN, dayLabel, timeLabel, open, close, isOpen, toast, field, wirePicks, readForm, chip, stateChip, statusCls } from './ui.js';
 import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween, dueState, nextStep, specialDays, checkoutState, equipStatus, rentalCharge, clashes, totals, monthByMonth, findByPhone, phoneKey, LIVE, EARLY, JOB_DONE, weekStart, makeSchedule, couponCheck, findCoupon, couponKey, firstName } from './logic.js';
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
+import { glance, periodReport, periodOf } from './overview.js';
+import { downloadXlsx } from './xlsx.js';
 import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES, api as publicApi } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
@@ -84,9 +86,9 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['breport', 'Business report', 'chart', 'office'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
-const navOK = n => (n[3] === 'admin' ? A() === 'admin' : (n[3] !== 'money' || (VIEW_AREA[n[0]] === 'web' && permLevel(store.me, 'web') ? true : money()))) && areaOK(n[0]);
+const navOK = n => (n[3] === 'office' ? A() !== 'staff' || Object.keys(PM()).length > 0 : n[3] === 'admin' ? A() === 'admin' : (n[3] !== 'money' || (VIEW_AREA[n[0]] === 'web' && permLevel(store.me, 'web') ? true : money()))) && areaOK(n[0]);
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
 function fromHash() {
   const h = location.hash.replace(/^#/, '');
@@ -218,7 +220,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
@@ -499,7 +501,7 @@ function home() {
       ${money() ? stat('invoices', 'inv', 'i-red', 'Owed to us', fmt(owed), 'Invoices', `<em class="${owing.length ? 'bad' : ''}">${owing.length} client${owing.length === 1 ? '' : 's'}</em>`) : ''}
       ${stat('equipment', 'cam', 'i-gold', 'Equipment', `${free} of ${eq.length} free`, 'Manage equipment', `<em class="${att.cos.length ? 'bad' : ''}">${att.cos.length ? att.cos.length + ' overdue' : (eq.length - free) + ' out'}</em>`)}
     </div>
-    ${prioCard()}${setupCard()}${money() ? yearCard() : ''}
+    ${glanceCard()}${prioCard()}${setupCard()}${money() ? yearCard() : ''}
     <div class="grid g2 mb">
       ${card('Upcoming bookings', listOr(upcoming, b => bookingLi(b), 'No shoots in the next 2 weeks.', 6), `<small>next 14 days</small>`)}
       ${card('Recent activity', activity.length ? `<div class="list">${activity.map(r => { const [a, b] = actLabel(r); return `<button class="li" data-open="${r.id}"><span class="actv">${ic(actIcon[r.kind] || 'edit')}</span><div class="m"><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`; }).join('')}</div>` : '<p class="empty">Nothing yet.</p>')}
@@ -3005,6 +3007,64 @@ async function waCard() {
   const ra = $('radd'); if (ra) ra.onclick = () => { const t = $('rnt').value.trim(), x = $('rnx').value.trim(); if (!t || !x) return toast('Give the reply a title and text.', 'error'); save({ replies: [...replies, { title: t, text: x }] }); };
 }
 
+
+/* ==========================================================
+   Business at a glance (dashboard) and the business report (any period, PDF and Excel)
+   ========================================================== */
+const glanceData = () => ({
+  bookings: M.L('booking'), jobs: M.L('job'), tasks: M.L('task'), staff: store.staff.filter(s => s.active).map(s => s.name),
+  equipment: M.L('equipment'), checkouts: M.L('checkout'), maints: M.L('maint'), cards: M.L('card'), moves: M.L('move'),
+  galleries: M.L('gallery'), gstats: M.L('gstat'), wstats: M.L('wstat'), clients: M.L('client'), waconvs: M.L('waconv'),
+  followups: M.L('followup'), reviews: M.L('review'), payments: money() ? M.L('payment') : [], expenses: money() ? M.L('expense') : [],
+});
+function glanceCard() {
+  if (A() === 'staff' && !Object.keys(PM()).length) return '';
+  const tiles = glance(glanceData(), today()).filter(x => areaOK(x.go) && (x.k !== 'web' || navOK(NAV.find(n => n[0] === 'web') || [])));
+  return `<section class="card mb"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Business at a glance</h2>${A() !== 'staff' ? `<button class="more" data-go="breport">Reports and exports →</button>` : ''}</div>
+    <div class="glance">${tiles.map(x => `<button class="gl" data-go="${x.go}"><small>${esc(x.title)}</small><b>${esc(String(x.main[0]))}</b><span>${esc(x.main[1])}</span>
+      <ul>${x.more.map(([v, l, c]) => `<li${c ? ` class="${c}"` : ''}><b>${esc(String(v))}</b> ${esc(l)}</li>`).join('')}</ul></button>`).join('')}</div></section>`;
+}
+const PERIODS = [['day', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['lastweek', 'Last week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['custom', 'Custom']];
+const reportNow = () => {
+  const r = tabs.br || { k: 'month' };
+  const [from, to, label] = periodOf(r.k, today(), r.from, r.to);
+  const S = periodReport(glanceData(), from, to, { money: money(), clientName: id => (M.get(id) || {}).name || '' });
+  return { r, from, to, label, S };
+};
+function bReport() {
+  if (A() === 'staff' && !Object.keys(PM()).length) return noRole();
+  const { r, from, to, label, S } = reportNow();
+  return `<div class="ph"><div><h1>Business report</h1><p class="sub">${esc(label)}: ${esc(dayLabel(from))}${from !== to ? ' to ' + esc(dayLabel(to)) : ''}</p></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="brpdf">${ic('print')}PDF</button><button class="btn" id="brxl">${ic('inv')}Excel</button></div></div>
+    <section class="card mb"><div class="seg" role="group" style="flex-wrap:wrap">${PERIODS.map(([k, l]) => `<button data-brk="${k}" aria-pressed="${r.k === k}">${l}</button>`).join('')}</div>
+      ${r.k === 'custom' ? `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><label class="fld"><span>From</span><input type="date" id="brf" value="${esc(from)}"></label><label class="fld"><span>To</span><input type="date" id="brt" value="${esc(to)}"></label></div>` : ''}</section>
+    <div class="grid g2 mb">${S.map(s => card(esc(s.title), `<dl class="kv">${s.rows.map(([l, v, k]) => `<dt>${esc(l)}</dt><dd>${k === 'money' ? fmt(v) : esc(String(v))}</dd>`).join('')}</dl>
+      ${s.table && s.table.rows.length ? `<details style="margin-top:8px"><summary>${s.table.rows.length} ${s.title === 'Events' ? 'events' : 'payments'}</summary><div class="tw"><table><thead><tr>${s.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${s.table.rows.map(row => `<tr style="cursor:auto">${row.map(c => `<td>${typeof c === 'number' ? fmt(c) : esc(String(c))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : ''}`)).join('')}</div>
+    ${money() ? `<p class="hint">Money figures need the money permission, so they only appear for people whose role includes money. For tax and the accountant, use Reports → Accountant export.</p>` : ''}`;
+}
+bReport.after = () => {
+  document.querySelectorAll('[data-brk]').forEach(b => b.onclick = () => { tabs.br = { ...(tabs.br || {}), k: b.dataset.brk }; render(); });
+  const f = $('brf'), t = $('brt');
+  if (f) f.onchange = () => { tabs.br = { ...tabs.br, from: f.value }; render(); };
+  if (t) t.onchange = () => { tabs.br = { ...tabs.br, to: t.value }; render(); };
+  const name = () => { const { from, to } = reportNow(); return `jOsei Studio report ${from}${from !== to ? ' to ' + to : ''}`; };
+  $('brpdf').onclick = () => {
+    const { from, to, label, S } = reportNow(), biz = store.settings.business || {};
+    const cell = (v, k) => k === 'money' ? fmt(v) : esc(String(v));
+    printDoc(`<div class="doc rep"><div class="dh"><div><h1>${esc(biz.name || 'jOsei Media Hub')}</h1><p>Business report · ${esc(label)}</p></div><div style="text-align:right"><b>${esc(dayLabel(from))}${from !== to ? ' – ' + esc(dayLabel(to)) : ''}</b><p>Made ${esc(dayLabel(today()))} by ${esc(store.me.name)}</p></div></div>
+      ${S.map(s => `<h2>${esc(s.title)}</h2><table class="kvt">${s.rows.map(([l, v, k]) => `<tr><td>${esc(l)}</td><td>${cell(v, k)}</td></tr>`).join('')}</table>
+      ${s.table && s.table.rows.length ? `<table class="dt"><thead><tr>${s.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${s.table.rows.map(row => `<tr>${row.map(c => `<td>${typeof c === 'number' ? fmt(c) : esc(String(c))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`).join('')}</div>`, name());
+  };
+  $('brxl').onclick = () => {
+    const { from, to, label, S } = reportNow();
+    const sum = [[`Business report: ${label}`], [`${from} to ${to}`], []], bold = [0];
+    S.forEach(s => { bold.push(sum.length); sum.push([s.title]); s.rows.forEach(([l, v]) => sum.push([l.trim(), typeof v === 'number' ? v : String(v)])); sum.push([]); });
+    const sheets = [{ name: 'Summary', rows: sum, bold, widths: [40, 16] }];
+    S.filter(s => s.table && s.table.rows.length).forEach(s => sheets.push({ name: s.title === 'Events' ? 'Events' : 'Payments', rows: [s.table.head, ...s.table.rows], bold: [0], widths: s.table.head.map((h, i) => i === 2 ? 30 : 14) }));
+    downloadXlsx(sheets, name());
+  };
+};
+
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
 const driveOn = () => !!(store.settings.drive && store.settings.drive.connected);
 // On the live site, gallery links go through a small share page (g/<slug>/) so WhatsApp's preview shows the cover photo.
@@ -4350,7 +4410,7 @@ function reports() {
   const top = data.clients.map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.spent > 0).sort((a, b) => b.s.spent - a.s.spent).slice(0, 8);
   const enq = sum(mm, x => x.enquiries), won = sum(mm, x => x.won);
   const kv = o => Object.keys(o).length ? `<dl class="kv">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${typeof v === 'number' && v > 50 ? fmt(v) : v}</dd>`).join('')}</dl>` : '<p class="empty">Nothing yet.</p>';
-  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" id="acctb">${ic('money')}Accountant export</button><button class="btn sm" id="codbb">${ic('chart')}Price calculator</button><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
+  return `<div class="ph"><div><h1>Reports</h1><p class="sub">Money in, money out, and where the work comes from</p></div><div class="row"><button class="btn sm" data-go="breport">${ic('chart')}Business report</button><button class="btn sm" id="acctb">${ic('money')}Accountant export</button><button class="btn sm" id="codbb">${ic('chart')}Price calculator</button><button class="btn sm" data-tab="yr:${y - 1}">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" data-tab="yr:${y + 1}">${y + 1} ›</button></div></div>
     <div class="stats">
       <div class="stat"><div class="t"><span class="ico i-green">${ic('money')}</span><div><div class="l">Money in ${y}</div><div class="v">${fmt(yr.rev)}</div></div></div><div class="f">This month<em>${fmt(mo.rev)}</em></div></div>
       <div class="stat"><div class="t"><span class="ico i-red">${ic('out')}</span><div><div class="l">Spent ${y}</div><div class="v">${fmt(yr.exp)}</div></div></div><div class="f">This month<em>${fmt(mo.exp)}</em></div></div>
