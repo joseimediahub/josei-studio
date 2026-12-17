@@ -913,7 +913,7 @@ export const PERM_AREAS = [
 ];
 /** Which area each kind of record belongs to (kinds not listed follow the access level, e.g. tasks and notifications). */
 export const KIND_AREA = {
-  client: 'clients', followup: 'clients', date: 'clients', review: 'clients', quest: 'clients', contract: 'clients', lform: 'clients',
+  client: 'clients', waconv: 'clients', followup: 'clients', date: 'clients', review: 'clients', quest: 'clients', contract: 'clients', lform: 'clients',
   booking: 'bookings', appt: 'bookings', venue: 'bookings', job: 'jobs',
   payment: 'money', expense: 'money', refund: 'money', paylink: 'money', gift: 'money', coupon: 'money',
   rate: 'rates', mini: 'rates', equipment: 'gear', maint: 'gear', checkout: 'gear', move: 'gear', card: 'cards',
@@ -945,3 +945,25 @@ export function permLevel(person, area) {
   const p = person.perms || {};
   return p[area] || null;
 }
+
+/* ---------- WhatsApp Business (shared with the server) ---------- */
+/** WhatsApp lets a business write freely only within 24 hours of the client's last message; after that, an approved template. */
+export const waWindow = (conv, now = Date.now()) => { const t = Date.parse((conv && conv.lastIn) || ''); return t ? Math.max(0, t + 864e5 - now) : 0; };
+export const waNumOf = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 10 && d[0] === '0') d = '233' + d.slice(1); if (d.length === 9) d = '233' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
+export const waConvId = p => { const n = waNumOf(p); return n ? 'wc-' + n : ''; };
+export const WA_STOP = /^\s*(stop|unsubscribe|opt ?out|stop all|cancel messages)\s*[.!]*\s*$/i;
+export const WA_START = /^\s*(start|subscribe|opt ?in)\s*[.!]*\s*$/i;
+/** The automatic messages that can go by WhatsApp (the same switches as Settings → Automatic reminders). */
+export const WA_AUTO = [['pay', 'Payments due'], ['quote', 'Quotes not answered'], ['gallery', 'Galleries about to close'], ['sel', 'Photo choice reminder'], ['cart', 'Unpaid orders'], ['questA', 'Questionnaire not answered'], ['shoot', 'Shoot reminder'], ['thanks', 'Thank-you after the shoot'], ['review', 'Ask for a review'], ['greet', 'Birthday and special-day wishes'], ['bmonth', 'Birthday-month offer']];
+/** Which switch a reminder's log key belongs to. */
+export const waAutoOf = key => ({ gexp: 'gallery', gsel: 'sel', quest: 'questA' })[String(key).split(':')[0]] || String(key).split(':')[0];
+/** What can fill a template's {{1}}, {{2}}…  */
+export const WA_VARS = [['name', "Client's first name"], ['message', 'The reminder text'], ['link', 'The link in it'], ['business', 'Studio name']];
+/** Values for a template, from the plain reminder text ("Hello Ama, …"). WhatsApp refuses new lines and long gaps in them. */
+export function waParams(map = [], text = '', business = '') {
+  const t = String(text || ''), m = /^\s*(?:hello|hi|dear)\s+([^,!\n]{1,40})[,!]\s*/i.exec(t);
+  const vars = { name: m ? m[1].trim() : 'there', message: m ? t.slice(m[0].length) : t, link: (/(https?:\/\/\S+)/.exec(t) || [])[1] || '', business };
+  return map.map(k => String(vars[k] ?? '').replace(/\s*\n+\s*/g, ' · ').replace(/\s{4,}/g, '   ').trim().slice(0, 1000) || '-');
+}
+/** How many {{n}} a template's body has. */
+export const waTplCount = body => Math.max(0, ...[...String(body || '').matchAll(/\{\{(\d+)\}\}/g)].map(x => +x[1]));

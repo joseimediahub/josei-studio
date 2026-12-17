@@ -26,7 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, permLevel } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -63,7 +63,7 @@ const PM = () => (store.me && store.me.perms) || {};
 const money = () => seesMoney(A(), PM());
 const can = (k, isNew) => canWrite(A(), k, isNew, PM());
 // which permission area each page belongs to (pages not listed are open to everyone on the team)
-const VIEW_AREA = { bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
+const VIEW_AREA = { whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
   work: 'jobs', job: 'jobs', equipment: 'gear', cards: 'cards', gallery: 'gallery', gal: 'gallery', orders: 'gallery', visitors: 'gallery', psearch: 'gallery',
   invoices: 'money', payments: 'money', expenses: 'money', reminders: 'money', reports: 'money', coupons: 'money', rates: 'rates',
   social: 'marketing', campaigns: 'marketing', content: 'marketing', web: 'web', audit: 'audit' };
@@ -82,7 +82,7 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
@@ -120,6 +120,7 @@ async function boot() {
   store.sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(passwordSheet, 300); });
   if (!ok) return signedOut();
   markTeam(); dropDoor(); document.title = 'jOsei Studio';
+  waIntercept(); waCfg();
   shell(); fromHash();
   store.sync();
   window.addEventListener('online', () => store.sync());
@@ -217,7 +218,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
@@ -738,7 +739,8 @@ function clientView() {
   const R = (icon, l, v) => v ? `<div class="cprow"><span class="cpi">${ic(icon)}</span><div><small>${l}</small><b>${esc(v)}</b></div>${pen}</div>` : '';
   const tags = [c.ctype, c.org, s.tier, c.source, ...String(c.wants || '').split(/[,;]/)].map(x => String(x || '').trim()).filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).slice(0, 8);
   const mail = c.email ? `mailto:${encodeURIComponent(c.email)}` : '';
-  const act = [c.phone && `<a class="cpb" href="tel:${esc(c.phone)}" title="Call">${ic('phone')}</a>`, wa && `<a class="cpb wa" href="${wa}" target="_blank" rel="noopener" title="WhatsApp">${ic('wa')}</a>`, mail && `<a class="cpb" href="${mail}" title="Email">${ic('mail')}</a>`,
+  const wchat = M.L('waconv').find(x => x.client === c.id);
+  const act = [c.phone && `<a class="cpb" href="tel:${esc(c.phone)}" title="Call">${ic('phone')}</a>`, wchat && `<button class="cpb" data-go="whatsapp" data-arg="${wchat.id}" title="WhatsApp chat">${ic('wa')}</button>`, wa && `<a class="cpb wa" href="${wa}" target="_blank" rel="noopener" title="WhatsApp">${ic('wa')}</a>`, mail && `<a class="cpb" href="${mail}" title="Email">${ic('mail')}</a>`,
     can('booking', true) && `<button class="cpb" data-new="booking" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="New booking">${ic('book')}</button>`, can('followup', true) && `<button class="cpb" data-new="followup" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Follow-up">${ic('follow')}</button>`,
     can('date', true) && `<button class="cpb" data-new="date" data-preset='${esc(JSON.stringify({ client: c.id }))}' title="Important date">${ic('gift')}</button>`].filter(Boolean).join('');
   const ST = (icon, cls, l, v, small) => `<div class="cpst"><span class="ico ${cls}">${ic(icon)}</span><div><small>${l}</small><b${small ? ' style="font-size:16px"' : ''}>${v}</b></div></div>`;
@@ -2736,7 +2738,7 @@ async function pushUnsubscribe() { const s = await mySub(); if (!s) return; awai
 async function notifPrefsSheet() {
   const me = store.staff.find(s => s.user_id === store.me.user_id) || store.me, prefs = { ...(me.prefs || {}) }, c = await pcfg(), sub = await mySub().catch(() => null);
   const box = (ch, k) => `<input type="checkbox" data-np="${ch}:${k}"${notifWants(prefs, ch, k) ? ' checked' : ''} style="width:auto"${ch === 'email' && !c.email ? ' disabled' : ''}>`;
-  const [qa, qb] = prefs.quiet || ['', ''];
+  const [qa, qb] = prefs.quiet || ['', ''], waStaff = waLive && !!((((store.settings.system || {}).wa || {}).staff || {}).tpl);
   open(`<div class="sh"><h2>My notifications</h2><button class="x" data-close aria-label="Close">×</button></div>
     <section class="card mb"><h2>This device</h2>
       ${!c.push ? '<p class="note">Phone notifications are not switched on for the studio yet. George sets them up under Settings → Integrations.</p>'
@@ -2744,7 +2746,7 @@ async function notifPrefsSheet() {
         : `<p>Get notifications on this phone or computer, even when the app is closed.</p><button class="btn pri" id="npon">Turn on for this device</button>${/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? '<p class="hint" style="margin-top:6px">On iPhone, first add jOsei Studio to your Home Screen (Share → Add to Home Screen) and open it from there.</p>' : ''}`}
     </section>
     <section class="card mb"><h2>What comes where</h2><p class="sub mb">Everything is always in the bell.${c.email ? '' : ' Email is not set up yet.'}</p>
-      <table class="nptbl"><tr><th></th><th>Phone</th><th>Email${me.email ? '' : ' <small>(add your email on Team)</small>'}</th></tr>${NOTIF_CATS.map(([k, l]) => `<tr><td>${esc(l)}</td><td>${box('push', k)}</td><td>${box('email', k)}</td></tr>`).join('')}</table></section>
+      <table class="nptbl"><tr><th></th><th>Phone</th><th>Email${me.email ? '' : ' <small>(add your email on Team)</small>'}</th>${waStaff ? `<th>WhatsApp${me.phone ? '' : ' <small>(add your phone on Team)</small>'}</th>` : ''}</tr>${NOTIF_CATS.map(([k, l]) => `<tr><td>${esc(l)}</td><td>${box('push', k)}</td><td>${box('email', k)}</td>${waStaff ? `<td>${box('wa', k)}</td>` : ''}</tr>`).join('')}</table></section>
     <section class="card mb"><h2>Quiet hours</h2><p class="sub mb">No phone notifications between these times, except urgent ones (overdue, gear not back).</p>
       <div class="row"><label class="fld" style="flex-direction:row;align-items:center;gap:6px">From <input type="time" id="nqa" value="${esc(qa)}" style="width:auto"></label><label class="fld" style="flex-direction:row;align-items:center;gap:6px">to <input type="time" id="nqb" value="${esc(qb)}" style="width:auto"></label></div></section>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="npsave">Save</button></div>`, sh => {
@@ -2754,7 +2756,7 @@ async function notifPrefsSheet() {
     const off = $('npoff'); if (off) off.onclick = () => busy(off, async () => { await pushUnsubscribe(); toast('Turned off on this device'); notifPrefsSheet(); });
     const te = $('nptest'); if (te) te.onclick = () => busy(te, async () => { await pushSubscribe(); const r = await publicApi({ a: 'ptest', tok: await token() }); toast(r.n ? 'Sent. It should arrive in a few seconds.' : 'No device got it. Turn it off and on again.', r.n ? 'ok' : 'error'); });
     $('npsave').onclick = async () => {
-      const p = { push: {}, email: {}, quiet: [] };
+      const p = { push: {}, email: {}, wa: {}, quiet: [] };
       sh.querySelectorAll('[data-np]').forEach(cb => { const [ch, k] = cb.dataset.np.split(':'); p[ch][k] = cb.checked; });
       const a = $('nqa').value, b = $('nqb').value; p.quiet = a && b ? [a, b] : [];
       const { error } = await store.sb.rpc('studio_set_prefs', { p });
@@ -2794,10 +2796,213 @@ async function integrationsCard() {
   el.innerHTML = `<div class="list">
     ${row(c.push, 'Phone and computer notifications', 'Notices on phones and computers even when the app is closed (Android, computers, and iPhones with the app on the Home Screen).', 'its keys set on the server (Claude sets these up; nothing to buy).')}
     ${row(c.email, 'Email', c.email ? `Summaries, selections and the kinds each person chose, sent from ${esc(c.from || '')}.` : 'Summaries, finished selections (with the file list) and the notices each person chooses, by email.', 'a free Resend account (resend.com) and its API key saved as the Supabase secret RESEND_API_KEY. To email anyone other than yourself, also add your own domain in Resend and set EMAIL_FROM (e.g. jOsei Studio &lt;studio@yourdomain&gt;).')}
-    ${row(false, 'WhatsApp Business', 'Sending and receiving WhatsApp messages inside the app (comes with phase 8). Until then, the WhatsApp buttons open WhatsApp on your phone.', 'a WhatsApp Business Platform account (Meta) or an approved provider, and its access token.')}
+    ${row(waLive, 'WhatsApp Business', waLive ? 'Chats on the studio number, sending from the app, templates and automatic messages (Settings → WhatsApp Business).' : 'Chats and sending inside the app. Until it is connected, the WhatsApp buttons open WhatsApp on your phone.', 'your number on the WhatsApp Business Platform (Meta) and four Supabase secrets: WA_TOKEN, WA_PHONE_ID, WA_WABA_ID, WA_APP_SECRET. Steps under WhatsApp Business above.')}
     ${row(drive, 'Google Drive (galleries)', 'Gallery photos and uploads live in your Google Drive.', 'connecting Drive above, under Google Drive.')}
     ${row(sms, 'SMS (Arkesel)', 'Text messages for reminders and sign-in codes.', 'an Arkesel API key, under SMS above.')}
   </div><p class="hint" style="margin-top:8px">Keys are kept as server secrets (environment variables), never in the app or the database.</p>`;
+}
+
+
+/* ==========================================================
+   WhatsApp Business: chats, sending from the studio number, templates, files
+   ========================================================== */
+let waCfgP = null, waLive = false;
+const waCfg = (fresh) => { if (fresh || !waCfgP) waCfgP = (async () => { try { const c = await publicApi({ a: 'wacfg', tok: await token() }); waLive = !!c.on; return c; } catch { return {}; } })(); return waCfgP; };
+const waApi = async body => publicApi({ ...body, tok: await token() });
+let waTplP = null;
+const waTpls = () => (waTplP = waTplP || waApi({ a: 'watpl' }).then(r => r.list || []).catch(() => []));
+const waMsgCache = {};
+async function waMsgs(conv) {
+  const { data, error } = await store.sb.from('studio_wa_msgs').select('*').eq('conv', conv).order('at', { ascending: false }).limit(200);
+  if (error) throw error;
+  return (waMsgCache[conv] = (data || []).reverse());
+}
+const waMediaUrls = {};
+async function waMediaUrl(id) {
+  if (waMediaUrls[id]) return waMediaUrls[id];
+  const c = getConfig();
+  const r = await fetch(c.url + '/functions/v1/studio-public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey }, body: JSON.stringify({ a: 'wamedia', id, tok: await token() }) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not load the file');
+  return (waMediaUrls[id] = URL.createObjectURL(await r.blob()));
+}
+const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read the file')); r.readAsDataURL(f); });
+async function waUpload(f) {
+  if (f.size > 16 * 1024 * 1024) throw new Error('Files up to 16 MB can be sent on WhatsApp.');
+  const { id } = await waApi({ a: 'waup', name: f.name, mime: f.type, b64: await fileB64(f) });
+  const type = /^image\/(jpeg|png)$/.test(f.type) ? 'image' : /^video\/(mp4|3gpp)$/.test(f.type) ? 'video' : /^audio\//.test(f.type) ? 'audio' : 'document';
+  return { id, type, name: f.name, mime: f.type };
+}
+const waLeft = conv => { const ms = waWindow(conv); if (!ms) return ''; const h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4); return h ? `${h} h ${m} min` : `${m} min`; };
+const tick = s => s === 'read' ? '<span class="wtk rd" title="Read">✓✓</span>' : s === 'delivered' ? '<span class="wtk" title="Delivered">✓✓</span>' : s === 'sent' ? '<span class="wtk" title="Sent">✓</span>' : s === 'failed' ? '<span class="wtk bad" title="Not delivered">!</span>' : '';
+const convName = cv => { const c = cv.client && M.get(cv.client); return (c && c.name) || cv.name || cv.phone || 'WhatsApp'; };
+
+/** The template part of the send box: pick an approved template and fill its {{1}}, {{2}}… */
+async function tplPicker(el, text, onPick) {
+  el.innerHTML = '<p class="hint">Loading your approved templates…</p>';
+  const list = await waTpls();
+  if (!list.length) { el.innerHTML = '<p class="hint">No approved templates yet. Create them in WhatsApp Manager (business.facebook.com → WhatsApp Manager → Message templates) and wait for Meta to approve them.</p>'; return; }
+  const draw = i => {
+    const t = list[i], n = waTplCount(t.body), def = waParams(['name', 'message', 'link', 'business'].slice(0, n), text, store.settings.business?.name || 'jOsei Media Hub');
+    el.innerHTML = `<label class="fld"><span>Approved template</span><select id="tpls">${list.map((x, j) => `<option value="${j}"${j === i ? ' selected' : ''}>${esc(x.name)} (${esc(x.lang)}, ${esc(String(x.cat || '').toLowerCase())})</option>`).join('')}</select></label>
+      <p class="wtpl">${esc(t.body)}</p>${Array.from({ length: n }, (_, k) => `<label class="fld"><span>{{${k + 1}}}</span><input data-tp="${k}" value="${esc(def[k] || '')}"></label>`).join('')}`;
+    $('tpls').onchange = e => draw(+e.target.value);
+    onPick(() => ({ name: t.name, lang: t.lang, params: [...el.querySelectorAll('[data-tp]')].map(x => x.value.trim() || '-') }));
+  };
+  draw(0);
+}
+
+/** Every WhatsApp button in the app comes here once WhatsApp Business is connected. */
+function waSendSheet(num, text = '', opt = {}) {
+  const cid = 'wc-' + num, cv = M.get(cid) || { phone: '+' + num }, open24 = !!waWindow(cv);
+  const fallback = `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
+  let getTpl = null, mode = open24 ? 'text' : 'tpl';
+  open(`<div class="sh"><h2>WhatsApp to ${esc(convName(cv))}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub mb">+${esc(num)} · ${cv.optout ? '<b style="color:var(--red)">replied STOP: no messages</b>' : open24 ? `they wrote recently: you can send anything for ${waLeft(cv)}` : 'more than 24 hours since they last wrote: WhatsApp needs an approved template'}</p>
+    <div class="seg mb" role="group"><button data-wm="text" aria-pressed="${mode === 'text'}"${open24 ? '' : ' disabled'}>Message</button><button data-wm="tpl" aria-pressed="${mode === 'tpl'}">Template</button></div>
+    <div id="wmt"${mode === 'text' ? '' : ' hidden'}><textarea id="wst" rows="7" style="width:100%">${esc(text)}</textarea>
+      <label class="btn sm" style="margin-top:6px">${ic('link')}Attach a photo, video or file<input type="file" id="wsf" hidden></label> <small id="wsfn" class="hint"></small></div>
+    <div id="wmp"${mode === 'tpl' ? '' : ' hidden'}></div>
+    <div class="fa"><a class="btn" href="${esc(fallback)}" target="_blank" rel="noopener" id="wsopen">${ic('wa')}Open WhatsApp instead</a><button class="btn pri" id="wsgo"${cv.optout ? ' disabled' : ''}>Send from the studio number</button></div>`, sh => {
+    wire(sh);
+    let file = null;
+    $('wsopen').onclick = () => close();
+    $('wsf').onchange = e => { file = e.target.files[0] || null; $('wsfn').textContent = file ? file.name : ''; };
+    const setMode = m => { mode = m; sh.querySelectorAll('[data-wm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.wm === m)); $('wmt').hidden = m !== 'text'; $('wmp').hidden = m !== 'tpl'; if (m === 'tpl' && !getTpl) tplPicker($('wmp'), $('wst').value, f => { getTpl = f; }); };
+    sh.querySelectorAll('[data-wm]').forEach(b => b.onclick = () => setMode(b.dataset.wm));
+    if (mode === 'tpl') setMode('tpl');
+    $('wsgo').onclick = async () => {
+      const go = $('wsgo'); go.disabled = true;
+      try {
+        if (mode === 'tpl') { if (!getTpl) throw new Error('Pick a template first.'); await waApi({ a: 'wasend', to: num, tpl: getTpl(), promo: opt.promo }); }
+        else {
+          const t = $('wst').value.trim();
+          if (file) await waApi({ a: 'wasend', to: num, media: { ...(await waUpload(file)), caption: t }, promo: opt.promo });
+          else await waApi({ a: 'wasend', to: num, text: t, promo: opt.promo });
+        }
+        close(); toast('Sent on WhatsApp', 'ok');
+      } catch (e) { go.disabled = false; toast(e.message, 'error'); if (/template/i.test(e.message)) setMode('tpl'); }
+    };
+  });
+}
+/** Catch WhatsApp links (wa.me/<number>) anywhere in the app and offer to send from the studio number. */
+function waIntercept() {
+  document.addEventListener('click', e => {
+    if (!waLive || !store.me) return;
+    const a = e.target.closest && e.target.closest('a[href^="https://wa.me/"]');
+    if (!a || a.id === 'wsopen' || a.dataset.wadirect !== undefined || a.closest('.wachat')) return;
+    const m = /^https:\/\/wa\.me\/(\d{9,15})(?:\?text=(.*))?$/.exec(a.getAttribute('href') || '');
+    if (!m) return;
+    e.preventDefault(); e.stopPropagation();
+    let t = ''; try { t = decodeURIComponent(m[2] || ''); } catch { t = m[2] || ''; }
+    waSendSheet(m[1], t, { promo: view === 'campaigns' });
+  }, true);
+}
+
+function waView() {
+  const all = M.L('waconv').sort((a, b) => String(b.lastAt || b.at || '').localeCompare(String(a.lastAt || a.at || '')));
+  const me = store.me.name, f = tabs.waf || 'all', q = String(tabs.waq || '').toLowerCase();
+  const pick = all.filter(cv => f === 'mine' ? cv.assigned === me : f === 'none' ? !cv.assigned : f === 'unread' ? +cv.unread > 0 : f === 'stop' ? !!cv.optout : true)
+    .filter(cv => !q || `${convName(cv)} ${cv.phone} ${cv.last || ''}`.toLowerCase().includes(q));
+  const cv = arg ? M.get(arg) : null;
+  const list = `<div class="walist"><div class="seg mb" role="group" style="flex-wrap:wrap">${[['all', 'All'], ['unread', 'Unread'], ['mine', 'Mine'], ['none', 'Not assigned'], ['stop', 'Said STOP']].map(([v, l]) => `<button data-tab="waf:${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>
+    <input id="waq" placeholder="Search chats…" value="${esc(tabs.waq || '')}" style="width:100%;margin-bottom:8px">
+    <div class="list">${pick.length ? pick.map(x => `<button class="li${x.id === arg ? ' on' : ''}" data-go="whatsapp" data-arg="${x.id}"><div class="av">${initials(convName(x))}</div><div class="m"><b>${esc(convName(x))}</b><small>${x.lastDir === 'out' ? 'You: ' : ''}${esc(x.last || '')}</small></div>
+      <div class="r">${+x.unread ? `<span class="badge">${+x.unread}</span>` : ''}<small>${x.lastAt ? esc(ago(x.lastAt)) : ''}</small>${x.assigned ? `<small>${esc(x.assigned.split(' ')[0])}</small>` : ''}${x.optout ? chip('c-red', 'STOP') : ''}</div></button>`).join('') : `<p class="empty">${all.length ? 'No chats match.' : 'No WhatsApp chats yet. When clients write to the studio number, their chats show here.'}</p>`}</div></div>`;
+  const chat = cv ? (() => {
+    const c = cv.client && M.get(cv.client), left = waLeft(cv), canSend = can('waconv');
+    return `<div class="wachat"><div class="wahd"><button class="more wabk" data-go="whatsapp">← Chats</button><div class="m"><b>${esc(convName(cv))}</b><small>${esc(cv.phone || '')}${c ? ` · <a href="#client/${c.id}">${esc(c.code || 'client')}</a>` : ''}</small></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="wasg" aria-label="Assigned to"${canSend ? '' : ' disabled'}><option value="">Not assigned</option>${store.staff.filter(s => s.active).map(s => `<option${cv.assigned === s.name ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      ${!c ? `<button class="btn sm" id="walink">Link to a client</button>` : ''}<a class="btn sm" data-wadirect href="https://wa.me/${esc(String(cv.phone || '').replace(/\D/g, ''))}" target="_blank" rel="noopener">${ic('wa')}Open in WhatsApp</a></div></div>
+      <p class="hint wawin">${cv.optout ? `<b style="color:var(--red)">This client wrote STOP on ${esc(dayLabel(String(cv.optout).slice(0, 10)))}.</b> No messages until they write START.` : left ? `You can reply freely for ${left}.` : 'More than 24 hours since they last wrote: start with an approved template.'}</p>
+      <div class="wamsgs" id="wamsgs">${waMsgHtml(waMsgCache[cv.id]) || '<p class="empty">Loading…</p>'}</div>
+      ${canSend && !cv.optout && waLive ? `<div class="wacomp"><textarea id="wat" rows="2" placeholder="${left ? 'Type a message' : 'Pick a template to start the chat'}"${left ? '' : ' disabled'}></textarea>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="wasr"${left ? '' : ' disabled'}>Saved replies</button><label class="btn sm${left ? '' : ' dis'}">${ic('link')}File<input type="file" id="waatt" hidden${left ? '' : ' disabled'}></label><button class="btn sm" id="watp">Template</button><button class="btn pri sm" id="wasd"${left ? '' : ' disabled'} style="margin-left:auto">Send</button></div></div>` : ''}</div>`;
+  })() : '<div class="wachat empty-chat"><p class="empty">Pick a chat.</p></div>';
+  return `<div class="ph"><div><h1>WhatsApp</h1><p class="sub">Chats on the studio number${waLive ? '' : ' · not connected yet'}</p></div></div>
+    ${waLive ? '' : `<div class="note mb">WhatsApp Business is not connected yet, so chats cannot arrive here. Until it is, every WhatsApp button opens WhatsApp on your phone. ${A() === 'admin' ? '<button class="btn sm" data-go="settings">Set it up in Settings</button>' : ''}</div>`}
+    <div class="wagrid${cv ? ' has' : ''}">${list}${chat}</div>`;
+}
+function waMsgHtml(list) {
+  if (!list) return '';
+  if (!list.length) return '<p class="empty">No messages yet.</p>';
+  let day = '';
+  return list.map(m => {
+    const d = String(m.at).slice(0, 10), sep = d !== day ? `<div class="wday">${esc(dayLabel(d))}</div>` : ''; day = d;
+    const media = m.media && m.media.id ? (['image', 'sticker'].includes(m.type) ? `<img class="wimg" data-wmid="${esc(m.media.id)}" alt="Photo">` : `<button class="btn sm" data-wmfile="${esc(m.media.id)}" data-wmname="${esc(m.media.name || m.type)}">📎 ${esc(m.media.name || m.type)}</button>`) : '';
+    return `${sep}<div class="wb ${m.dir}"><div>${media}${m.body ? `<p>${esc(m.body)}</p>` : ''}<small>${m.by && m.dir === 'out' ? esc(m.by.split(' ')[0]) + ' · ' : ''}${new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} ${m.dir === 'out' ? tick(m.status) : ''}</small>${m.err ? `<small style="color:var(--red)">${esc(m.err)}</small>` : ''}</div></div>`;
+  }).join('');
+}
+waView.after = async () => {
+  const q = $('waq'); if (q) q.oninput = () => { tabs.waq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('waq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  const cv = arg ? M.get(arg) : null; if (!cv) return;
+  const box = $('wamsgs');
+  const paint = () => { if (!$('wamsgs')) return; box.innerHTML = waMsgHtml(waMsgCache[cv.id]); box.scrollTop = box.scrollHeight; wireMedia(box); };
+  paint();
+  waMsgs(cv.id).then(paint).catch(e => { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
+  if (+cv.unread && waLive) waApi({ a: 'waread', conv: cv.id }).catch(() => M.save('waconv', cv.id, { unread: 0 }));
+  const sg = $('wasg'); if (sg) sg.onchange = () => { const to = sg.value; M.save('waconv', cv.id, { assigned: to }); if (to && to !== store.me.name) M.notify([to], `WhatsApp chat given to you: ${convName(cv)}`, cv.id, 'wa'); toast(to ? 'Assigned to ' + to : 'Not assigned', 'ok'); };
+  const ln = $('walink'); if (ln) ln.onclick = () => pickClient(c => { M.save('waconv', cv.id, { client: c.id }); toast('Linked to ' + c.name, 'ok'); render(); });
+  const num = String(cv.phone || '').replace(/\D/g, '');
+  const after = () => { waMsgs(cv.id).then(paint); };
+  const sd = $('wasd'), ta = $('wat');
+  if (sd) sd.onclick = async () => { const t = ta.value.trim(); if (!t) return; sd.disabled = true; try { await waApi({ a: 'wasend', to: num, text: t }); ta.value = ''; after(); } catch (e) { toast(e.message, 'error'); } sd.disabled = false; };
+  if (ta) ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sd.click(); };
+  const at = $('waatt'); if (at) at.onchange = async () => { const f = at.files[0]; if (!f) return; try { toast('Sending ' + f.name + '…'); await waApi({ a: 'wasend', to: num, media: { ...(await waUpload(f)), caption: ta.value.trim() } }); ta.value = ''; after(); } catch (e) { toast(e.message, 'error'); } at.value = ''; };
+  const sr = $('wasr'); if (sr) sr.onclick = () => savedReplies(t => { ta.value = t; ta.focus(); }, cv);
+  const tp = $('watp'); if (tp) tp.onclick = () => waSendSheet(num, ta ? ta.value : '', {});
+};
+function wireMedia(root) {
+  root.querySelectorAll('[data-wmid]').forEach(img => waMediaUrl(img.dataset.wmid).then(u => { img.src = u; img.onclick = () => window.open(u, '_blank'); }, () => { img.replaceWith(Object.assign(document.createElement('small'), { textContent: '(photo no longer available)' })); }));
+  root.querySelectorAll('[data-wmfile]').forEach(b => b.onclick = async () => { try { const u = await waMediaUrl(b.dataset.wmfile); const a = Object.assign(document.createElement('a'), { href: u, download: b.dataset.wmname }); a.click(); } catch (e) { toast(e.message, 'error'); } });
+}
+function pickClient(done) {
+  open(`<div class="sh"><h2>Link to a client</h2><button class="x" data-close aria-label="Close">×</button></div><input id="pcq" placeholder="Search by name or phone" style="width:100%;margin-bottom:8px"><div class="list" id="pcl"></div>`, sh => {
+    wire(sh);
+    const draw = () => { const q = $('pcq').value.toLowerCase(); $('pcl').innerHTML = M.L('client').filter(c => !q || `${c.name} ${c.phone} ${c.wa || ''}`.toLowerCase().includes(q)).slice(0, 40).map(c => `<button class="li" data-pc="${c.id}"><div class="m"><b>${esc(c.name)}</b><small>${esc(c.phone || '')}</small></div></button>`).join(''); $('pcl').querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { close(); done(M.get(b.dataset.pc)); }); };
+    $('pcq').oninput = draw; draw();
+  });
+}
+/** Saved replies: the studio's own list (Settings → WhatsApp) plus the message wording already in the app. */
+function savedReplies(use, cv) {
+  const c = cv && cv.client && M.get(cv.client), first = c ? firstName(c).split(' ')[0] : (cv && cv.name ? cv.name.split(' ')[0] : '');
+  const own = ((store.settings.system || {}).wa || {}).replies || [];
+  open(`<div class="sh"><h2>Saved replies</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${own.length ? `<div class="list">${own.map((r, i) => `<button class="li" data-sr="${i}"><div class="m"><b>${esc(r.title)}</b><small style="white-space:normal">${esc(String(r.text).slice(0, 160))}</small></div></button>`).join('')}</div>` : `<p class="empty">No saved replies yet.${A() === 'admin' ? ' Add them under Settings → WhatsApp Business.' : ''}</p>`}`, sh => {
+    wire(sh);
+    sh.querySelectorAll('[data-sr]').forEach(b => b.onclick = () => { close(); use(fill(own[+b.dataset.sr].text, { name: first, studio: store.settings.business?.name || 'jOsei Media Hub' })); });
+  });
+}
+
+/** Settings → WhatsApp Business: connection, automatic messages by template, staff alerts, saved replies. */
+async function waCard() {
+  const el = $('wab'); if (!el) return;
+  const c = await waCfg(true), W = (store.settings.system || {}).wa || {}, adm = A() === 'admin';
+  const save = async patch => { try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), wa: { ...((store.settings.system || {}).wa || {}), ...patch } } }); toast('Saved', 'ok'); waCard(); } catch (e) { toast(e.message, 'error'); } };
+  const steps = `<ol class="steps">
+      <li>In <a href="https://business.facebook.com" target="_blank" rel="noopener">Meta Business Suite</a>, open <b>WhatsApp Manager</b> and add your studio number to the WhatsApp Business Platform (Cloud API). <b>Note:</b> a number on the Cloud API stops working in the WhatsApp Business app on the phone, unless Meta offers "coexistence" for your number when you add it.</li>
+      <li>In <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>, create an app (type Business), add <b>WhatsApp</b>, and note the <b>Phone number ID</b> and <b>WhatsApp Business Account ID</b>.</li>
+      <li>Under Business Settings → System users, make a system user with access to the app and the WhatsApp account, and generate a <b>permanent token</b> with <i>whatsapp_business_messaging</i> and <i>whatsapp_business_management</i>.</li>
+      <li>Save these as Supabase secrets (Project → Edge Functions → Secrets), never in a chat: <code>WA_TOKEN</code>, <code>WA_PHONE_ID</code>, <code>WA_WABA_ID</code>, and the app's <b>App secret</b> (App settings → Basic) as <code>WA_APP_SECRET</code>.</li>
+      <li>In the app's WhatsApp → Configuration, set the webhook to the address below with the verify token below, and subscribe to <b>messages</b>.</li>
+      <li>In WhatsApp Manager → Message templates, create the templates you want for reminders (category Utility) and offers (Marketing). Meta approves them, usually within a day.</li></ol>`;
+  const hook = adm && c.url ? `<div class="form" style="margin-top:8px"><label class="fld wide"><span>Webhook address (callback URL)</span><input readonly value="${esc(c.url)}"></label><label class="fld wide"><span>Verify token</span><input readonly value="${esc(c.verify || '')}"></label></div>` : '';
+  if (!c.on) { el.innerHTML = `<p>${chip('c-grey', 'Not connected')} Until it is, every WhatsApp button opens WhatsApp on the phone, as now.</p>${adm ? steps + hook : ''}`; return; }
+  const tpls = await waTpls();
+  const tSel = (id, cur) => `<select data-wt="${id}" style="width:auto;max-width:220px"${adm ? '' : ' disabled'}><option value="">${id === 'staff' ? 'Off' : 'SMS (as now)'}</option>${tpls.map(t => `<option value="${esc(t.name + '|' + t.lang)}"${cur && cur.tpl === t.name && (cur.lang || 'en') === t.lang ? ' selected' : ''}>${esc(t.name)} (${esc(t.lang)})</option>`).join('')}</select>`;
+  const pSel = (id, cur) => { const t = cur && tpls.find(x => x.name === cur.tpl && x.lang === (cur.lang || 'en')); const n = t ? waTplCount(t.body) : 0; return n ? `<div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${Array.from({ length: n }, (_, k) => `<label style="font-size:12px">{{${k + 1}}} <select data-wp="${id}:${k}" style="width:auto"${adm ? '' : ' disabled'}>${WA_VARS.map(([v, l]) => `<option value="${v}"${((cur.params || [])[k] || ['name', 'message', 'link', 'business'][k]) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}</div>` : ''; };
+  const auto = W.auto || {}, replies = W.replies || [];
+  el.innerHTML = `<p>${chip('c-green', 'Connected')} ${esc(c.number || '')}${c.hook ? '' : ' · <b>incoming messages are off until WA_APP_SECRET is set</b>'}</p>
+    <details class="mb"><summary>Webhook details</summary>${hook}</details>
+    <h3 class="mb">Automatic messages by WhatsApp</h3><p class="sub mb">Each reminder you switched on under Automatic reminders goes by SMS unless you pick an approved template here. If WhatsApp fails, it goes by SMS. Clients who wrote STOP never get WhatsApp messages.</p>
+    <div class="list">${WA_AUTO.map(([k, l]) => `<div class="li"><div class="m"><b>${esc(l)}</b>${pSel(k, auto[k])}</div>${tSel(k, auto[k])}</div>`).join('')}
+      <div class="li"><div class="m"><b>Staff alerts</b><small style="white-space:normal">Team notifications by WhatsApp, for people who turn it on under My notifications. Needs a Utility template with {{1}} name and {{2}} message.</small>${pSel('staff', W.staff)}</div>${tSel('staff', W.staff)}</div></div>
+    <h3 class="mb" style="margin-top:14px">Saved replies</h3><p class="sub mb">Quick answers for the chat. {name} becomes the client's first name, {studio} the studio name.</p>
+    <div class="list" id="wars">${replies.map((r, i) => `<div class="li"><div class="m"><b>${esc(r.title)}</b><small style="white-space:normal">${esc(r.text)}</small></div>${adm ? `<button class="btn sm" data-rdel="${i}">Remove</button>` : ''}</div>`).join('') || '<p class="empty">None yet.</p>'}</div>
+    ${adm ? `<div class="form" style="margin-top:8px"><label class="fld"><span>Title</span><input id="rnt" placeholder="e.g. Prices"></label><label class="fld wide"><span>Reply</span><textarea id="rnx" rows="3" placeholder="Hello {name}, here are our prices…"></textarea></label><button class="btn sm" id="radd">Add saved reply</button></div>` : ''}`;
+  el.querySelectorAll('[data-wt]').forEach(s => s.onchange = () => { const [tpl, lang] = s.value.split('|'); const id = s.dataset.wt, v = tpl ? { tpl, lang, params: [] } : null; if (id === 'staff') save({ staff: v || {} }); else save({ auto: { ...auto, [id]: v || {} } }); });
+  el.querySelectorAll('[data-wp]').forEach(s => s.onchange = () => { const [id, k] = s.dataset.wp.split(':'); const cur = id === 'staff' ? { ...(W.staff || {}) } : { ...(auto[id] || {}) }; const p = [...(cur.params || [])]; p[+k] = s.value; for (let i = 0; i < p.length; i++) p[i] = p[i] || ['name', 'message', 'link', 'business'][i]; cur.params = p; if (id === 'staff') save({ staff: cur }); else save({ auto: { ...auto, [id]: cur } }); });
+  el.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => save({ replies: replies.filter((_, i) => i !== +b.dataset.rdel) }));
+  const ra = $('radd'); if (ra) ra.onclick = () => { const t = $('rnt').value.trim(), x = $('rnx').value.trim(); if (!t || !x) return toast('Give the reply a title and text.', 'error'); save({ replies: [...replies, { title: t, text: x }] }); };
 }
 
 /* ---------- galleries (Pixo-style, photos live in George's Google Drive) ---------- */
@@ -4352,6 +4557,7 @@ function settings() {
     <section class="card mb" id="drv"><h2>Google Drive for galleries <small>photos are stored in your Drive</small></h2><div id="drvb"><p class="empty">Checking Google Drive…</p></div></section>
     <section class="card mb"><h2>Gallery watermark <small>your logo or name on client photos</small></h2><div class="row" style="align-items:center;gap:10px"><span class="hint" style="flex:1;margin:0">${studioWm().on === 'Yes' ? `On · ${studioWm().wmType === 'image' ? 'your logo' : 'text'}${studioWm().wmDl === 'Yes' ? ' · also on web-size downloads' : ''}` : 'Off'}</span><button class="btn" id="swm">${ic('edit')}Edit watermark</button></div></section>
     <section class="card mb" id="smsc"><h2>SMS codes for galleries <small>check visitors' phone numbers</small></h2><div id="smsb"><p class="empty">Checking…</p></div></section>
+    <section class="card mb" id="wac"><h2>WhatsApp Business <small>chats, templates, automatic messages</small></h2><div id="wab"><p class="empty">Checking…</p></div></section>
     <section class="card mb" id="intc"><h2>Integrations <small>email, phone notifications, WhatsApp, Drive, SMS</small></h2><div id="intb"><p class="empty">Checking…</p></div></section>
     <section class="card mb" id="ntfc"><h2>Notifications and summaries <small>morning and Monday summaries, reminders</small></h2><div id="ntfb"></div></section>
     <section class="card mb" id="wlc"><h2>Website visitors and leads <small>privacy, and follow-up reminders</small></h2><div id="wlb"></div></section>
@@ -4370,6 +4576,7 @@ settings.after = () => {
   if ($('wlc')) webLeadCard();
   if ($('ntfc')) notifyCard();
   if ($('intc')) integrationsCard();
+  if ($('wac')) waCard();
   const stl = $('stl'); if (stl) stl.onclick = storeSheet;
   const shl = $('shl'); if (shl) shl.onclick = shirtSheet;
   const ctt = $('ctt'); if (ctt) ctt.onclick = contractTplSheet;

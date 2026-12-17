@@ -6,7 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -211,12 +211,73 @@ async function sendMail(to: string[], subject: string, text: string, attachments
   return !!(r && r.ok);
 }
 async function staffAll() {
-  const { data } = await db.from('studio_staff').select('user_id,name,email,access,active,prefs');
+  const { data } = await db.from('studio_staff').select('user_id,name,email,phone,access,active,prefs,perms');
   return ((data || []) as any[]).filter(x => x.active);
 }
 async function cronOk(secret: unknown) {
   const { data: kc } = await db.from('studio_private').select('value').eq('key', 'cron').maybeSingle();
   return !!kc?.value?.secret && clean(secret, 100) === kc.value.secret;
+}
+
+/* ---------- WhatsApp Business Platform (Meta's Cloud API). Off until its secrets are set:
+   WA_TOKEN (a permanent System User token), WA_PHONE_ID, WA_WABA_ID, WA_APP_SECRET (checks that webhooks really come from Meta). ---------- */
+const WA_TOKEN = Deno.env.get('WA_TOKEN') || '', WA_PHONE_ID = Deno.env.get('WA_PHONE_ID') || '', WA_WABA_ID = Deno.env.get('WA_WABA_ID') || '', WA_APP_SECRET = Deno.env.get('WA_APP_SECRET') || '';
+const GRAPH = 'https://graph.facebook.com/v21.0';
+const waOn = () => !!(WA_TOKEN && WA_PHONE_ID);
+async function graph(path: string, init: RequestInit = {}) {
+  const r = await fetch(GRAPH + path, { ...init, headers: { Authorization: 'Bearer ' + WA_TOKEN, ...(init.body && typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}), ...(init.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as any)?.error?.error_data?.details || (j as any)?.error?.message || 'WhatsApp said no (' + r.status + ')');
+  return j as any;
+}
+/** The verify token Meta asks for when the webhook is set up (made once, shown to admins). */
+async function waVerify() {
+  const { data } = await db.from('studio_private').select('value').eq('key', 'wa').maybeSingle();
+  if (data?.value?.verify) return String(data.value.verify);
+  const v = 'jos-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+  await db.from('studio_private').upsert({ key: 'wa', value: { ...(data?.value || {}), verify: v } });
+  return v;
+}
+/** The chat for a number: made the first time, linked to the client with that number (or a new lead). */
+async function waConv(num: string, name = '', make = true) {
+  const id = 'wc-' + num;
+  const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
+  if (r) return { id, c: r.data as Record<string, any> };
+  if (!make) return { id, c: null };
+  const key = phoneKey(num);
+  const hit = (await rows('client')).find(c => phoneKey(c.data.wa) === key || phoneKey(c.data.phone) === key);
+  const client = hit?.id || await leadFrom({ name: name || '+' + num, phone: '+' + num, src: 'WhatsApp', pref: 'WhatsApp' });
+  const c: Record<string, any> = { phone: '+' + num, name: clean(name, 80), client, unread: 0, at: new Date().toISOString() };
+  await db.from('studio_rows').upsert({ id, kind: 'waconv', data: c, deleted: false });
+  return { id, c };
+}
+async function waSave(id: string, patch: Record<string, unknown>) {
+  const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
+  await db.from('studio_rows').update({ data: { ...(r?.data || {}), ...patch } }).eq('id', id);
+}
+/** Send one WhatsApp message and keep it in the chat. msg: {text} | {tpl:{name,lang,params}} | {media:{id,type,name,caption}} */
+async function waSend(num: string, msg: Record<string, any>, by: string, ref = '', force = false) {
+  const conv = await waConv(num);
+  const c = conv.c || {};
+  if (c.optout && !force) throw new Error('This client replied STOP to WhatsApp messages. They will get messages again only if they write START.');
+  let body: Record<string, unknown>, type = 'text', text = '';
+  if (msg.tpl) {
+    type = 'template'; text = `[${msg.tpl.name}] ` + (msg.tpl.params || []).join(' · ');
+    body = { type: 'template', template: { name: clean(msg.tpl.name, 120), language: { code: clean(msg.tpl.lang, 20) || 'en' }, components: (msg.tpl.params || []).length ? [{ type: 'body', parameters: msg.tpl.params.map((t: string) => ({ type: 'text', text: String(t).slice(0, 1000) })) }] : [] } };
+  } else if (msg.media) {
+    type = ['image', 'video', 'audio', 'document'].includes(msg.media.type) ? msg.media.type : 'document'; text = clean(msg.media.caption, 1000);
+    body = { type, [type]: { id: clean(msg.media.id, 100), ...(text && type !== 'audio' ? { caption: text } : {}), ...(type === 'document' ? { filename: clean(msg.media.name, 120) || 'file' } : {}) } };
+  } else {
+    text = String(msg.text || '').slice(0, 4096);
+    if (!text.trim()) throw new Error('Type a message first.');
+    body = { type: 'text', text: { body: text, preview_url: true } };
+  }
+  if (type !== 'template' && !waWindow(c)) throw Object.assign(new Error('It is more than 24 hours since this client last wrote, so WhatsApp only allows an approved template now. Pick one, or open WhatsApp on your phone.'), { needTpl: true });
+  const j = await graph(`/${WA_PHONE_ID}/messages`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, ...body }) });
+  const waid = j?.messages?.[0]?.id || null, at = new Date().toISOString();
+  await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', waid, type, body: text, media: msg.media ? { id: msg.media.id, mime: clean(msg.media.mime, 80), name: clean(msg.media.name, 120) } : null, status: 'sent', by, ref: clean(ref, 80) || null, at });
+  await waSave(conv.id, { lastAt: at, last: (type === 'text' ? '' : type === 'template' ? '📋 ' : '📎 ') + text.slice(0, 120), lastDir: 'out' });
+  return waid;
 }
 
 /* ---------- leads: anyone who leaves their details becomes a lead (a client record with a stage) ---------- */
@@ -430,9 +491,50 @@ async function recordPay(tx: any) {
   return { ok: true, amount };
 }
 
+async function waHook(ev: any) {
+  for (const en of ev?.entry || []) for (const ch of en?.changes || []) {
+    const v = ch?.value || {};
+    for (const st of v.statuses || []) {
+      const err = (st.errors || [])[0];
+      const RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
+      const { data: m } = await db.from('studio_wa_msgs').select('id,status').eq('waid', clean(st.id, 200)).maybeSingle();
+      if (m && (RANK[st.status] || 0) > (RANK[m.status] || 0)) await db.from('studio_wa_msgs').update({ status: clean(st.status, 20), err: err ? clean(err.error_data?.details || err.title || err.message, 300) : null }).eq('id', m.id);
+    }
+    const names = new Map((v.contacts || []).map((c: any) => [String(c.wa_id), String(c.profile?.name || '')]));
+    for (const m of v.messages || []) {
+      const num = waNumOf(m.from); if (!num) continue;
+      const name = clean(names.get(String(m.from)) || '', 80);
+      const t = m.type, md = m[t] || {};
+      const text = clean(t === 'text' ? md.body : t === 'button' ? md.text : t === 'interactive' ? (md.button_reply?.title || md.list_reply?.title) : t === 'location' ? `📍 ${md.name || ''} https://maps.google.com/?q=${md.latitude},${md.longitude}` : t === 'reaction' ? `Reacted ${md.emoji || ''}` : md.caption || '', 4096);
+      const media = ['image', 'video', 'audio', 'document', 'sticker', 'voice'].includes(t) && md.id ? { id: clean(md.id, 100), mime: clean(md.mime_type, 80), name: clean(md.filename, 120) } : null;
+      const { error: dup } = await db.from('studio_wa_msgs').insert({ conv: 'wc-' + num, dir: 'in', waid: clean(m.id, 200), type: t, body: text, media, status: 'received', at: new Date((+m.timestamp || Date.now() / 1000) * 1000).toISOString() });
+      if (dup) continue; // Meta sends some twice
+      const conv = await waConv(num, name);
+      const c = conv.c || {}, at = new Date().toISOString();
+      const patch: Record<string, unknown> = { lastIn: at, lastAt: at, last: (media ? '📎 ' : '') + (text || t).slice(0, 120), lastDir: 'in', unread: (+c.unread || 0) + 1, ...(name && !c.name ? { name } : {}) };
+      if (t === 'text' && WA_STOP.test(text)) { patch.optout = at; }
+      if (t === 'text' && WA_START.test(text)) { patch.optout = ''; }
+      await waSave(conv.id, patch);
+      if (c.client) await db.from('studio_rows').select('data').eq('id', c.client).maybeSingle().then(({ data }) => data && db.from('studio_rows').update({ data: { ...data.data, lastHeard: at } }).eq('id', c.client));
+      if (patch.optout) await waSend(num, { text: 'You will not get any more WhatsApp messages from us. Write START any time to hear from us again.' }, 'Automatic', '', true).catch(() => {});
+      else if (patch.optout === '') await waSend(num, { text: 'Welcome back! You will get our WhatsApp messages again.' }, 'Automatic').catch(() => {});
+      // tell whoever looks after this chat (or the office) once per batch of unread messages
+      if (!(+c.unread)) {
+        const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => x.name);
+        for (const n of who) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `WhatsApp from ${c.name || name || '+' + num}`, body: (text || t).slice(0, 200), ref: conv.id, type: 'wa', at, by: c.name || name || '+' + num, read: '', arch: '' } });
+      }
+    }
+  }
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method === 'GET') { const u = new URL(req.url); if (u.searchParams.has('gi')) return photoByCode(u); }
+  if (req.method === 'GET') {
+    const u = new URL(req.url);
+    if (u.searchParams.has('gi')) return photoByCode(u);
+    // Meta checks the WhatsApp webhook address once, when it is set up
+    if (u.searchParams.get('hub.mode') === 'subscribe') return u.searchParams.get('hub.verify_token') === await waVerify() ? new Response(u.searchParams.get('hub.challenge') || '', { status: 200 }) : new Response('no', { status: 403 });
+  }
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
   const raw = await req.text();
   // Paystack's webhook: signed with the secret key (HMAC SHA-512 of the body).
@@ -447,6 +549,16 @@ Deno.serve(async req => {
       const ev = JSON.parse(raw);
       if (ev.event === 'charge.success') await recordPay(await ps('/transaction/verify/' + encodeURIComponent(ev.data.reference)));
     } catch (e) { return reply(500, { error: (e as Error).message }); }
+    return reply(200, { ok: true });
+  }
+  // WhatsApp's webhook: incoming messages, and sent / delivered / read ticks. Signed with the app secret.
+  const wsig = req.headers.get('x-hub-signature-256');
+  if (wsig) {
+    if (!WA_APP_SECRET || !waOn()) return reply(200, { ok: true });
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(WA_APP_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = 'sha256=' + [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(raw)))].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (mac !== wsig) return reply(401, { error: 'bad signature' });
+    try { await waHook(JSON.parse(raw)); } catch (e) { console.error('wa hook', (e as Error).message); }
     return reply(200, { ok: true });
   }
   let b: Record<string, any>;
@@ -532,6 +644,11 @@ Deno.serve(async req => {
         if (b.dry) { sent.push(`${what} -> ${text}`); return; } // test run: show what would go, send nothing
         const { error } = await db.from('studio_rows').insert({ id: 'rl:' + key, kind: 'remlog', data: { key, to, text, what, at: new Date().toISOString() }, deleted: false });
         if (error) return; // already sent
+        const wcfg = (((s.system || {}).wa || {}).auto || {})[waAutoOf(key)] || {};
+        if (waOn() && wcfg.tpl && intl(to)) {
+          try { await waSend(intl(to), { tpl: { name: wcfg.tpl, lang: wcfg.lang || 'en', params: waParams(wcfg.params || [], text, name) } }, 'Automatic', key.split(':')[1] || ''); sent.push(what + ' (WhatsApp)'); return; }
+          catch (e) { console.error('wa auto', key, (e as Error).message); } // falls back to SMS
+        }
         try { await sendSMS(intl(to), text); sent.push(what); }
         catch (e) { await db.from('studio_rows').update({ data: { key, to, text, what, at: new Date().toISOString(), error: (e as Error).message } }).eq('id', 'rl:' + key); }
       };
@@ -2027,6 +2144,9 @@ Deno.serve(async req => {
       let pushed = 0, mailed = false;
       if (pushOn() && me.user_id && notifWants(prefs, 'push', cat) && (high || !inQuiet(prefs, new Date().toISOString().slice(11, 16))))
         pushed = await pushUser(me.user_id, { title: clean(n.title, 120), body: clean(n.body, 400), tag: clean(b.id, 80), url: APP_URL + (n.ref ? '#open/' + clean(n.ref, 80) : '#notif') }, high ? 'high' : 'normal');
+      const sw = (((await settings()).system || {}).wa || {}).staff || {};
+      if (waOn() && sw.tpl && me.phone && notifWants(prefs, 'wa', cat) && (high || !inQuiet(prefs, new Date().toISOString().slice(11, 16))))
+        await waSend(waNumOf(me.phone), { tpl: { name: sw.tpl, lang: sw.lang || 'en', params: waParams(sw.params || ['name', 'message'], `Hello ${String(me.name).split(' ')[0]}, ${n.title}${n.body ? ': ' + n.body : ''}`, 'jOsei Studio') } }, 'Automatic').catch(e => console.error('wa staff', (e as Error).message));
       if (n.type !== 'gsel' && me.email && notifWants(prefs, 'email', cat)) mailed = await sendMail([me.email], clean(n.title, 160), `${n.body || ''}\n\nOpen jOsei Studio: ${APP_URL}${n.ref ? '#open/' + n.ref : '#notif'}`);
       return reply(200, { ok: true, pushed, mailed });
     }
@@ -2088,6 +2208,62 @@ Deno.serve(async req => {
         }
       }
       return reply(200, { ok: true, sent: out });
+    }
+    /* ----- WhatsApp Business, for the team: status, send, files, templates, read receipts ----- */
+    if (typeof b.a === 'string' && b.a.startsWith('wa') && b.a !== 'wact') {
+      const { data: u } = await db.auth.getUser(clean(b.tok, 4000));
+      const uid = u?.user?.id; if (!uid) return reply(401, { error: 'Please sign in again.' });
+      const me = (await staffAll()).find(x => x.user_id === uid); if (!me) return reply(403, { error: 'Not on the team.' });
+      const perm = me.access === 'admin' ? 'edit' : String((me.perms || {}).clients || (me.access ? 'edit' : 'none'));
+      if (b.a === 'wacfg') {
+        const base = { on: waOn(), hook: !!WA_APP_SECRET, waba: !!WA_WABA_ID };
+        if (me.access !== 'admin') return reply(200, base);
+        let number = '';
+        if (waOn()) try { const j = await graph(`/${WA_PHONE_ID}?fields=display_phone_number,verified_name,quality_rating`); number = `${j.display_phone_number || ''}${j.verified_name ? ' (' + j.verified_name + ')' : ''}`; } catch (e) { number = 'Could not reach WhatsApp: ' + (e as Error).message; }
+        return reply(200, { ...base, number, url: Deno.env.get('SUPABASE_URL') + '/functions/v1/studio-public', verify: await waVerify() });
+      }
+      if (!waOn()) return reply(400, { error: 'WhatsApp Business is not connected yet (Settings → Integrations).' });
+      if (perm === 'none') return reply(403, { error: 'Your role does not include client messages.' });
+      if (b.a === 'watpl') {
+        if (!WA_WABA_ID) return reply(200, { list: [], note: 'Set WA_WABA_ID to see your templates.' });
+        const j = await graph(`/${WA_WABA_ID}/message_templates?fields=name,language,status,category,components&limit=200`);
+        const list = (j.data || []).filter((t: any) => t.status === 'APPROVED').map((t: any) => ({ name: t.name, lang: t.language, cat: t.category, body: ((t.components || []).find((c: any) => c.type === 'BODY') || {}).text || '' }));
+        return reply(200, { list });
+      }
+      if (b.a === 'wamedia') {
+        const j = await graph('/' + encodeURIComponent(clean(b.id, 100)));
+        const r = await fetch(j.url, { headers: { Authorization: 'Bearer ' + WA_TOKEN } });
+        if (!r.ok) return reply(404, { error: 'That file is no longer on WhatsApp (they keep files for 30 days).' });
+        return new Response(r.body, { status: 200, headers: { ...CORS, 'content-type': j.mime_type || 'application/octet-stream', 'cache-control': 'private, max-age=86400' } });
+      }
+      if (perm !== 'edit') return reply(403, { error: 'Your role can look at chats but not send messages.' });
+      if (b.a === 'waup') {
+        const bin = Uint8Array.from(atob(String(b.b64 || '')), ch => ch.charCodeAt(0));
+        if (!bin.length || bin.length > 16 * 1024 * 1024) return reply(400, { error: 'Files up to 16 MB can be sent on WhatsApp.' });
+        const fd = new FormData();
+        fd.append('messaging_product', 'whatsapp'); fd.append('type', clean(b.mime, 80) || 'application/octet-stream');
+        fd.append('file', new Blob([bin], { type: clean(b.mime, 80) || 'application/octet-stream' }), clean(b.name, 120) || 'file');
+        const j = await graph(`/${WA_PHONE_ID}/media`, { method: 'POST', body: fd });
+        return reply(200, { id: j.id });
+      }
+      if (b.a === 'wasend') {
+        const num = waNumOf(b.to); if (!num) return reply(400, { error: 'That phone number does not look right.' });
+        if (b.promo) { // offers and promotions: only to clients who agreed
+          const { c } = await waConv(num, '', false); const cid = c?.client;
+          const cl = cid ? (await db.from('studio_rows').select('data').eq('id', cid).maybeSingle()).data?.data : null;
+          if (cl && !['Yes'].includes(String(cl.updates || ''))) return reply(400, { error: 'This client has not said yes to offers and promotions.' });
+        }
+        try { const waid = await waSend(num, b.tpl ? { tpl: b.tpl } : b.media ? { media: b.media } : { text: b.text }, me.name, clean(b.ref, 80)); return reply(200, { ok: true, waid }); }
+        catch (e) { return reply((e as any).needTpl ? 409 : 400, { error: (e as Error).message, needTpl: !!(e as any).needTpl }); }
+      }
+      if (b.a === 'waread') {
+        const id = clean(b.conv, 40);
+        const { data: last } = await db.from('studio_wa_msgs').select('waid').eq('conv', id).eq('dir', 'in').order('at', { ascending: false }).limit(1).maybeSingle();
+        if (last?.waid) await graph(`/${WA_PHONE_ID}/messages`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: last.waid }) }).catch(() => {});
+        await waSave(id, { unread: 0 });
+        return reply(200, { ok: true });
+      }
+      return reply(400, { error: 'Unknown request' });
     }
     if (b.a === 'webcfg') {
       const s = await settings(), W = (s.system || {}).web || {};
