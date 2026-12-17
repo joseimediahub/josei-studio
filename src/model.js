@@ -5,7 +5,7 @@ import { LISTS, MESSAGES, SYSTEM, CONTRACT_TEMPLATES, QUESTIONNAIRES } from './d
 import { GCOLORS, GFONTS, GCOVERS, GGRIDS } from './gthemes.js';
 import { taskNotices, taskDone } from './tasks.js';
 import { CARD_TYPES, cardCode } from './gear.js';
-import { SITE_TABS, bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
+import { KIND_AREA, SITE_TABS, bookingMoney, nextCode, todayISO, addDays, jobDue, clientStats, firstName, waLink, fill, okDate, scheduleState, num } from './logic.js';
 // the public website's kinds-of-shoot pages an album or review can be placed on (empty = placed automatically)
 const WEB_TABS = [...SITE_TABS.map(t => [t.id, t.name]), ['none', 'Not on any page']];
 
@@ -21,18 +21,22 @@ export const KINDS = {
 export const REVIEW_TAGS = ['Stunning photos', 'Great photo quality', 'Highly professional', 'Fast delivery', 'Friendly staff', 'Creative shots', 'Perfect coverage', 'Beautiful moments', 'Exceeded expectations', 'Great video'];
 
 /* ---------- who can do what (the database checks this too) ---------- */
-export function canRead(access, kind) {
+// perms: the person's map from their system role ({ clients: 'edit', money: 'none', ... }); empty = the access level decides.
+const areaLevel = (access, kind, perms) => (access !== 'admin' && perms && KIND_AREA[kind] && perms[KIND_AREA[kind]]) || null;
+export function canRead(access, kind, perms) {
   if (!access) return false;
-  if (kind === 'report') return access !== 'staff';
+  if (kind === 'report') return seesMoney(access, perms);
+  const lv = areaLevel(access, kind, perms); if (lv) return lv !== 'none';
   return access !== 'staff' || !['payment', 'expense'].includes(kind);
 }
-export function canWrite(access, kind, isNew) {
+export function canWrite(access, kind, isNew, perms) {
   if (access === 'admin') return true;
+  const lv = areaLevel(access, kind, perms); if (lv) return lv === 'edit';
   if (access === 'secretary') return kind !== 'rate';
   if (access === 'staff') return ['booking', 'job', 'task', 'checkout', 'followup', 'appt', 'gallery', 'order', 'notif', 'move', 'card'].includes(kind) || (kind === 'client' && isNew);
   return false;
 }
-export const seesMoney = access => access === 'admin' || access === 'secretary';
+export const seesMoney = (access, perms) => access === 'admin' || (perms && perms.money ? perms.money !== 'none' : access === 'secretary');
 
 /* ---------- the data, with everything worked out ---------- */
 export class Model {

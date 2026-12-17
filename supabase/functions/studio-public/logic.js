@@ -902,3 +902,46 @@ export function workFor(name, from, to, data) {
   for (const c of gear) lines.push(`🎒 Bring back ${c.code || 'gear'}${c.due < from ? ' (overdue since ' + dl(c.due) + ')' : c.due === from ? ' today' : ' by ' + dl(c.due)}`);
   return { n: evs.length + over.length + due.length + gear.length, lines };
 }
+
+/* ---------- roles and permissions (the database checks the same map: supabase/migrations/*_roles_audit.sql) ---------- */
+/** Areas of the app; each person has none / view / edit for each. */
+export const PERM_AREAS = [
+  ['clients', 'Clients, leads, follow-ups, contracts'], ['bookings', 'Bookings, appointments, venues'], ['jobs', 'Jobs and deliveries'],
+  ['money', 'Money: payments, invoices, expenses, reports'], ['rates', 'Rates and packages'], ['gear', 'Equipment and gear check-out'],
+  ['cards', 'Memory cards'], ['gallery', 'Galleries, print orders, portfolio'], ['marketing', 'Social media, campaigns, brand'],
+  ['web', 'Website visitors'], ['audit', 'Audit log'],
+];
+/** Which area each kind of record belongs to (kinds not listed follow the access level, e.g. tasks and notifications). */
+export const KIND_AREA = {
+  client: 'clients', followup: 'clients', date: 'clients', review: 'clients', quest: 'clients', contract: 'clients', lform: 'clients',
+  booking: 'bookings', appt: 'bookings', venue: 'bookings', job: 'jobs',
+  payment: 'money', expense: 'money', refund: 'money', paylink: 'money', gift: 'money', coupon: 'money',
+  rate: 'rates', mini: 'rates', equipment: 'gear', maint: 'gear', checkout: 'gear', move: 'gear', card: 'cards',
+  gallery: 'gallery', order: 'gallery', vr: 'gallery', drop: 'gallery', album: 'gallery', pf: 'gallery', visitor: 'gallery',
+  spost: 'marketing', kit: 'marketing', campaign: 'marketing',
+};
+const P = s => Object.fromEntries(PERM_AREAS.map(([k], i) => [k, { e: 'edit', v: 'view', n: 'none' }[s[i]]]));
+//                         clients bookings jobs money rates gear cards gallery marketing web audit
+export const STAFF_ROLES = [
+  ['Super Administrator', 'admin', P('eeeeeeeeeev'), 'Everything, including the team, permissions and the audit log. Only a Super Administrator can change another one.'],
+  ['Administrator', 'admin', P('eeeeeeeeeev'), 'Everything, including the team, permissions and settings.'],
+  ['Studio Manager', 'secretary', P('eeeeveeeeev'), 'Runs the studio day to day: clients, bookings, money, gear, galleries. Sees the audit log.'],
+  ['Secretary', 'secretary', P('eeeevvveevn'), 'Clients, bookings, money and galleries; sees gear and memory cards.'],
+  ['Accountant', 'secretary', P('vvvevvnvnvv'), 'Money, invoices and reports; can look at clients and bookings.'],
+  ['Photographer', 'staff', P('vvennevennn'), 'Their events and jobs, gear check-out, memory cards and galleries.'],
+  ['Videographer', 'staff', P('vvennevennn'), 'Their events and jobs, gear check-out, memory cards and galleries.'],
+  ['Drone Pilot', 'staff', P('vvvnneevnnn'), 'Their events, gear check-out and memory cards.'],
+  ['Photo Editor', 'staff', P('vvennvevnnn'), 'Jobs and deliveries, memory cards, galleries and selections.'],
+  ['Video Editor', 'staff', P('vvennvevnnn'), 'Jobs and deliveries, memory cards, galleries and film reviews.'],
+  ['Graphic Designer', 'staff', P('vvennvvvenn'), 'Jobs, social media and brand; sees galleries.'],
+  ['Equipment Manager', 'staff', P('nvvnneevnnn'), 'All equipment, check-outs, repairs and memory cards.'],
+  ['Freelancer', 'staff', P('vvvnnvennnn'), 'Only the events and tasks they are given, gear they take and cards they use.'],
+];
+export const roleOf = name => STAFF_ROLES.find(r => r[0] === name) || null;
+/** The person's level for an area: 'edit' | 'view' | 'none'; null when they have no system role yet (old access levels apply). */
+export function permLevel(person, area) {
+  if (!person) return 'none';
+  if (person.access === 'admin') return 'edit';
+  const p = person.perms || {};
+  return p[area] || null;
+}

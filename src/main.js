@@ -26,7 +26,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, permLevel } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -59,8 +59,16 @@ M.onBooking = b => { if (!((store.settings.drive || {}).calendar)) return; setTi
 let view = 'home', arg = '', tabs = {}, query = '';
 const today = () => todayISO();
 const A = () => store.access;
-const money = () => seesMoney(A());
-const can = (k, isNew) => canWrite(A(), k, isNew);
+const PM = () => (store.me && store.me.perms) || {};
+const money = () => seesMoney(A(), PM());
+const can = (k, isNew) => canWrite(A(), k, isNew, PM());
+// which permission area each page belongs to (pages not listed are open to everyone on the team)
+const VIEW_AREA = { bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
+  work: 'jobs', job: 'jobs', equipment: 'gear', cards: 'cards', gallery: 'gallery', gal: 'gallery', orders: 'gallery', visitors: 'gallery', psearch: 'gallery',
+  invoices: 'money', payments: 'money', expenses: 'money', reminders: 'money', reports: 'money', coupons: 'money', rates: 'rates',
+  social: 'marketing', campaigns: 'marketing', content: 'marketing', web: 'web', audit: 'audit' };
+/** May the signed-in person open this page? (null level = no system role: the old access rules apply) */
+const areaOK = v => { const a = VIEW_AREA[v]; if (!a) return true; const lv = permLevel(store.me, a); if (lv) return lv !== 'none'; return a === 'audit' ? A() === 'admin' : true; };
 const ctx = () => ({ lists: M.lists, staffNames: M.staffNames(), readOnly: false });
 const initials = n => esc(String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
 const ago = iso => { if (!iso) return 'not saved yet'; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' days ago'; };
@@ -76,9 +84,9 @@ applyTheme();
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
-const navOK = n => n[3] === 'admin' ? A() === 'admin' : n[3] !== 'money' || money();
+const navOK = n => (n[3] === 'admin' ? A() === 'admin' : (n[3] !== 'money' || (VIEW_AREA[n[0]] === 'web' && permLevel(store.me, 'web') ? true : money()))) && areaOK(n[0]);
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
 function fromHash() {
   const h = location.hash.replace(/^#/, '');
@@ -209,9 +217,9 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
-  $('main').innerHTML = V();
+  $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
   if (V.after) V.after();
   motion($('main'), fresh); hero($('main'));
@@ -469,7 +477,7 @@ function home() {
   const myTasks = M.L('task').filter(x => !taskDone(x) && (A() !== 'staff' || isMine(x, me.name))).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
   const special = specialDays(M.L('client'), M.L('date'), t, S.specialDays);
   const cold = M.L('client').filter(c => c.active !== 'Inactive').map(c => ({ c, s: M.stats(c, t) })).filter(x => x.s.since !== null && x.s.since >= S.notContacted).sort((a, b) => b.s.since - a.s.since);
-  const activity = [...store.rows.values()].filter(r => r.updated_at && !r.deleted && r.kind !== 'notif' && canRead(A(), r.kind)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
+  const activity = [...store.rows.values()].filter(r => r.updated_at && !r.deleted && r.kind !== 'notif' && canRead(A(), r.kind, PM())).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
   const hr = new Date().getHours(), hi = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const staffLoad = M.staffNames().map(n => ({ n, jobs: openJobs.filter(j => [j.photog, j.videog, j.editor].includes(n)).length, tasks: M.L('task').filter(x => isMine(x, n) && !taskDone(x)).length })).filter(x => x.jobs || x.tasks);
 
@@ -1960,7 +1968,8 @@ function giftWire() {
   };
 }
 
-const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are for the admin and secretary.</p></div>`;
+const noAccess = () => `<div class="card"><h1>Not available</h1><p class="sub">Money pages are only for people whose role includes money.</p></div>`;
+const noRole = () => `<div class="card"><h1>Not available</h1><p class="sub">Your role doesn't include this page. Ask an administrator if you need it.</p></div>`;
 
 /* ---------- quote link the client accepts online (#quote/<booking id>) ---------- */
 function quoteSnap(d) {
@@ -4155,14 +4164,21 @@ function reports() {
    Team, rates, settings, more
    ========================================================== */
 const teamLink = () => location.origin + location.pathname + '#staff';
+const LV = { edit: ['Can change', 'c-green'], view: ['View only', 'c-blue'], none: ['Hidden', 'c-grey'] };
+const amSuper = () => !!(store.me && store.me.srole === 'Super Administrator');
+const roleLabel = s => s.srole || ({ admin: 'Admin', secretary: 'Secretary', staff: 'Staff' }[s.access] + ' (no role yet)');
+const customised = s => { const r = roleOf(s.srole); return !!(r && r[1] !== 'admin' && PERM_AREAS.some(([k]) => (s.perms || {})[k] && (s.perms || {})[k] !== r[2][k])); };
 function team() {
   const admin = A() === 'admin';
-  return `<div class="ph"><div><h1>Team</h1><p class="sub">Who can sign in, and what they can see</p></div>${admin ? `<button class="btn pri" id="addst">${ic('plus')}Team member</button>` : ''}</div>
+  return `<div class="ph"><div><h1>Team</h1><p class="sub">Who can sign in, their role, and what they can see and change</p></div>${admin ? `<button class="btn pri" id="addst">${ic('plus')}Team member</button>` : ''}</div>
     <section class="card mb"><div class="list">${store.staff.map(s => `<div class="li"><div class="av">${initials(s.name)}</div><div class="m"><b>${esc(s.name)}</b><small>${esc([s.code, s.role, s.phone, s.email].filter(Boolean).join(' · '))}</small></div>
-      <div class="r">${chip(s.access === 'admin' ? 'c-purple' : s.access === 'secretary' ? 'c-blue' : 'c-grey', s.access)}${!s.active ? chip('c-grey', 'inactive') : s.user_id ? '<small style="color:var(--green)">Can sign in</small>' : '<small>No login yet</small>'}
+      <div class="r">${chip(s.access === 'admin' ? 'c-purple' : s.access === 'secretary' ? 'c-blue' : 'c-grey', roleLabel(s))}${customised(s) ? chip('c-amber', 'custom') : ''}${!s.active ? chip('c-grey', 'inactive') : s.user_id ? '<small style="color:var(--green)">Can sign in</small>' : '<small>No login yet</small>'}
       ${admin ? `<span class="row"><button class="btn sm" data-st="${s.id}">Edit</button>${!s.user_id && s.active ? `<button class="btn sm pri" data-login="${s.id}">Create login</button>` : ''}</span>` : ''}</div></div>`).join('')}</div></section>
     ${admin ? card('Team sign-in link', `<p class="sub" style="margin:0 0 8px">Send this to your team. It is not shown anywhere on your public website: visitors only ever see the website.</p><div class="row" style="gap:8px;flex-wrap:wrap"><input readonly value="${esc(teamLink())}" style="flex:1;min-width:220px" aria-label="Team sign-in link"><button class="btn" id="tlcopy">${ic('copy')}Copy</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Sign in to jOsei Studio here: ' + teamLink())}">${ic('wa')}WhatsApp</a></div>`) : ''}
-    ${card('What each role can do', `<dl class="kv" style="grid-template-columns:auto 1fr"><dt><b>Admin</b></dt><dd style="text-align:left">Everything, including rates, settings, the team and deleting.</dd><dt><b>Secretary</b></dt><dd style="text-align:left">Everything except changing rates, settings and the team. Sees money.</dd><dt><b>Staff</b></dt><dd style="text-align:left">Bookings, jobs, tasks, follow-ups, appointments and gear. Can add clients. Never sees payments, expenses or reports.</dd></dl>`)}`;
+    ${card('Roles', `<p class="sub mb">Each person gets a role, which sets what they can see and change. An administrator can adjust it for one person (Edit → Permissions). Everyone always sees their own tasks, notifications and duty roster.</p>
+      <div class="tw"><table class="ptbl"><thead><tr><th>Role</th>${PERM_AREAS.map(([k, l]) => `<th title="${esc(l)}">${esc(l.split(/[,:]/)[0])}</th>`).join('')}</tr></thead><tbody>
+      ${STAFF_ROLES.map(([n, , p, d]) => `<tr><td><b>${esc(n)}</b><small>${esc(d)}</small></td>${PERM_AREAS.map(([k]) => `<td><i class="pdot ${p[k]}" title="${LV[p[k]][0]}"></i></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="leg" style="margin-top:6px"><span><i class="pdot edit"></i>Can change</span><span><i class="pdot view"></i>View only</span><span><i class="pdot none"></i>Hidden</span></div>`)}`;
 }
 team.after = () => {
   const a = $('addst'); if (a) a.onclick = () => staffSheet(null);
@@ -4171,22 +4187,114 @@ team.after = () => {
   document.querySelectorAll('[data-login]').forEach(b => b.onclick = () => loginSheet(store.staff.find(s => s.id === b.dataset.login)));
 };
 function staffSheet(s) {
-  const L = M.lists, F = [['name', 'Full name', 'text', { req: 1 }], ['code', 'Staff ID', 'text', { def: 'ST-' + String(store.staff.length + 1).padStart(2, '0') }], ['role', 'Role', 'list:Staff Roles'], ['access', 'Access', 'select', { options: [['admin', 'Admin'], ['secretary', 'Secretary'], ['staff', 'Staff']], def: 'staff' }],
+  const L = M.lists, F = [['name', 'Full name', 'text', { req: 1 }], ['code', 'Staff ID', 'text', { def: 'ST-' + String(store.staff.length + 1).padStart(2, '0') }], ['role', 'Job title', 'list:Staff Roles', { hint: 'Shown on the team list, e.g. Creative Director' }],
     ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['resp', 'Responsibilities', 'area', { wide: 1 }], ['active', 'Active', 'select', { options: [['true', 'Active'], ['false', 'Inactive']], def: 'true' }]];
   const v = s ? { ...s, active: String(s.active) } : {};
-  open(`<div class="sh"><h2>${s ? 'Edit ' + esc(s.name) : 'New team member'}</h2><button class="x" data-close aria-label="Close">×</button></div>
+  const lockedSuper = s && s.srole === 'Super Administrator' && !amSuper();
+  if (lockedSuper) return toast('Only a Super Administrator can change a Super Administrator.', 'error');
+  let role = s ? s.srole || '' : 'Freelancer', perms = { ...((s && s.perms) || {}) };
+  const roleOpts = STAFF_ROLES.filter(r => r[0] !== 'Super Administrator' || amSuper());
+  const grid = () => {
+    const r = roleOf(role);
+    if (!r) return `<p class="hint">No role yet: the old access level applies (${esc((s && s.access) || 'staff')}). Pick a role to set exactly what they can see and change.</p>`;
+    if (r[1] === 'admin') return `<p class="hint">${esc(r[0])}: everything, including the team and settings.</p>`;
+    return `<div class="list">${PERM_AREAS.map(([k, l]) => { const cur = perms[k] || r[2][k]; return `<div class="li"><div class="m"><b>${esc(l)}</b>${cur !== r[2][k] ? '<small style="color:var(--amber, #b7791f)">changed from the role</small>' : ''}</div>
+      <div class="seg" role="group" style="min-width:290px">${['none', 'view', 'edit'].map(x => `<button type="button" data-pa="${k}:${x}" aria-pressed="${cur === x}">${LV[x][0]}</button>`).join('')}</div></div>`; }).join('')}</div>
+      <button type="button" class="btn sm" id="preset" style="margin-top:8px">Reset to the ${esc(r[0])} role</button>`;
+  };
+  open(`<div class="sh"><h2>${s ? 'Edit ' + esc(s.name) : 'New team member'}</h2>${s && A() === 'admin' ? `<button class="btn sm" id="sthist" style="margin-left:auto;margin-right:8px">${ic('eye')}History</button>` : ''}<button class="x" data-close aria-label="Close">×</button></div>
     <form class="form" id="sf">${F.map(f => field(f, v[f[0]], { lists: L, staffNames: [] })).join('')}</form>
+    <section class="card mb" style="margin-top:12px"><h2>Role and permissions</h2>
+      <label class="fld"><span>Role</span><select id="srole"><option value="">No role (old access level)</option>${roleOpts.map(r => `<option${r[0] === role ? ' selected' : ''}>${esc(r[0])}</option>`).join('')}</select></label>
+      <p class="hint" id="rdesc" style="margin:6px 0 10px"></p><div id="pgrid"></div></section>
     <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="ss">Save</button></div>`, sh => {
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const sh2 = $('sthist'); if (sh2) sh2.onclick = () => auditSheet(String(s.id), s.name, 'staff');
+    const paint = () => {
+      const r = roleOf(role); $('rdesc').textContent = r ? r[3] : '';
+      $('pgrid').innerHTML = grid();
+      sh.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { const [k, x] = b.dataset.pa.split(':'); perms[k] = x; paint(); });
+      const rs = $('preset'); if (rs) rs.onclick = () => { perms = {}; paint(); };
+    };
+    $('srole').onchange = e => { role = e.target.value; perms = {}; paint(); };
+    paint();
     $('ss').onclick = async () => {
       const d = readForm($('sf'), F); if (!d.name) return toast('Name is needed', 'error');
       d.active = d.active !== 'false';
       if (s) d.id = s.id;
+      const r = roleOf(role);
+      d.srole = r ? r[0] : null;
+      d.access = r ? r[1] : (s ? s.access : 'staff');
+      d.perms = r ? Object.fromEntries(PERM_AREAS.map(([k]) => [k, r[1] === 'admin' ? 'edit' : perms[k] || r[2][k]])) : {};
       if (s && s.user_id === store.user.id && d.access !== 'admin') return toast("You can't remove your own admin access.", 'error');
-      try { await store.saveStaff(d); close(); toast('Saved', 'ok'); } catch (e) { toast(e.message, 'error'); }
+      try { await store.saveStaff(d); close(); toast('Saved', 'ok'); } catch (e) { toast(/Super Administrator/.test(e.message) ? e.message : e.message, 'error'); }
     };
   });
 }
+
+/* ---------- audit log: who changed what, and when (written by the database itself) ---------- */
+const ACT = { add: ['Added', 'c-green'], edit: ['Changed', 'c-blue'], delete: ['Deleted', 'c-red'], restore: ['Restored', 'c-purple'], erase: ['Erased for good', 'c-red'] };
+const fieldLabel = (kind, k) => { if (k.startsWith('system.')) return 'Settings: ' + k.slice(7); const f = (FORMS[kind] || []).find(x => x[0] === k); return f ? f[1] : k; };
+const auditVal = v => v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 160) : String(v).slice(0, 160);
+const recTitle = a => { if (a.tbl === 'staff') { const p = store.staff.find(x => String(x.id) === a.row_id); return p ? p.name : 'Team member'; } if (a.tbl === 'settings') return 'Settings'; const r = M.get(a.row_id); return r ? [r.code, r.name || r.title || r.task || (r.client && M.get(r.client) ? M.get(r.client).name : '')].filter(Boolean).join(' ') : a.row_id; };
+const kindLabel = a => a.tbl === 'staff' ? 'Team' : a.tbl === 'settings' ? 'Settings' : (KINDS[a.kind] ? KINDS[a.kind][2] : a.kind);
+const auditLi = (a, showRec = true) => {
+  const ch = Object.entries(a.changes || {}).filter(([k]) => !['code'].includes(k) || a.action !== 'add');
+  const lines = a.action === 'add' ? ch.filter(([, [, b]]) => b !== '' && b !== null).slice(0, 6).map(([k, [, b]]) => `<li><b>${esc(fieldLabel(a.kind, k))}</b>: ${esc(auditVal(b))}</li>`)
+    : ch.slice(0, 12).map(([k, [o, n]]) => `<li><b>${esc(fieldLabel(a.kind, k))}</b>: ${esc(auditVal(o))} → ${esc(auditVal(n))}</li>`);
+  return `<div class="li aud"><div class="m"><div class="row" style="gap:6px;flex-wrap:wrap">${chip(ACT[a.action] ? ACT[a.action][1] : 'c-grey', ACT[a.action] ? ACT[a.action][0] : a.action)}${showRec ? `<b ${a.tbl === 'rows' && M.get(a.row_id) ? `data-open="${esc(a.row_id)}" style="cursor:pointer;text-decoration:underline"` : ''}>${esc(kindLabel(a))}: ${esc(recTitle(a))}</b>` : ''}</div>
+    <small>${esc(a.who || '')} · ${esc(new Date(a.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small>
+    ${lines.length ? `<ul class="audl">${lines.join('')}${ch.length > lines.length ? `<li class="hint">and ${ch.length - lines.length} more</li>` : ''}</ul>` : ''}</div></div>`;
+};
+async function auditFetch(f = {}) {
+  let q = store.sb.from('studio_audit').select('*').order('at', { ascending: false }).limit(f.limit || 200);
+  if (f.row) q = q.eq('row_id', f.row);
+  if (f.who) q = q.eq('who', f.who);
+  if (f.kind) q = f.kind === 'staff' || f.kind === 'settings' ? q.eq('tbl', f.kind) : q.eq('kind', f.kind);
+  if (f.act) q = q.eq('action', f.act);
+  if (f.from) q = q.gte('at', f.from + 'T00:00:00Z');
+  if (f.to) q = q.lte('at', f.to + 'T23:59:59Z');
+  const { data, error } = await q;
+  if (error) throw error;
+  return data || [];
+}
+function auditView() {
+  const f = tabs.aud || {};
+  const kinds = [['', 'Everything'], ['staff', 'Team'], ['settings', 'Settings'], ...Object.entries(KINDS).filter(([k]) => k !== 'notif').map(([k, v]) => [k, v[2]])];
+  return `<div class="ph"><div><h1>Audit log</h1><p class="sub">Who did what, what changed, and when. Kept for two years; nobody can change it.</p></div></div>
+    <section class="card mb"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="fld"><span>Person</span><select id="auw"><option value="">Everyone</option>${[...store.staff.map(s => s.name), 'Website / automatic'].map(n => `<option${f.who === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="fld"><span>What</span><select id="auk">${kinds.map(([k, l]) => `<option value="${k}"${(f.kind || '') === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Action</span><select id="aua"><option value="">Any</option>${Object.entries(ACT).map(([k, [l]]) => `<option value="${k}"${f.act === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="fld"><span>From</span><input type="date" id="auf" value="${esc(f.from || '')}"></label>
+      <label class="fld"><span>To</span><input type="date" id="aut" value="${esc(f.to || '')}"></label>
+    </div></section>
+    <section class="card"><div class="list" id="aul"><p class="empty">Loading…</p></div></section>`;
+}
+auditView.after = async () => {
+  const f = tabs.aud || {};
+  const set = (k, v) => { tabs.aud = { ...(tabs.aud || {}), [k]: v }; render(); };
+  [['auw', 'who'], ['auk', 'kind'], ['aua', 'act'], ['auf', 'from'], ['aut', 'to']].forEach(([id, k]) => { $(id).onchange = e => set(k, e.target.value); });
+  const el = $('aul');
+  try {
+    const list = await auditFetch(f);
+    if (!$('aul')) return;
+    el.innerHTML = list.length ? list.map(a => auditLi(a)).join('') + (list.length >= 200 ? '<p class="hint" style="padding:8px">Showing the latest 200. Narrow it down with the filters above.</p>' : '') : '<p class="empty">Nothing recorded for this choice yet. Changes made from now on show here.</p>';
+    wire(el);
+  } catch (e) { el.innerHTML = `<p class="empty">${esc(/permission|denied|policy/i.test(e.message) ? 'Your role cannot see the audit log.' : e.message)}</p>`; }
+};
+/** One record's history, from its edit form. */
+async function auditSheet(id, title, tbl) {
+  open(`<div class="sh"><h2>History: ${esc(title || '')}</h2><button class="x" data-close aria-label="Close">×</button></div><div class="list" id="ahl"><p class="empty">Loading…</p></div>`, async sh => {
+    wire(sh);
+    try {
+      const list = await auditFetch({ row: id, limit: 100 });
+      const el = $('ahl'); if (!el) return;
+      el.innerHTML = list.length ? list.map(a => auditLi(a, false)).join('') : `<p class="empty">No changes recorded yet. ${tbl === 'staff' ? '' : 'The log started with phase 7, so older changes are not in it.'}</p>`;
+    } catch (e) { const el = $('ahl'); if (el) el.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+  });
+}
+
 function loginSheet(s) {
   open(`<div class="sh"><h2>Create a login for ${esc(s.name)}</h2><button class="x" data-close aria-label="Close">×</button></div>
     <p class="sub mb">They sign in with this email and password, then can change the password under Settings. Pick a temporary password and tell them in person or by phone.</p>
@@ -4846,7 +4954,7 @@ function edit(kind, id, preset = {}, after) {
   if (kind === 'checkout' && !id) return moveOut({ items: preset.equip ? [preset.equip] : [] });
   if (!FORMS[kind]) return;
   const rec = id ? M.get(id) : null, isNew = !rec;
-  if (!can(kind, isNew) && !(rec && canRead(A(), kind))) return toast("Your role can't do that.", 'error');
+  if (!can(kind, isNew) && !(rec && canRead(A(), kind, PM()))) return toast("Your role can't do that.", 'error');
   const ro = !can(kind, isNew);
   const v = { ...(rec || {}), ...preset };
   if (isNew && kind === 'payment' && !v.date) v.date = today();
@@ -4864,7 +4972,7 @@ function edit(kind, id, preset = {}, after) {
   const DP = [['d_amount', 'Deposit received now (GH₵)', 'money', { hint: 'Leave empty if nothing was paid yet' }], ['d_method', 'Method', 'list:Payment Methods', { def: 'MoMo' }], ['d_ref', 'Reference / MoMo ID']];
   const title = `${isNew ? 'New' : ro ? '' : 'Edit'} ${KINDS[kind][2].toLowerCase()}${rec && rec.code ? ' ' + rec.code : ''}`.trim();
   const cap = title[0].toUpperCase() + title.slice(1);
-  open(`<div class="sh"><h2>${esc(cap)}</h2><button class="x" data-close aria-label="Close">×</button></div>
+  open(`<div class="sh"><h2>${esc(cap)}</h2>${rec && areaOK('audit') && (A() === 'admin' || permLevel(store.me, 'audit')) ? `<button class="btn sm" id="ehist" style="margin-left:auto;margin-right:8px">${ic('eye')}History</button>` : ''}<button class="x" data-close aria-label="Close">×</button></div>
     ${newClient ? `<div class="seg mb" role="group" aria-label="Client"><button type="button" data-cm="old" aria-pressed="true">Existing client</button><button type="button" data-cm="new" aria-pressed="false">New client</button></div>` : ''}
     <form class="form" id="ef" novalidate>
       ${newClient ? `<div class="form" id="ncf" hidden style="grid-column:1/-1">${NC.map(f => field(f, preset['_c' + f[0].slice(2)] || undefined, c)).join('')}<p class="hint" id="pmatch" style="grid-column:1/-1"></p></div>` : ''}
@@ -4875,6 +4983,7 @@ function edit(kind, id, preset = {}, after) {
     </form>
     <div class="fa">${rec && ['admin', 'secretary'].includes(A()) ? `<button class="btn del l" id="del">Delete</button>` : ''}${kind === 'rate' && rec && rec.key && !rec.ctype && !ro ? `<button class="btn l" id="rtype" title="Give Corporate, NGO, church… clients their own price for this">Price for a client type</button>` : ''}${rec && rec._at ? `<span class="hint l" style="align-self:center">Changed ${ago(rec._at)}${rec._by ? ' by ' + esc(store.who(rec._by)) : ''}</span>` : ''}
       <button class="btn" data-close>Cancel</button>${ro ? '' : `<button class="btn pri" id="sv">Save</button>`}</div>`, sh => {
+    const eh = $('ehist'); if (eh) eh.onclick = () => auditSheet(id, cap);
     sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
     const form = $('ef');
     let mode = 'old';
