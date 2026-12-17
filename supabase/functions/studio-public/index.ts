@@ -6,7 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -276,7 +276,7 @@ async function waSend(num: string, msg: Record<string, any>, by: string, ref = '
   const j = await graph(`/${WA_PHONE_ID}/messages`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, ...body }) });
   const waid = j?.messages?.[0]?.id || null, at = new Date().toISOString();
   await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', waid, type, body: text, media: msg.media ? { id: msg.media.id, mime: clean(msg.media.mime, 80), name: clean(msg.media.name, 120) } : null, status: 'sent', by, ref: clean(ref, 80) || null, at });
-  await waSave(conv.id, { lastAt: at, last: (type === 'text' ? '' : type === 'template' ? '📋 ' : '📎 ') + text.slice(0, 120), lastDir: 'out' });
+  await waSave(conv.id, { lastAt: at, last: (type === 'text' ? '' : type === 'template' ? '📋 ' : '📎 ') + text.slice(0, 120), lastDir: 'out', lastOut: at });
   return waid;
 }
 
@@ -512,6 +512,8 @@ async function waHook(ev: any) {
       const conv = await waConv(num, name);
       const c = conv.c || {}, at = new Date().toISOString();
       const patch: Record<string, unknown> = { lastIn: at, lastAt: at, last: (media ? '📎 ' : '') + (text || t).slice(0, 120), lastDir: 'in', unread: (+c.unread || 0) + 1, ...(name && !c.name ? { name } : {}) };
+      // what they asked for (prices, a date, how to pay…) feeds the contact's category and score in All Contacts
+      if (text) { const sg = chatSignals([...(c.lastOut ? [{ at: c.lastOut, from: 'us' }] : []), { at, t: text, from: 'them' }]); if (Object.keys(sg).length) patch.sig = { ...(c.sig || {}), ...sg }; }
       if (t === 'text' && WA_STOP.test(text)) { patch.optout = at; }
       if (t === 'text' && WA_START.test(text)) { patch.optout = ''; }
       await waSave(conv.id, patch);

@@ -12,6 +12,7 @@ import { loyalty, bookingMoney, todayISO, addDays, okDate, num, sum, daysBetween
 import { docData, docHTML, docText, printDoc, contractHTML } from './docs.js';
 import { glance, periodReport, periodOf } from './overview.js';
 import { downloadXlsx } from './xlsx.js';
+import { parseCsv, parseXlsx, parseVcf, parseWaChat, chatFromZip, guessCols, hasHead, rowsToContacts, COLS } from './importers.js';
 import { publicPage, PUBLIC_RE, starsHTML, reviewCard, RV_THEMES, api as publicApi } from './book.js';
 import QRCode from 'qrcode';
 import { GTHEMES, STARTER_PRESETS, GCOVERS, GFONTS, GCOLORS, GGRIDS, FONT_FACE } from './gthemes.js';
@@ -28,7 +29,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -65,7 +66,7 @@ const PM = () => (store.me && store.me.perms) || {};
 const money = () => seesMoney(A(), PM());
 const can = (k, isNew) => canWrite(A(), k, isNew, PM());
 // which permission area each page belongs to (pages not listed are open to everyone on the team)
-const VIEW_AREA = { whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
+const VIEW_AREA = { crm: 'clients', whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
   work: 'jobs', job: 'jobs', equipment: 'gear', cards: 'cards', gallery: 'gallery', gal: 'gallery', orders: 'gallery', visitors: 'gallery', psearch: 'gallery',
   invoices: 'money', payments: 'money', expenses: 'money', reminders: 'money', reports: 'money', coupons: 'money', rates: 'rates',
   social: 'marketing', campaigns: 'marketing', content: 'marketing', web: 'web', audit: 'audit' };
@@ -84,11 +85,13 @@ applyTheme();
 
 /* ---------- navigation ---------- */
 const NAV = [
-  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['web', 'Website visitors', 'chart', 'money'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
-  ['followups', 'Follow-ups', 'follow', null], ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
-  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['campaigns', 'Campaigns', 'bell', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['breport', 'Business report', 'chart', 'office'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
+  ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'],
+  ['#crm', 'CRM & Follow-Ups'], ['crm', 'All Contacts', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['followups', 'Follow-ups', 'follow', null], ['campaigns', 'Campaigns', 'bell', 'money'], ['web', 'Website visitors', 'chart', 'money'],
+  ['#studio', 'Studio'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
+  ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
+  ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['breport', 'Business report', 'chart', 'office'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
 ];
-const navOK = n => (n[3] === 'office' ? A() !== 'staff' || Object.keys(PM()).length > 0 : n[3] === 'admin' ? A() === 'admin' : (n[3] !== 'money' || (VIEW_AREA[n[0]] === 'web' && permLevel(store.me, 'web') ? true : money()))) && areaOK(n[0]);
+const navOK = n => n[0][0] === '#' ? true : (n[3] === 'office' ? A() !== 'staff' || Object.keys(PM()).length > 0 : n[3] === 'admin' ? A() === 'admin' : (n[3] !== 'money' || (VIEW_AREA[n[0]] === 'web' && permLevel(store.me, 'web') ? true : money()))) && areaOK(n[0]);
 function go(v, a = '') { location.hash = a ? `${v}/${a}` : v; }
 function fromHash() {
   const h = location.hash.replace(/^#/, '');
@@ -189,7 +192,8 @@ function chrome() {
   if (!$('snav')) return;
   const cur = { booking: 'bookings', client: 'clients', job: 'work', tasks: 'work', appts: 'calendar', dates: 'followups', rates: 'settings', more: 'more' }[view] || view;
   const att = attention();
-  $('snav').innerHTML = NAV.filter(navOK).map(([v, l, i]) => `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'mytasks' && att.mytasks ? `<span class="cnt">${att.mytasks}</span>` : ''}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}${v === 'reminders' && att.inst.length ? `<span class="cnt">${att.inst.length}</span>` : ''}</button>`).join('');
+  const shownNav = NAV.filter(navOK).filter((n, i, a) => n[0][0] !== '#' || (a[i + 1] && a[i + 1][0][0] !== '#'));
+  $('snav').innerHTML = shownNav.map(([v, l, i]) => v[0] === '#' ? `<div class="navh">${esc(l)}</div>` : `<button data-go="${v}"${cur === v ? ' aria-current="page"' : ''}>${ic(i)}${l}${v === 'mytasks' && att.mytasks ? `<span class="cnt">${att.mytasks}</span>` : ''}${v === 'followups' && att.fu ? `<span class="cnt">${att.fu}</span>` : ''}${v === 'orders' && att.ord ? `<span class="cnt">${att.ord}</span>` : ''}${v === 'reminders' && att.inst.length ? `<span class="cnt">${att.inst.length}</span>` : ''}</button>`).join('');
   const me = store.me;
   $('me').innerHTML = me ? `<div class="av">${initials(me.name)}</div><div><b>${esc(me.name)}</b><small>${esc(me.role || me.access)}</small></div><button id="so" aria-label="Sign out" title="Sign out">${ic('logout')}</button>` : '';
   $('bnav').innerHTML = [['home', 'Home', 'home'], ['bookings', 'Bookings', 'book'], ['+', '', 'plus'], ['work', 'Work', 'work'], ['more', 'More', 'more']]
@@ -220,7 +224,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { crm: crmView, breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
@@ -749,6 +753,7 @@ function clientView() {
   const yes = v => v ? `<b class="${/^yes/i.test(v) ? 'ok' : /^no/i.test(v) ? 'no' : ''}">${esc(v)}</b>` : '<b>Not asked</b>';
   return `<div class="ph"><div><button class="more" data-go="clients">← Clients</button></div><div class="row">${chip(s.tier.includes('VIP') ? 'c-purple' : 'c-blue', s.tier)}${c.acct ? chip('c-green', `🌐 Website account (${esc(String(c.acct).split(',').map(x => x === 'google' ? 'Google' : 'phone').join(' + '))})`) : ''}${can('client') || c.ptok ? `<button class="btn" id="cportal" data-cid="${c.id}">${ic('link')}Client portal</button>` : ''}${ed ? `<button class="btn" data-edit="${c.id}">${ic('edit')}Edit</button>` : ''}</div></div>
     ${leadBox(c)}
+    ${(() => { const r = crmList().find(x => x.c.id === c.id); return r ? `<button class="crmline mb" data-crmone="${c.id}"><span class="crme">${crmCat(r.x.cat, crmCustom())[1]}</span><span><b>${esc(crmCat(r.x.cat, crmCustom())[2])}</b> · score ${r.x.score}/100, ${esc(r.x.band.toLowerCase())}<small>${esc(r.x.why[0] || agoTxt(r.x.days))}</small></span></button>` : ''; })()}
     <div class="cpro mb">
       <section class="card cpcard">
         <div class="cphd"><h2>Profile details</h2><small class="sub">${esc(c.code)}</small></div>
@@ -814,6 +819,7 @@ function loyaltyWire() {
   };
 }
 clientView.after = () => {
+  document.querySelectorAll("[data-crmone]").forEach(b => b.onclick = () => crmSheet(b.dataset.crmone));
   loyaltyWire();
   { const lc = M.client(arg); if (lc) leadBoxWire(lc); }
   const cp = $('cportal'); if (cp) cp.onclick = () => portalSheet(cp.dataset.cid);
@@ -5144,9 +5150,303 @@ function passwordSheet() {
   });
 }
 function more() {
-  const items = NAV.filter(navOK).filter(n => !['home', 'bookings', 'work'].includes(n[0])).concat([['dates', 'Important dates', 'gift'], ['appts', 'Appointments', 'clock']]);
+  const items = NAV.filter(navOK).filter(n => n[0][0] !== '#').filter(n => !['home', 'bookings', 'work'].includes(n[0])).concat([['dates', 'Important dates', 'gift'], ['appts', 'Appointments', 'clock']]);
   const cols = ['i-purple', 'i-blue', 'i-green', 'i-gold', 'i-red', 'i-navy'];
   return `<div class="ph"><h1>More</h1></div><div class="quick">${items.map((n, i) => `<button data-go="${n[0]}"><span class="ico ${cols[i % cols.length]}">${ic(n[2])}</span>${n[1]}</button>`).join('')}</div>`;
+}
+
+/* ==========================================================
+   CRM & Follow-Ups → All Contacts: every client and imported contact with a category, a 0–100 opportunity score
+   and the reasons; duplicates and merging; importing CSV, Excel, phone contact cards and exported WhatsApp chats.
+   ========================================================== */
+const CRM_S = () => ({ ...CRM_DEF, ...((M.S.crm) || {}) });
+const crmCustom = () => (CRM_S().cats || []).filter(x => x && x.name);
+let crmMemo = { v: -1, t: '', list: [] };
+/** Every contact with its category and score (worked out once per change of the data). */
+function crmList() {
+  const t = today();
+  if (crmMemo.v === store.ver && crmMemo.t === t) return crmMemo.list;
+  const bk = new Map(); M.L('booking').forEach(b => { const a = bk.get(b.client) || []; a.push(b); bk.set(b.client, a); });
+  const conv = new Map(); M.L('waconv').forEach(w => { if (w.client) conv.set(w.client, w); const n = waNumOf(w.phone || String(w.id).replace(/^wc-/, '')); if (n) conv.set('n' + n, w); });
+  const S = CRM_S();
+  const list = M.L('client').map(c => {
+    const bks = bk.get(c.id) || [], st = M.stats(c, t);
+    const owedNow = bks.filter(b => LIVE.includes(b.status) && okDate(b.sdate) && b.sdate <= t).reduce((s, b) => s + Math.max(0, M.money(b).balance), 0);
+    const w = conv.get(c.id) || conv.get('n' + waNumOf(c.wa || c.phone)) || null;
+    const x = crmOf(c, { bks, st, owedNow, conv: w, today: t, S });
+    x.est = x.open ? bks.filter(b => EARLY.includes(b.status)).reduce((s, b) => s + M.money(b).total, 0) : 0;
+    return { c, x, st, owedNow };
+  });
+  crmMemo = { v: store.ver, t, list };
+  return list;
+}
+const crmBadge = k => { const [, e, l] = crmCat(k, crmCustom()); return `<span class="crmb" title="${esc(l)}">${e} ${esc(l)}</span>`; };
+const scoreCls = s => s >= 80 ? 'c-red' : s >= 60 ? 'c-amber' : s >= 40 ? 'c-blue' : 'c-grey';
+const agoTxt = d => d == null ? 'no contact on record' : d <= 0 ? 'in touch today' : d === 1 ? 'last contact yesterday' : `last contact ${d} days ago`;
+function crmView() {
+  const all = crmList(), cf = tabs.crmc ?? 'all', q = (tabs.crmq || '').toLowerCase(), so = tabs.crms || 'score';
+  const cnt = k => all.filter(r => r.x.cat === k).length;
+  const cats = [...CRM_CATS.map(x => x[0]), ...crmCustom().map(x => x.name), ''];
+  let list = all.filter(r => (cf === 'all' || r.x.cat === cf) && (!q || `${r.c.name} ${r.c.phone} ${r.c.wa || ''} ${r.c.email || ''} ${r.c.org || ''} ${r.c.code}`.toLowerCase().includes(q)));
+  const by = { score: (a, b) => b.x.score - a.x.score || String(b.x.lastAt).localeCompare(String(a.x.lastAt)), recent: (a, b) => String(b.x.lastAt).localeCompare(String(a.x.lastAt)), silent: (a, b) => String(a.x.lastAt || '0').localeCompare(String(b.x.lastAt || '0')), name: (a, b) => String(a.c.name).localeCompare(String(b.c.name)) };
+  list = list.sort(by[so] || by.score);
+  const shown = list.slice(0, tabs.crmn || 150), dups = crmDupList().length, ed = can('client');
+  const hot = all.filter(r => ['hot', 'pending', 'warm'].includes(r.x.cat)).length;
+  return `<div class="ph"><div><h1>All Contacts</h1><p class="sub">${all.length} contacts · ${hot} hot, pending or warm${money() ? ` · open quotes worth ${fmt(all.reduce((s, r) => s + r.x.est, 0))}` : ''}</p></div>
+    <div class="row" style="flex-wrap:wrap">${ed ? `<button class="btn" id="crmimp">${ic('up')}Import</button><button class="btn" id="crmdup">${ic('users')}Duplicates${dups ? ` <span class="cnt">${dups}</span>` : ''}</button>` : ''}<button class="btn" id="crmexp">${ic('out')}Excel</button>${A() === 'admin' ? `<button class="btn" id="crmset">${ic('set')}</button>` : ''}${can('client', true) ? `<button class="btn pri" data-new="client">${ic('plus')}Contact</button>` : ''}</div></div>
+    <div class="crmchips"><button data-crmc="all"${cf === 'all' ? ' aria-pressed="true"' : ''}>All <b>${all.length}</b></button>${cats.map(k => { const [, e, l] = crmCat(k, crmCustom()), n = cnt(k); return n || cf === k || CRM_CATS.some(c => c[0] === k) ? `<button data-crmc="${esc(k)}"${cf === k ? ' aria-pressed="true"' : ''}${n ? '' : ' class="zero"'}>${e} ${esc(l)} <b>${n}</b></button>` : ''; }).join('')}</div>
+    <div class="row mb" style="gap:6px;flex-wrap:wrap"><input type="search" id="crmq" placeholder="Search name, phone, email, company…" value="${esc(tabs.crmq || '')}" style="max-width:280px">
+      <select id="crms" style="width:auto">${[['score', 'Highest score first'], ['recent', 'Most recent contact'], ['silent', 'Longest silent'], ['name', 'Name A–Z']].map(([v, l]) => `<option value="${v}"${v === so ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${cf !== 'all' ? `<p class="hint" style="margin-top:0">${esc(crmCat(cf, crmCustom())[3])}</p>` : ''}
+    <section class="card">${shown.length ? `<div class="list">${shown.map(({ c, x }) => `<button class="li" data-crm="${c.id}"><span class="crme">${crmCat(x.cat, crmCustom())[1]}</span><div class="m"><b>${esc(c.name || c.phone || 'No name')}${x.manual ? ' <small class="sub">(set by hand)</small>' : ''}</b>
+      <small>${esc([c.phone || c.email, crmCat(x.cat, crmCustom())[2], agoTxt(x.days)].filter(Boolean).join(' · '))}</small>${x.why[0] ? `<small>${esc(x.why[0])}</small>` : ''}</div>
+      <span class="score ${scoreCls(x.score)}" title="${esc(x.band)}">${x.score}</span></button>`).join('')}</div>
+      ${list.length > shown.length ? `<button class="btn" id="crmmore" style="margin-top:10px">Show ${Math.min(150, list.length - shown.length)} more (${list.length - shown.length} left)</button>` : ''}`
+      : `<p class="empty">${all.length ? 'No contacts match.' : 'No contacts yet. Add clients, or tap Import to bring in a contact list or an exported WhatsApp chat.'}</p>`}</section>
+    <p class="hint">Categories and scores are worked out from bookings, payments, quotations, lead stages and what clients wrote on WhatsApp (live chats once WhatsApp is connected, and chats you import). Score: ${SCORE_RULES.map(([, l, p]) => `${l.toLowerCase()} +${p}`).join(', ')}; points drop the longer there is no contact. Tap a contact to set a category by hand, see the reasons or record their consent.</p>`;
+}
+crmView.after = () => {
+  document.querySelectorAll('[data-crmc]').forEach(b => b.onclick = () => { tabs.crmc = b.dataset.crmc; tabs.crmn = 0; render(); });
+  const q = $('crmq'); if (q) q.onchange = () => { tabs.crmq = q.value; tabs.crmn = 0; render(); };
+  const s = $('crms'); if (s) s.onchange = () => { tabs.crms = s.value; render(); };
+  const mo = $('crmmore'); if (mo) mo.onclick = () => { tabs.crmn = (tabs.crmn || 150) + 150; render(); };
+  document.querySelectorAll('[data-crm]').forEach(b => b.onclick = () => crmSheet(b.dataset.crm));
+  const im = $('crmimp'); if (im) im.onclick = importSheet;
+  const du = $('crmdup'); if (du) du.onclick = dupSheet;
+  const ex = $('crmexp'); if (ex) ex.onclick = crmExport;
+  const se = $('crmset'); if (se) se.onclick = crmSetSheet;
+  document.querySelectorAll('[data-new]').forEach(b => b.onclick = () => edit(b.dataset.new));
+};
+function crmExport() {
+  const m = money(), rows = crmList().sort((a, b) => b.x.score - a.x.score);
+  const head = ['Code', 'Name', 'Phone', 'WhatsApp', 'Email', 'Company', 'Category', 'Score', 'Priority', 'Last contact', 'Messages agreed to', ...(m ? ['Spent (GH₵)', 'Owes (GH₵)', 'Open quotes (GH₵)'] : [])];
+  downloadXlsx([{ name: 'Contacts', bold: [0], widths: [10, 26, 16, 16, 26, 22, 20, 8, 20, 14, 22, 12, 12, 14], rows: [head, ...rows.map(({ c, x, st, owedNow }) => [c.code, c.name || '', c.phone || '', c.wa || '', c.email || '', c.org || '', crmCat(x.cat, crmCustom())[2], x.score, x.band, x.lastAt || '', c.updates || 'Not asked yet', ...(m ? [Math.round(st.spent || 0), Math.round(owedNow), Math.round(x.est)] : [])])] }], `jOsei contacts ${today()}.xlsx`);
+}
+
+/* ---------- one contact ---------- */
+function crmSheet(id) {
+  const r = crmList().find(x => x.c.id === id); if (!r) return;
+  const { c, x } = r, ed = can('client'), cus = crmCustom();
+  const wa = !x.dnc && M.wa(c, `Hello ${firstName(c)}, `);
+  const cons = (c.consents || []).slice().reverse();
+  const opts = [['', `Automatic: ${crmCat(x.auto, cus)[1]} ${crmCat(x.auto, cus)[2]}`], ...CRM_CATS.map(k => [k[0], `${k[1]} ${k[2]}`]), ...cus.map(k => [k.name, `${k.emoji || '🏷️'} ${k.name}`])];
+  open(`<div class="sh"><h2>${esc(c.name || c.phone || 'Contact')}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${esc([c.code, c.phone, c.email, c.org].filter(Boolean).join(' · '))}</p>
+    <div class="row mb" style="flex-wrap:wrap;gap:6px"><button class="btn sm" id="cropen">${ic('users')}Client page</button>${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a>` : ''}${c.phone && !x.dnc ? `<a class="btn sm" href="tel:${esc(c.phone)}">${ic('phone')}Call</a>` : ''}</div>
+    ${x.dnc ? '<p class="warnbox">🚫 Do not contact: they declined messages or wrote STOP. No offers or follow-ups go to them.</p>' : ''}
+    <div class="crmtop"><div><span class="score big ${scoreCls(x.score)}">${x.score}</span><small>${esc(x.band)}</small></div><div>${crmBadge(x.cat)}${x.also.filter(k => k !== x.cat).map(crmBadge).join('')}<small class="sub" style="display:block;margin-top:4px">${esc(agoTxt(x.days))}${x.lastAt ? ' (' + esc(dayLabel(x.lastAt)) + ')' : ''}</small></div></div>
+    <h3 class="mt">Why this score</h3><div class="list">${x.parts.length ? x.parts.map(([l, p]) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(l)}</b></div><b class="${p < 0 ? 'neg' : 'pos'}">${p > 0 ? '+' : ''}${p}</b></div>`).join('') : '<p class="empty">Nothing yet: no enquiry, quote, booking or message on record.</p>'}</div>
+    ${x.why.length ? `<h3 class="mt">From their messages and records</h3><ul class="crmwhy">${x.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul><p class="hint">These come from what they actually wrote or from your records, not from guesses.</p>` : ''}
+    ${ed ? `<form class="form" id="crf"><label class="fld wide"><span>Category</span><select name="cat">${opts.map(([v, l]) => `<option value="${esc(v)}"${(c.cat || '') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><small class="hint">Leave it on Automatic to let the app keep it up to date.</small></label>
+      <label class="fld"><span>Messages they agreed to</span><select name="updates">${[['', 'Not asked yet'], ['Yes', 'Yes: greetings, offers and updates'], ['Important only', 'Only important messages'], ['No', 'No messages']].map(([v, l]) => `<option value="${v}"${(c.updates || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="fld"><span>Do not contact</span><select name="dnc"><option value="">No</option><option value="Yes"${c.dnc === 'Yes' ? ' selected' : ''}>Yes: never message them</option></select></label>
+      <label class="fld wide"><span>How they told you (for the consent record)</span><input name="how" placeholder="e.g. Said yes on WhatsApp, ticked the box on the booking form"></label>
+      <div class="fa"><button class="btn pri">Save</button></div></form>` : ''}
+    <h3 class="mt">Consent record</h3>${cons.length ? `<div class="list">${cons.map(k => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(k.what === 'dnc' ? (k.v === 'Yes' ? 'Do not contact' : 'Contact allowed again') : 'Messages: ' + (k.v || 'Not asked yet'))}</b><small>${esc([dayLabel(String(k.at).slice(0, 10)), k.by, k.how].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>` : `<p class="empty">No consent recorded yet${c.updates ? ` (their record says: ${esc(c.updates)})` : ''}.</p>`}
+    ${c.chat ? `<h3 class="mt">Imported WhatsApp chat</h3><p class="sub">${c.chat.n} messages, ${esc(dayLabel(String(c.chat.first).slice(0, 10)))} to ${esc(dayLabel(String(c.chat.last).slice(0, 10)))}${c.chat.file ? ' · ' + esc(c.chat.file) : ''}</p><button class="btn sm" id="crchat">Read the chat</button>` : ''}
+    ${(c.merged || []).length ? `<h3 class="mt">Merged records</h3><p class="sub">${c.merged.map(m => esc(`${m.code} ${m.name}`.trim() + ' on ' + dayLabel(String(m.at).slice(0, 10)))).join('<br>')}</p>` : ''}`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('cropen').onclick = () => { close(); go('client', c.id); };
+    const ch = $('crchat'); if (ch) ch.onclick = () => chatSheet(c);
+    const f = $('crf'); if (f) f.onsubmit = e => {
+      e.preventDefault();
+      const at = new Date().toISOString(), by = (store.me ? store.me.name : ''), how = f.how.value.trim(), add = [];
+      if ((c.updates || '') !== f.updates.value) add.push({ at, by, what: 'updates', v: f.updates.value, how });
+      if ((c.dnc || '') !== f.dnc.value) add.push({ at, by, what: 'dnc', v: f.dnc.value, how });
+      M.save('client', c.id, { cat: f.cat.value, updates: f.updates.value, dnc: f.dnc.value, ...(f.dnc.value === 'Yes' ? { fuOff: 'Yes' } : {}), ...(add.length ? { consents: [...(c.consents || []), ...add] } : {}) });
+      toast('Saved', 'ok'); close(); render();
+    };
+  });
+}
+function chatSheet(c) {
+  const msgs = (c.chat && c.chat.msgs) || [];
+  open(`<div class="sh"><h2>Chat with ${esc(c.name || '')}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Imported from WhatsApp${msgs.length < c.chat.n ? ` · the last ${msgs.length} of ${c.chat.n} messages are kept` : ''}</p>
+    <div class="wachat" style="max-height:60vh;overflow:auto">${msgs.map(m => `<div class="wb ${m.from === 'us' ? 'out' : 'in'}"><div>${esc(m.t)}</div><small>${esc(String(m.at).slice(0, 16).replace('T', ' '))}</small></div>`).join('')}</div>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    const w = sh.querySelector('.wachat'); if (w) w.scrollTop = w.scrollHeight;
+  });
+}
+
+/* ---------- settings: when a lead counts as cold, a client as dormant or VIP, and your own categories ---------- */
+function crmSetSheet() {
+  const S = CRM_S(); let cats = crmCustom().map(x => ({ ...x }));
+  const paint = () => `<div class="sh"><h2>Contact categories</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <form class="form" id="csf">
+      <label class="fld"><span>A lead turns cold after (days without contact)</span><input name="coldDays" type="number" min="1" value="${S.coldDays}"></label>
+      <label class="fld"><span>A past client is dormant after (days)</span><input name="dormantDays" type="number" min="30" value="${S.dormantDays}"></label>
+      <label class="fld"><span>VIP: spent at least (GH₵)</span><input name="vipSpend" type="number" min="0" value="${S.vipSpend}"></label>
+      <label class="fld"><span>VIP: and at least (jobs)</span><input name="vipJobs" type="number" min="1" value="${S.vipJobs}"></label>
+      <label class="fld"><span>Loyal: at least (jobs)</span><input name="loyalJobs" type="number" min="2" value="${S.loyalJobs}"></label>
+      <label class="fld"><span>Hot lead: score of at least</span><input name="hotScore" type="number" min="1" max="100" value="${S.hotScore}"></label>
+      <div class="wide"><b>Your own categories</b><p class="hint">For groups you set by hand, e.g. “Church partners” or “Wedding planners”.</p>
+        ${cats.map((k, i) => `<div class="row" style="gap:6px;margin-top:6px"><input data-ce="${i}" value="${esc(k.emoji || '🏷️')}" style="width:56px" maxlength="4" aria-label="Emoji"><input data-cn="${i}" value="${esc(k.name)}" maxlength="40" aria-label="Name"><button type="button" class="btn sm" data-cr="${i}" aria-label="Remove">${ic('trash')}</button></div>`).join('')}
+        <button type="button" class="btn sm" id="csadd" style="margin-top:8px">${ic('plus')}Add a category</button></div>
+      <div class="fa"><button class="btn pri">Save</button></div></form>`;
+  const keep = sh => sh.querySelectorAll('[data-cn]').forEach(n => { const i = +n.dataset.cn; cats[i] = { ...cats[i], name: n.value.trim(), emoji: sh.querySelector(`[data-ce="${i}"]`).value.trim() }; });
+  open(paint(), function wire(sh) {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('csadd').onclick = () => { keep(sh); cats.push({ name: '', emoji: '🏷️' }); sh.innerHTML = paint(); wire(sh); };
+    sh.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => { keep(sh); cats.splice(+b.dataset.cr, 1); sh.innerHTML = paint(); wire(sh); });
+    $('csf').onsubmit = async e => {
+      e.preventDefault(); keep(sh); const f = e.target, n = k => Math.max(0, +f[k].value || CRM_DEF[k]);
+      const crm = { coldDays: n('coldDays'), dormantDays: n('dormantDays'), vipSpend: n('vipSpend'), vipJobs: n('vipJobs'), loyalJobs: n('loyalJobs'), hotScore: n('hotScore'), cats: cats.filter(k => k.name && !CRM_CATS.some(x => x[2] === k.name)) };
+      try { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), crm } }); crmMemo.v = -1; toast('Saved', 'ok'); close(); render(); } catch (er) { toast(er.message, 'error'); }
+    };
+  });
+}
+
+/* ---------- duplicates ---------- */
+const crmDupList = () => crmDupes(M.L('client')).filter(g => g.list.some(a => g.list.some(b => a !== b && !(a.notDup || []).includes(b.id))));
+function dupSheet() {
+  const groups = crmDupList();
+  const nb = c => M.L('booking').filter(b => b.client === c.id).length;
+  open(`<div class="sh"><h2>Possible duplicates</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${groups.length ? `${groups.length} group${groups.length === 1 ? '' : 's'} found. Pick the record to keep: the others move into it (bookings, payments, galleries, chats and history all follow) and go to the Recycle bin.` : 'No duplicates found.'}</p>
+    ${groups.map((g, gi) => `<section class="card" style="margin-top:10px"><b>${esc(g.why)}</b><div class="list" style="margin-top:6px">${g.list.map((c, i) => `<label class="li"><input type="radio" name="k${gi}" value="${c.id}"${i === 0 ? ' checked' : ''} style="width:auto"><div class="m"><b>${esc(c.name || 'No name')} <small class="sub">${esc(c.code)}</small></b><small>${esc([c.phone, c.wa, c.email, c.org, `${nb(c)} booking${nb(c) === 1 ? '' : 's'}`, c.added && 'added ' + dayLabel(c.added)].filter(Boolean).join(' · '))}</small></div></label>`).join('')}</div>
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm pri" data-merge="${gi}">Merge into the chosen one</button><button class="btn sm" data-notdup="${gi}">Not the same people</button></div></section>`).join('')}`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[data-merge]').forEach(b => b.onclick = () => {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to merge'; return; }
+      const g = groups[+b.dataset.merge], keepId = sh.querySelector(`[name=k${b.dataset.merge}]:checked`).value;
+      const n = crmMergeAll(keepId, g.list.filter(c => c.id !== keepId).map(c => c.id));
+      toast(`Merged. ${n} linked record${n === 1 ? '' : 's'} moved across.`, 'ok'); close(); render(); setTimeout(() => { if (crmDupList().length) dupSheet(); }, 200);
+    });
+    sh.querySelectorAll('[data-notdup]').forEach(b => b.onclick = () => {
+      const g = groups[+b.dataset.notdup];
+      g.list.forEach(c => M.save('client', c.id, { notDup: [...new Set([...(c.notDup || []), ...g.list.filter(o => o.id !== c.id).map(o => o.id)])] }));
+      toast('Noted: they will not be suggested again.', 'ok'); close(); dupSheet();
+    });
+  });
+}
+/** Move every record that points at the dropped contacts over to the kept one, then send the dropped ones to the Recycle bin. */
+function crmMergeAll(keepId, dropIds) {
+  let moved = 0;
+  for (const dropId of dropIds) {
+    const keep = M.get(keepId), drop = M.get(dropId); if (!keep || !drop) continue;
+    for (const kind of Object.keys(KINDS)) {
+      if (kind === 'client') continue;
+      for (const r of M.L(kind)) {
+        const patch = {}; for (const [k, v] of Object.entries(r)) if (v === dropId && k !== 'id') patch[k] = keepId;
+        if (Object.keys(patch).length) { M.save(kind, r.id, patch); moved++; }
+      }
+    }
+    M.save('client', keepId, crmMerge(keep, drop));
+    M.remove(dropId);
+  }
+  crmMemo.v = -1;
+  return moved;
+}
+
+/* ---------- import: contact lists and exported WhatsApp chats ---------- */
+function importSheet() {
+  open(`<div class="sh"><h2>Import contacts</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">Bring in contacts or chat history from a file. Nothing is read from your phone or WhatsApp by itself.</p>
+    <div class="list"><div class="li" style="cursor:auto"><div class="m"><b>Contact list</b><small>CSV or Excel (.xlsx) with names and phone numbers, e.g. exported from Google Contacts or a spreadsheet</small></div></div>
+      <div class="li" style="cursor:auto"><div class="m"><b>Phone contacts</b><small>A .vcf file: on Android, Contacts → Export; on iPhone, share contacts, or export from iCloud.com</small></div></div>
+      <div class="li" style="cursor:auto"><div class="m"><b>A WhatsApp chat</b><small>In WhatsApp, open the chat → ⋮ More → Export chat → Without media. Pick the .txt (or .zip) here. One chat at a time.</small></div></div></div>
+    <label class="btn pri" style="margin-top:12px">${ic('up')}Choose a file<input type="file" id="impf" accept=".csv,.txt,.xlsx,.vcf,.zip,text/csv,text/plain,text/vcard" hidden></label>
+    <p class="hint">Imported people are not sent anything. Their consent stays “Not asked yet” until they agree to messages.</p>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('impf').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const name = file.name.toLowerCase();
+      try {
+        if (name.endsWith('.xls')) return toast('Save it as .xlsx or .csv first (File → Save as).', 'error');
+        if (name.endsWith('.xlsx')) return mapSheet(parseXlsx(new Uint8Array(await file.arrayBuffer())), file.name);
+        if (name.endsWith('.vcf')) return previewImport(parseVcf(await file.text()), file.name);
+        if (name.endsWith('.zip')) { const z = chatFromZip(await file.arrayBuffer()); if (!z) return toast('No chat found in that .zip', 'error'); return chatImport(z.text, file.name); }
+        const text = await file.text();
+        if (name.endsWith('.txt') || parseWaChat(text).msgs.length > 2) return chatImport(text, file.name);
+        return mapSheet(parseCsv(text), file.name);
+      } catch (er) { toast('Could not read that file: ' + er.message, 'error'); }
+    };
+  });
+}
+function mapSheet(rows, fname) {
+  if (!rows.length) return toast('That file is empty.', 'error');
+  let head = hasHead(rows), map = guessCols(head ? rows[0] : []);
+  const width = Math.max(...rows.slice(0, 50).map(r => r.length));
+  if (!head || !map.includes('phone')) { // no headings: phone numbers and emails give the columns away
+    map = Array.from({ length: width }, (_, i) => map[i] || (rows.slice(+head, 20).some(r => /^[+\d][\d\s()-]{7,}$/.test(r[i] || '')) ? 'phone' : rows.slice(+head, 20).some(r => /@/.test(r[i] || '')) ? 'email' : ''));
+    if (!map.includes('name')) { const i = map.findIndex(k => !k); if (i >= 0) map[i] = 'name'; }
+    const ph = map.indexOf('phone'); if (ph >= 0) map = map.map((k, i) => k === 'phone' && i !== ph ? 'phone2' : k);
+  }
+  const extra = [['first', 'First name'], ['last', 'Last name']];
+  const paint = () => `<div class="sh"><h2>Which column is which?</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${esc(fname)} · ${rows.length - (head ? 1 : 0)} rows</p>
+    <label class="chk"><input type="checkbox" id="mhead"${head ? ' checked' : ''}> The first row is headings</label>
+    <div class="list" style="margin-top:8px">${Array.from({ length: width }, (_, i) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(head ? rows[0][i] || `Column ${i + 1}` : `Column ${i + 1}`)}</b><small>${esc(rows.slice(head ? 1 : 0, 4).map(r => r[i]).filter(Boolean).join(' · ').slice(0, 90))}</small></div>
+      <select data-mc="${i}" style="width:auto">${[...COLS.slice(0, -1), ...extra, COLS[COLS.length - 1]].map(([k, l]) => `<option value="${k}"${(map[i] || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}</div>
+    <div class="fa"><button class="btn pri" id="mnext">Next</button></div>`;
+  open(paint(), function wire(sh) {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('mhead').onchange = e => { head = e.target.checked; sh.innerHTML = paint(); wire(sh); };
+    sh.querySelectorAll('[data-mc]').forEach(s => s.onchange = () => { map[+s.dataset.mc] = s.value; });
+    $('mnext').onclick = () => { if (!map.some(k => ['name', 'phone', 'email', 'first'].includes(k))) return toast('Pick at least the name or phone column', 'error'); previewImport(rowsToContacts(rows.slice(head ? 1 : 0), map), fname); };
+  });
+}
+/** Who is new and who is already here (same phone or email). */
+function previewImport(list, fname) {
+  const clients = M.L('client'), byEmail = new Map(clients.filter(c => c.email).map(c => [String(c.email).toLowerCase(), c]));
+  const seen = new Set(), rows = [];
+  for (const p of list) {
+    const key = phoneKey(p.phone) || String(p.email || '').toLowerCase() || p.name; if (!key || seen.has(key)) continue; seen.add(key);
+    rows.push({ p, ex: findByPhone(clients, p.phone) || (p.phone2 && findByPhone(clients, p.phone2)) || (p.email && byEmail.get(String(p.email).toLowerCase())) || null });
+  }
+  const nNew = rows.filter(r => !r.ex).length, nOld = rows.length - nNew;
+  open(`<div class="sh"><h2>Ready to import</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${esc(fname)}: ${rows.length} contact${rows.length === 1 ? '' : 's'} · <b>${nNew} new</b> · ${nOld} already in the app${list.length > rows.length ? ` · ${list.length - rows.length} repeated in the file` : ''}</p>
+    <form class="form" id="ipf"><label class="fld"><span>Where they came from</span><input name="source" value="Imported contacts"></label>
+      <label class="fld"><span>Contacts already in the app</span><select name="old"><option value="fill">Fill in details they are missing</option><option value="skip">Leave them as they are</option></select></label>
+      <div class="wide"><div class="list" style="max-height:38vh;overflow:auto">${rows.slice(0, 200).map(({ p, ex }) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(p.name || p.phone || p.email)}</b><small>${esc([p.phone, p.email, p.org, p.bday && 'birthday ' + p.bday].filter(Boolean).join(' · '))}</small></div><span class="chip ${ex ? 'c-grey' : 'c-green'}">${ex ? 'Already here: ' + esc(ex.code) : 'New'}</span></div>`).join('')}</div>${rows.length > 200 ? `<p class="hint">…and ${rows.length - 200} more</p>` : ''}</div>
+      <div class="fa"><button class="btn pri">Import${nNew ? ` ${nNew} new` : ''}${nOld ? ` and check ${nOld} already here` : ''}</button></div></form>`, sh => {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    $('ipf').onsubmit = e => {
+      e.preventDefault(); const f = e.target, t = today(), source = f.source.value.trim() || 'Imported contacts'; let added = 0, filled = 0;
+      for (const { p, ex } of rows) {
+        const d = { name: p.name || p.phone || p.email, phone: p.phone || p.phone2 || '', ...(p.phone2 && p.phone ? { wa: '' } : {}), email: p.email || '', org: p.org || '', bday: p.bday || '', loc: p.loc || '', notes: [p.notes, p.phone2 && p.phone ? 'Other phone: ' + p.phone2 : ''].filter(Boolean).join('\n') };
+        if (ex) { if (f.old.value === 'fill') { const patch = {}; for (const [k, v] of Object.entries(d)) if (v && !ex[k] && k !== 'name') patch[k] = v; if (Object.keys(patch).length) { M.save('client', ex.id, patch); filled++; } } continue; }
+        M.add('client', { ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)), source: p.source || source, imported: t, active: 'Active' }); added++;
+      }
+      crmMemo.v = -1; toast(`${added} added${filled ? `, ${filled} updated` : ''}.`, 'ok'); close(); go('crm');
+    };
+  });
+}
+/** An exported WhatsApp chat: who the client is, which contact it belongs to, then what they asked for. */
+function chatImport(text, fname) {
+  const { senders, msgs } = parseWaChat(text);
+  if (!msgs.length) return toast('No messages found. Export the chat from WhatsApp (Export chat → Without media) and pick that file.', 'error');
+  const mine = new Set([M.biz.name, ...store.staff.map(s => s.name), 'You', 'jOsei Media Hub', 'jOsei Media'].filter(Boolean).map(s => String(s).toLowerCase()));
+  let who = (senders.find(([n]) => !mine.has(n.toLowerCase()) && ![...mine].some(m => n.toLowerCase().startsWith(m.split(' ')[0]))) || senders[0])[0];
+  const fromName = String(fname).replace(/^WhatsApp Chat (with|-) /i, '').replace(/\.(txt|zip)$/i, '').trim();
+  const guess = () => findByPhone(M.L('client'), who) || M.L('client').find(c => [c.name, c.nick].some(n => n && String(n).toLowerCase() === who.toLowerCase())) || null;
+  const paint = () => { const g = guess(); return `<div class="sh"><h2>Import a WhatsApp chat</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="sub">${esc(fname)} · ${msgs.length} messages, ${esc(dayLabel(msgs[0].at.slice(0, 10)))} to ${esc(dayLabel(msgs[msgs.length - 1].at.slice(0, 10)))}</p>
+    <form class="form" id="chf"><div class="wide"><b>Who is the client?</b>${senders.slice(0, 6).map(([n, k]) => `<label class="chk" style="display:flex;margin-top:4px"><input type="radio" name="who" value="${esc(n)}"${n === who ? ' checked' : ''}> ${esc(n)} <small class="sub">(${k} messages)</small></label>`).join('')}</div>
+      <label class="fld wide"><span>Add it to</span><select name="to"><option value="new">A new contact</option>${M.L('client').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(c => `<option value="${c.id}"${g && g.id === c.id ? ' selected' : ''}>${esc(c.name)} · ${esc(c.phone || c.code)}</option>`).join('')}</select>${g ? '<small class="hint">Matched by name or number. Change it if that is wrong.</small>' : ''}</label>
+      <label class="fld"><span>Name (new contact)</span><input name="name" value="${esc(/^[+\d\s()-]+$/.test(who) ? fromName : who)}"></label>
+      <label class="fld"><span>Phone (new contact)</span><input name="phone" type="tel" value="${esc(/^[+\d\s()-]{8,}$/.test(who) ? who : '')}"></label>
+      <div class="fa"><button class="btn pri">Import the chat</button></div></form>`; };
+  open(paint(), function wire(sh) {
+    sh.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    sh.querySelectorAll('[name=who]').forEach(r => r.onchange = () => { who = r.value; sh.innerHTML = paint(); wire(sh); });
+    $('chf').onsubmit = e => {
+      e.preventDefault(); const f = e.target;
+      const list = msgs.map(m => ({ at: m.at, from: m.who === who ? 'them' : 'us', t: m.t.slice(0, 1500) }));
+      const sig = chatSignals(list), theirs = list.filter(m => m.from === 'them');
+      let id = f.to.value;
+      if (id === 'new') { if (!f.name.value.trim()) return toast('Type their name', 'error'); id = M.add('client', { name: f.name.value.trim(), phone: f.phone.value.trim(), source: 'WhatsApp (imported chat)', imported: today(), active: 'Active' }); }
+      const c = M.get(id), old = c.chat && c.chat.msgs ? c.chat.msgs : [];
+      const keys = new Set(old.map(m => m.at + m.t)), all = [...old, ...list.filter(m => !keys.has(m.at + m.t))].sort((a, b) => a.at.localeCompare(b.at));
+      const s2 = { ...(c.sig || {}) }; for (const [k, v] of Object.entries(sig)) if (!s2[k] || v > s2[k]) s2[k] = v;
+      const lastIn = theirs.length ? theirs[theirs.length - 1].at : '';
+      M.save('client', id, { chat: { n: all.length, first: all[0].at, last: all[all.length - 1].at, file: fname, msgs: all.slice(-400) }, sig: s2, ...(lastIn && (!c.lastIn || lastIn > c.lastIn) ? { lastIn } : {}) });
+      crmMemo.v = -1;
+      const found = Object.keys(sig).filter(k => k !== 'replied').map(k => (CHAT_SIGNALS.find(s => s[0] === k) || [])[1]).filter(Boolean);
+      toast(`Chat added to ${c.name}.${found.length ? ' Found: ' + found.join(', ').toLowerCase() + '.' : ''}`, 'ok'); close(); go('crm'); setTimeout(() => crmSheet(id), 300);
+    };
+  });
 }
 
 /* ---------- Custom fields: the studio's own extra questions on clients and bookings ---------- */

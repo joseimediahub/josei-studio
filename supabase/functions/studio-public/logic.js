@@ -978,3 +978,138 @@ export function waParams(map = [], text = '', business = '') {
 }
 /** How many {{n}} a template's body has. */
 export const waTplCount = body => Math.max(0, ...[...String(body || '').matchAll(/\{\{(\d+)\}\}/g)].map(x => +x[1]));
+
+/* ---------- CRM: customer categories, opportunity score and what clients said (shared with the server) ---------- */
+export const CRM_CATS = [
+  ['hot', '🔥', 'Hot Leads', 'Ready to book or actively negotiating'],
+  ['warm', '🟠', 'Warm Leads', 'Showed interest or asked for prices recently'],
+  ['cold', '🔵', 'Cold Leads', 'Enquired, but no contact for a while'],
+  ['pending', '🟡', 'Pending Clients', 'Got a quotation but have not confirmed'],
+  ['existing', '🟢', 'Existing Clients', 'Paid for a service before'],
+  ['loyal', '🟣', 'Loyal Clients', 'Regular, repeat customers'],
+  ['lost', '🔴', 'Lost Opportunities', 'Enquired but did not book'],
+  ['dormant', '⚪', 'Dormant Clients', 'Past clients with no contact for several months'],
+  ['vip', '⭐', 'VIP Clients', 'High-value, frequent customers'],
+  ['owing', '💰', 'Outstanding Clients', 'Have an unpaid balance after their event'],
+  ['dnc', '🚫', 'Do Not Contact', 'Declined messages or opted out'],
+];
+export const CRM_OTHER = ['', '📇', 'Other contacts', 'Imported contacts with no enquiry or booking yet'];
+/** Settings → All Contacts (any can be changed there). */
+export const CRM_DEF = { coldDays: 30, dormantDays: 180, vipSpend: 10000, vipJobs: 2, loyalJobs: 2, hotScore: 60 };
+
+/** Things clients say, found in their own messages. Each one counts once, however often it is said. */
+export const CHAT_SIGNALS = [
+  ['price', 'Asked for prices or packages', /\b(how much|prices?|pricing|charges?|rate ?card|rates|cost|packages?)\b/],
+  ['quote', 'Asked for a quotation', /\b(quot(e|ation)|proforma|estimate)\b/],
+  ['avail', 'Asked if we are available', /\b(available|availability|are you free|free on|already booked)\b/],
+  ['date', 'Gave an event date', /\b(\d{1,2}(st|nd|rd|th)?( of)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}(st|nd|rd|th)?|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|this (friday|saturday|sunday)|next (week|month|friday|saturday|sunday))\b/],
+  ['pay', 'Asked how to pay', /\b(momo|mobile money|account (number|details)|payment details|how (do|can|should) i pay|pay (the|a|my) deposit|send (me )?(the|your) (momo|number|account))\b/],
+  ['book', 'Said they want to book', /\b(want to book|wanna book|like to book|book (you|a|for)|reserve (the|a) date|secure (the|my) date)\b/],
+  ['later', 'Promised to get back to us', /\b(get back to you|i will call|i'll call|call you next|let me (think|check|discuss|confirm)|will let you know|discuss (it )?with my|talk to my|ask my (husband|wife|partner|boss))\b/],
+  ['dear', 'Said the price is too high', /\b(too (high|expensive|much)|expensive|reduce (it|the price)|discount|lower (the )?price|my budget|cheaper)\b/],
+];
+/** msgs: [{ at, t, from: 'them' | 'us' }] → { price: lastAt, …, replied: at } from the client's own words. */
+export function chatSignals(msgs = []) {
+  const sig = {}; let lastUs = '';
+  for (const m of [...msgs].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    if (m.from === 'us') { lastUs = m.at; continue; }
+    const t = String(m.t || '').toLowerCase();
+    for (const [k, , re] of CHAT_SIGNALS) if (re.test(t)) sig[k] = m.at;
+    if (lastUs && Date.parse(m.at) - Date.parse(lastUs) > 12 * 3600e3) sig.replied = m.at; // answered a message we sent earlier
+  }
+  return sig;
+}
+
+/** Points for the opportunity score. Each one counts once. */
+export const SCORE_RULES = [['price', 'Requested pricing', 10], ['quote', 'Requested or received a quotation', 20], ['date', 'Gave an event date', 15], ['avail', 'Asked about availability', 15], ['replied', 'Responded to a follow-up', 10], ['booked', 'Booked with us before', 15], ['pay', 'Asked for payment details', 15]];
+export const SCORE_BANDS = [[80, 'Very high priority'], [60, 'High priority'], [40, 'Medium priority'], [20, 'Low priority'], [0, 'Long-term follow-up']];
+const DECAY = [[14, 0], [30, 5], [60, 15], [90, 25], [180, 35], [Infinity, 50]];
+export const scoreBand = s => SCORE_BANDS.find(([m]) => s >= m)[1];
+
+/**
+ * One contact's category, score and the reasons behind them.
+ * x: { bks (their bookings), st (clientStats), owedNow (balance on events already held), conv (their WhatsApp chat), est (open quotes, GH₵) }
+ */
+export function crmOf(c = {}, { bks = [], st = {}, owedNow = 0, conv = null, today = '', S = {} } = {}) {
+  const O = { ...CRM_DEF, ...S };
+  const sig = { ...(c.sig || {}), ...((conv && conv.sig) || {}) };
+  const day = v => String(v || '').slice(0, 10);
+  const lastAt = [st.lastContact, c.lastHeard, c.lastIn, c.leadAt, conv && conv.lastAt, ...Object.values(sig)].map(day).filter(okDate).sort().pop() || '';
+  const days = lastAt && today ? daysBetween(lastAt, today) : 9999;
+  const jobs = +st.jobs || 0, early = bks.filter(b => EARLY.includes(b.status)), live = bks.filter(b => LIVE.includes(b.status));
+  const quoted = ['Quotation Sent', 'Awaiting Response'].includes(c.stage) || early.some(b => b.qsent || b.status === 'Quote Sent');
+  const lostLead = c.stage === 'Lost Lead' || (!live.length && !early.length && bks.some(b => ['Cancelled', 'Lost'].includes(b.status)));
+  const asked = ['price', 'quote', 'avail', 'book', 'pay'].some(k => sig[k]);
+  const open = !lostLead && (LEAD_OPEN.includes(c.stage) || early.length > 0 || (!c.stage && !jobs && !live.length && asked));
+  const dnc = c.dnc === 'Yes' || c.updates === 'No' || !!(conv && conv.optout);
+
+  const has = {
+    price: !!(sig.price || (c.leadAt && c.interest)), quote: !!(quoted || sig.quote), date: !!(okDate(c.edate) || sig.date || early.some(b => okDate(b.sdate) && b.sdate >= today)),
+    avail: !!sig.avail, replied: !!(c.fuStop || sig.replied), booked: jobs > 0 || live.length > 0, pay: !!sig.pay,
+  };
+  const parts = SCORE_RULES.filter(([k]) => has[k]).map(([, l, p]) => [l, p]);
+  const off = DECAY.find(([d]) => days <= d)[1];
+  if (off) parts.push([lastAt ? `No contact for ${days} days` : 'No contact on record', -off]);
+  const score = Math.max(0, Math.min(100, parts.reduce((t, [, p]) => t + p, 0)));
+
+  const auto = [];
+  if (dnc) auto.push('dnc');
+  if (owedNow > 0) auto.push('owing');
+  if (+st.spent >= O.vipSpend && jobs >= O.vipJobs) auto.push('vip');
+  if (open && score >= O.hotScore) auto.push('hot');
+  else if (open && quoted) auto.push('pending');
+  else if (open && days <= O.coldDays) auto.push('warm');
+  else if (open) auto.push('cold');
+  if (lostLead && !jobs) auto.push('lost');
+  if (jobs && !open && days > O.dormantDays) auto.push('dormant');
+  if (jobs >= O.loyalJobs) auto.push('loyal');
+  else if (jobs) auto.push('existing');
+
+  const why = [...Object.entries(sig).filter(([k]) => k !== 'replied').map(([k, at]) => (CHAT_SIGNALS.find(s => s[0] === k) || [])[1] && `${CHAT_SIGNALS.find(s => s[0] === k)[1]} (${day(at)})`).filter(Boolean)];
+  if (quoted) why.push('Has a quotation waiting');
+  if (owedNow > 0) why.push(`Owes GH₵ ${Math.round(owedNow).toLocaleString('en-GB')}`);
+  return { cat: c.cat || auto[0] || '', auto: auto[0] || '', also: auto, manual: !!c.cat, score, band: scoreBand(score), parts, lastAt, days: lastAt ? days : null, open, quoted, dnc, why };
+}
+/** The label for a category key or a custom category name. */
+export function crmCat(k, custom = []) {
+  const own = k && custom.find(x => x.name === k);
+  return CRM_CATS.find(x => x[0] === k) || (own ? [k, own.emoji || '🏷️', k, own.note || 'Your own category'] : k ? [k, '🏷️', k, 'Your own category'] : CRM_OTHER);
+}
+
+/** Possible duplicates: the same phone (last 9 digits), the same email, or the same name and no phone clash. */
+export function crmDupes(clients = []) {
+  const groups = new Map(), seen = new Set(), out = [];
+  const add = (key, c) => { if (!key) return; const g = groups.get(key) || []; g.push(c); groups.set(key, g); };
+  for (const c of clients) {
+    new Set([phoneKey(c.phone), phoneKey(c.wa)].filter(Boolean)).forEach(k => add('p' + k, c));
+    if (c.email) add('e' + String(c.email).trim().toLowerCase(), c);
+    const n = String(c.name || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+    if (n.split(' ').length >= 2) add('n' + n, c);
+  }
+  for (const [key, g] of groups) {
+    if (g.length < 2) continue;
+    const ids = g.map(c => c.id).sort().join(',');
+    if (seen.has(ids)) continue; seen.add(ids);
+    if (key[0] === 'n') { const ph = new Set(g.map(c => phoneKey(c.phone)).filter(Boolean)); if (ph.size > 1) continue; } // same name, different numbers: two people
+    out.push({ why: key[0] === 'p' ? 'Same phone number' : key[0] === 'e' ? 'Same email' : 'Same name', list: g });
+  }
+  return out;
+}
+/** Merge: the kept record keeps its own values and takes the other's where it has none. Notes, signals and consent history are joined. */
+export function crmMerge(keep = {}, drop = {}) {
+  const d = { ...keep };
+  for (const [k, v] of Object.entries(drop)) {
+    if (['id', 'code', 'notes', 'sig', 'consents', 'merged', 'chat', '_at', 'added'].includes(k)) continue;
+    if ((d[k] === undefined || d[k] === '' || d[k] === null) && v !== '' && v != null) d[k] = v;
+  }
+  if (drop.notes && drop.notes !== keep.notes) d.notes = [keep.notes, `(From ${drop.code || 'merged record'}) ${drop.notes}`].filter(Boolean).join('\n');
+  const sig = { ...(drop.sig || {}) }; for (const [k, v] of Object.entries(keep.sig || {})) if (!sig[k] || v > sig[k]) sig[k] = v;
+  if (Object.keys(sig).length) d.sig = sig;
+  const cons = [...(keep.consents || []), ...(drop.consents || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  if (cons.length) d.consents = cons;
+  if (drop.chat && !keep.chat) d.chat = drop.chat;
+  else if (drop.chat && keep.chat) d.chat = { ...keep.chat, msgs: [...keep.chat.msgs, ...drop.chat.msgs].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-400), n: (+keep.chat.n || 0) + (+drop.chat.n || 0) };
+  if (okDate(drop.added) && (!okDate(keep.added) || drop.added < keep.added)) d.added = drop.added;
+  d.merged = [...(keep.merged || []), { code: drop.code || '', name: drop.name || '', at: new Date().toISOString() }];
+  return d;
+}
