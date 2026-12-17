@@ -29,7 +29,7 @@ import { ask, askText, choose, tell } from './ask.js';
 import { askSheet } from './jobai.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
-import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf, FU_KINDS, fuToday, fuStats, occasionsOf } from './logic.js';
+import { GAL_ACTS, galActLabel, selBrief, galDigest, LEAD_STAGES, LEAD_OPEN, LEAD_FU, leadStage, NOTIF_CATS, notifWants, notifCat, PERM_AREAS, STAFF_ROLES, roleOf, roleNames, permLevel, waWindow, waTplCount, waParams, WA_AUTO, WA_VARS, fill, CRM_CATS, CRM_DEF, CHAT_SIGNALS, SCORE_RULES, crmOf, crmCat, crmDupes, crmMerge, chatSignals, waNumOf, FU_KINDS, fuToday, fuStats, occasionsOf, SEQS, SEQ_DEF, seqDays, RECOVERY } from './logic.js';
 import { ROLES, roleName, weekendOf, crewOf, planClashes, rosterText, dutiesByPerson } from './planner.js';
 import { tStatus, taskDone, taskLabel, people, isMine, isOverdue, shownStatus, localNow, worked, hm, taskActions, taskAct, addComment, ACT_LABEL, TASK_CLS, TASK_FLOW } from './tasks.js';
 
@@ -66,7 +66,7 @@ const PM = () => (store.me && store.me.perms) || {};
 const money = () => seesMoney(A(), PM());
 const can = (k, isNew) => canWrite(A(), k, isNew, PM());
 // which permission area each page belongs to (pages not listed are open to everyone on the team)
-const VIEW_AREA = { fuc: 'clients', crm: 'clients', whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
+const VIEW_AREA = { seqq: 'clients', seqset: 'clients', fuc: 'clients', crm: 'clients', whatsapp: 'clients', bookings: 'bookings', booking: 'bookings', calendar: 'bookings', venues: 'bookings', clients: 'clients', client: 'clients', leads: 'clients', followups: 'clients', forms: 'clients', reviews: 'clients',
   work: 'jobs', job: 'jobs', equipment: 'gear', cards: 'cards', gallery: 'gallery', gal: 'gallery', orders: 'gallery', visitors: 'gallery', psearch: 'gallery',
   invoices: 'money', payments: 'money', expenses: 'money', reminders: 'money', reports: 'money', coupons: 'money', rates: 'rates',
   social: 'marketing', campaigns: 'marketing', content: 'marketing', web: 'web', audit: 'audit' };
@@ -86,7 +86,7 @@ applyTheme();
 /* ---------- navigation ---------- */
 const NAV = [
   ['home', 'Dashboard', 'home'], ['bookings', 'Bookings', 'book'], ['clients', 'Clients', 'users'],
-  ['#crm', 'CRM & Follow-Ups'], ['fuc', 'Follow-Up Centre', 'phone'], ['crm', 'All Contacts', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['followups', 'Follow-ups', 'follow', null], ['campaigns', 'Campaigns', 'bell', 'money'], ['web', 'Website visitors', 'chart', 'money'],
+  ['#crm', 'CRM & Follow-Ups'], ['fuc', 'Follow-Up Centre', 'phone'], ['crm', 'All Contacts', 'users'], ['leads', 'Leads', 'follow'], ['whatsapp', 'WhatsApp', 'wa'], ['followups', 'Follow-ups', 'follow', null], ['seqq', 'Scheduled Messages', 'clock', 'office'], ['campaigns', 'Campaigns', 'bell', 'money'], ['web', 'Website visitors', 'chart', 'money'], ['seqset', 'Automation Settings', 'set', 'admin'],
   ['#studio', 'Studio'], ['contacts', 'Phone book', 'phone', 'admin'], ['calendar', 'Calendar', 'cal'], ['planner', 'Weekend planner', 'team'], ['work', 'Jobs & tasks', 'work'], ['mytasks', 'My tasks', 'task'],
   ['invoices', 'Invoices', 'inv', 'money'], ['reminders', 'Payment reminders', 'bell', 'money'], ['payments', 'Payments', 'money', 'money'], ['expenses', 'Expenses', 'out', 'money'],
   ['equipment', 'Equipment', 'cam'], ['cards', 'Memory cards', 'sd'], ['gallery', 'Gallery', 'gallery'], ['psearch', 'Photo search', 'eye'], ['visitors', 'Participants', 'users'], ['orders', 'Print orders', 'print'], ['reviews', 'Reviews', 'star'], ['coupons', 'Coupons', 'gift', 'money'], ['venues', 'Venues', 'pin'], ['content', 'Content studio', 'cam'], ['social', 'Social media', 'heart', 'money'], ['forms', 'Contact forms', 'task'], ['share', 'Links & QR', 'link'], ['reports', 'Reports', 'chart', 'money'], ['breport', 'Business report', 'chart', 'office'], ['team', 'Team', 'team'], ['audit', 'Audit log', 'eye'], ['trash', 'Recycle bin', 'out', 'admin'], ['settings', 'Settings', 'set'],
@@ -224,7 +224,7 @@ function render() {
     const so = $('so2'); if (so) so.onclick = signOut;
     return;
   }
-  const V = { fuc: fuCentre, crm: crmView, breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
+  const V = { seqq: seqQueue, seqset: seqSettings, fuc: fuCentre, crm: crmView, breport: bReport, whatsapp: waView, audit: auditView, home, bookings, booking: bookingView, clients, client: clientView, calendar, planner: plannerView, leads: leadsView, web: webView, work, mytasks: myTasksView, cards: cardsView, job: jobView, gal: galView, visitors: visitorsView, contacts: contactsView, orders, followups, invoices, payments, expenses, equipment, gallery, reviews, reports, reminders, coupons, campaigns, minis, venues, forms, share, content, social, team, settings, rates, more, dates: datesView, appts: apptsView, vr: vrView, psearch, trash: trashView }[view] || home;
   const keepY = window.scrollY, here = view + '|' + arg, fresh = here !== lastHere; lastHere = here;
   $('main').innerHTML = areaOK(view) ? V() : noRole();
   wire($('main'));
@@ -5679,6 +5679,99 @@ function fuRepeatList(list, t) {
     return `<button class="li" data-crm="${r.c.id}"><span class="crme">${crmCat(r.x.cat, crmCustom())[1]}</span><div class="m"><b>${esc(r.c.name)}</b><small>${esc([last && (last.service || last.etype), 'last job ' + dayLabel(r.st.lastJob), `${r.st.jobs} job${r.st.jobs === 1 ? '' : 's'}`, money() ? 'spent ' + fmt(r.st.spent) : ''].filter(Boolean).join(' · '))}</small></div><span class="score ${scoreCls(r.x.score)}">${r.x.score}</span></button>`; }).join('')}</div>` : '<p class="empty">No past clients due for another booking yet.</p>'}</section>
     <p class="hint">Past clients whose last job was over 3 months ago and who have nothing booked. Matching offers (wedding → anniversary shoot, maternity → newborn…) come with the automatic sequences.</p>`;
 }
+
+/* ==========================================================
+   CRM & Follow-Ups → Scheduled Messages and Automation Settings: the follow-up sequences A–D and special-day
+   reminders, queued by the server every 15 minutes inside the sending hours, approved here (Semi-automatic, the default),
+   sent by hand (Manual) or sent on their own (Fully automatic). Test mode sends nothing.
+   ========================================================== */
+const SEQ = () => ({ ...SEQ_DEF, ...(M.S.seq || {}), on: { ...SEQ_DEF.on, ...((M.S.seq || {}).on || {}) } });
+const MODES = [['manual', 'Manual', 'The app finds who to contact and writes the message. You send each one yourself on WhatsApp.'], ['semi', 'Semi-automatic', 'The app prepares the messages. You check and approve them one by one or in batches; approved ones are sent for you.'], ['auto', 'Fully automatic', 'Messages go out on their own, inside your sending hours and limits, to people who allow them.']];
+const QSTATE = { pending: ['c-amber', 'Waiting for approval'], approved: ['c-blue', 'Approved: going out'], sent: ['c-green', 'Sent'], test: ['c-purple', 'Test: not sent'], skipped: ['c-grey', 'Skipped'], failed: ['c-red', 'Failed'] };
+const saveSeq = async patch => { await store.saveSettings({ ...store.settings, system: { ...(store.settings.system || {}), seq: { ...(M.S.seq || {}), ...patch } } }); };
+function seqQueue() {
+  const S = SEQ(), tab = tabs.sqt || 'pending', all = M.L('fuq').sort((a, b) => String(b.made || '').localeCompare(String(a.made || '')));
+  const by = st => all.filter(q => (st === 'done' ? ['sent', 'test', 'skipped', 'failed'].includes(q.state) : q.state === st));
+  const list = by(tab), ed = can('client') && A() !== 'staff';
+  const m = MODES.find(x => x[0] === S.mode) || MODES[1];
+  const li = q => { const c = M.client(q.client) || {}; const [cl, lab] = QSTATE[q.state] || ['c-grey', q.state];
+    return `<div class="li sqli" style="cursor:auto">${tab === 'pending' && ed && S.mode !== 'manual' ? `<input type="checkbox" data-sqc="${q.id}" aria-label="Select" style="width:auto">` : ''}<div class="m"><b>${esc(c.name || 'Client')} <span class="chip ${cl}">${esc(lab)}</span>${q.promo ? ' <span class="chip c-grey">Offer</span>' : ''}</b>
+      <small>${esc(q.label || '')}${q.why ? ' · ' + esc(q.why) : ''}</small>
+      <p class="sqtxt">${esc(q.text || '')}</p>${q.note ? `<small class="sub">${esc(q.note)}${q.via ? ' · ' + esc(q.via) : ''}</small>` : q.via ? `<small class="sub">${esc(q.via)}</small>` : ''}
+      <small class="sub">${esc([q.made && 'Prepared ' + dayLabel(String(q.made).slice(0, 10)), q.at && q.state !== 'pending' && dayLabel(String(q.at).slice(0, 10)), q.by && 'by ' + q.by].filter(Boolean).join(' · '))}</small>
+      ${ed && ['pending', 'approved', 'failed'].includes(q.state) ? `<div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">
+        ${S.mode !== 'manual' && q.state !== 'approved' ? `<button class="btn sm pri" data-sqok="${q.id}">${ic('check')}Approve</button>` : ''}
+        <button class="btn sm wa" data-sqwa="${q.id}">${ic('wa')}Send myself</button><button class="btn sm" data-sqed="${q.id}">${ic('edit')}Edit</button><button class="btn sm" data-sqno="${q.id}">Skip</button></div>` : ''}</div></div>`; };
+  return `<div class="ph"><div><h1>Scheduled Messages</h1><p class="sub">${esc(m[1])} mode${S.test ? ' · <b>test mode: nothing is sent</b>' : ''} · ${by('pending').length} waiting for approval</p></div>
+    <div class="row">${A() === 'admin' ? `<button class="btn" data-go="seqset">${ic('set')}Automation settings</button>` : ''}${ed ? `<button class="btn" id="sqrun">${ic('clock')}Check now</button>` : ''}</div></div>
+    ${S.test ? `<div class="warnbox" style="background:var(--purpleL);color:var(--purple)">🧪 Test mode is on: approved messages are marked “Test: not sent” and nobody receives anything. Turn it off in Automation settings when you are happy with the messages.</div>` : ''}
+    ${tabBar('sqt', [['pending', `Waiting (${by('pending').length})`], ['approved', `Approved (${by('approved').length})`], ['done', 'Sent and skipped']], 'pending')}
+    ${tab === 'pending' && ed && S.mode !== 'manual' && list.length ? `<div class="row mb" style="gap:6px"><button class="btn sm" id="sqall">Select all</button><button class="btn sm pri" id="sqbatch">${ic('check')}Approve selected</button><button class="btn sm" id="sqskip">Skip selected</button></div>` : ''}
+    <section class="card">${list.length ? `<div class="list">${list.slice(0, 200).map(li).join('')}</div>` : `<p class="empty">${tab === 'pending' ? 'Nothing waiting. New messages are prepared every 15 minutes between ' + esc(S.from) + ' and ' + esc(S.to) + '.' : 'Nothing here yet.'}</p>`}</section>
+    <p class="hint">Each person is in one sequence at a time: a quote waiting (B), a new enquiry (A), after an event (C) or gone quiet (D), plus special-day reminders. Offers only go to people who agreed to offers; nobody gets more than ${S.maxPer7} automatic messages a week or ${S.maxPromo30} offers a month; offers pause when someone has written in the last ${S.pauseDays} days; and messages stop when they reply, book, pay, write STOP or are marked Do Not Contact. ${waLive ? '' : 'WhatsApp is not connected yet: “Send myself” opens WhatsApp on this device; approved messages wait until it is connected.'}</p>`;
+}
+seqQueue.after = () => {
+  const me = store.me ? store.me.name : '', now = () => new Date().toISOString();
+  const set = (id, patch) => { const q = M.get(id); if (q) M.save('fuq', id, { ...patch, by: me, at: now() }); };
+  document.querySelectorAll('[data-sqok]').forEach(b => b.onclick = () => { set(b.dataset.sqok, { state: 'approved', note: '' }); toast('Approved', 'ok'); render(); });
+  document.querySelectorAll('[data-sqno]').forEach(b => b.onclick = () => { set(b.dataset.sqno, { state: 'skipped', note: 'Skipped by ' + me }); render(); });
+  document.querySelectorAll('[data-sqwa]').forEach(b => b.onclick = () => {
+    const q = M.get(b.dataset.sqwa), c = M.client(q.client); const u = c && M.wa(c, q.text); if (!u) return toast('They have no phone number', 'error');
+    window.open(u, '_blank', 'noopener'); set(q.id, { state: 'sent', via: 'Sent by hand on WhatsApp', note: '' }); M.save('client', c.id, { lastc: today() }); crmMemo.v = -1; render();
+  });
+  document.querySelectorAll('[data-sqed]').forEach(b => b.onclick = async () => { const q = M.get(b.dataset.sqed); const t = await askText('Change the message', q.text); if (t === null || !t.trim()) return; M.save('fuq', q.id, { text: t.trim(), edited: me }); render(); });
+  const picked = () => [...document.querySelectorAll('[data-sqc]:checked')].map(x => x.dataset.sqc);
+  const al = $('sqall'); if (al) al.onclick = () => document.querySelectorAll('[data-sqc]').forEach(x => { x.checked = true; });
+  const ba = $('sqbatch'); if (ba) ba.onclick = () => { const l = picked(); if (!l.length) return toast('Tick the messages first', 'error'); l.forEach(id => set(id, { state: 'approved', note: '' })); toast(`${l.length} approved`, 'ok'); render(); };
+  const sk = $('sqskip'); if (sk) sk.onclick = () => { const l = picked(); if (!l.length) return toast('Tick the messages first', 'error'); l.forEach(id => set(id, { state: 'skipped', note: 'Skipped by ' + me })); render(); };
+  const rn = $('sqrun'); if (rn) rn.onclick = async () => { rn.disabled = true; try {
+    const r = await publicApi({ a: 'seqnow', tok: await token() });
+    toast(r.made ? `${r.made} new message${r.made === 1 ? '' : 's'} prepared` : 'Nothing new is due right now', 'ok');
+    await store.sync(); render();
+  } catch (er) { toast(er.message, 'error'); } rn.disabled = false; };
+};
+function seqSettings() {
+  if (A() !== 'admin') return noAccess();
+  const S = SEQ(), auto = (M.S.auto || {});
+  const stepRows = k => SEQS[k].steps.map(([d, label, promo], i) => { const v = seqDays(S, k)[i];
+    return `<div class="li" style="cursor:auto"><div class="m"><b>${esc(label)}${promo ? ' <span class="chip c-grey">Offer</span>' : ''}</b></div>${d === 'delivery' ? '<small class="sub">after delivery</small>' : `<label class="row" style="gap:6px;align-items:center"><input type="number" min="0" max="1500" data-sd="${k}:${i}" value="${v}" style="width:80px"><small class="sub">${k === 'O' ? 'days before' : k === 'D' ? 'days quiet' : 'days after'}</small></label>`}</div>`; }).join('');
+  const overlap = { A: '', B: auto.quote ? 'Your older “quotes not answered” reminder is also on: the sequence waits if it messaged them in the last 3 days.' : '', C: [auto.thanks && 'the thank-you message', auto.review && 'the review request'].filter(Boolean).length ? `Already covered by your older automatic ${[auto.thanks && 'thank-you message', auto.review && 'review request'].filter(Boolean).join(' and ')}: those steps are skipped.` : '', D: '', O: auto.bmonth ? 'Your birthday-month offer is on: the 30-day reminder is skipped.' : '' };
+  return `<div class="ph"><div><button class="more" data-go="seqq">← Scheduled Messages</button><h1>Automation Settings</h1><p class="sub">Follow-up sequences, sending rules and customer protection</p></div></div>
+    <section class="card"><h3>How messages go out</h3><div class="askop" style="display:grid;gap:8px">${MODES.map(([k, l, d]) => `<label class="li${S.mode === k ? ' sel' : ''}" style="cursor:pointer"><input type="radio" name="sqmode" value="${k}"${S.mode === k ? ' checked' : ''} style="width:auto"><div class="m"><b>${l}${k === 'semi' ? ' <span class="chip c-blue">Recommended</span>' : ''}</b><small>${d}</small></div></label>`).join('')}</div>
+      <label class="chk" style="margin-top:10px;display:flex;gap:8px"><input type="checkbox" id="sqtest"${S.test ? ' checked' : ''}> <span><b>Test mode</b>: prepare and approve messages, but send nothing</span></label>
+      ${!waLive ? '<p class="hint">WhatsApp Business is not connected yet, so nothing can go out automatically. Until then use “Send myself”, which opens WhatsApp on your phone. Connect it in Settings → WhatsApp Business, and pick a message template for “Follow-up sequences (CRM)” there for messages outside the 24-hour window.</p>' : ''}</section>
+    <section class="card"><h3>Customer protection</h3><form class="form" id="sqpf">
+      <label class="fld"><span>Most automatic messages per person per week</span><input name="maxPer7" type="number" min="1" max="7" value="${S.maxPer7}"></label>
+      <label class="fld"><span>Most offers per person per month</span><input name="maxPromo30" type="number" min="0" max="10" value="${S.maxPromo30}"></label>
+      <label class="fld"><span>Messages only between</span><span class="row" style="gap:6px"><input name="from" type="time" value="${S.from}"><input name="to" type="time" value="${S.to}"></span></label>
+      <label class="fld"><span>Offers only between</span><span class="row" style="gap:6px"><input name="promoFrom" type="time" value="${S.promoFrom}"><input name="promoTo" type="time" value="${S.promoTo}"></span></label>
+      <label class="fld"><span>Pause offers after someone writes (days)</span><input name="pauseDays" type="number" min="0" max="60" value="${S.pauseDays}"></label>
+      <label class="fld"><span>Sign messages as</span><input name="me" value="${esc(S.me || 'George')}"></label>
+      <label class="fld wide"><span>Portfolio link for “share samples”</span><input name="link" type="url" value="${esc(S.link || publicLink('services'))}"></label>
+      <label class="chk wide"><input type="checkbox" name="sensitive"${S.sensitive ? ' checked' : ''}> Never send offers about funerals, burials and memorials</label>
+      <label class="chk wide"><input type="checkbox" name="sms"${S.sms ? ' checked' : ''}> Send by SMS when WhatsApp cannot (costs SMS credit)</label>
+      <div class="fa"><button class="btn pri">Save</button></div></form>
+      <p class="hint">Always on: nothing goes to people marked Do Not Contact, who chose “No messages” or wrote STOP; offers only go to people who agreed to offers; enquiry and quote messages stop when they reply, book or their event date passes; nobody is messaged while a team member is following them up or was contacted in the last 2 days; one sequence at a time per person.</p></section>
+    ${Object.keys(SEQS).map(k => `<section class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3>${k === 'O' ? '' : k + '. '}${esc(SEQS[k].name)}</h3><label class="chk"><input type="checkbox" data-son="${k}"${S.on[k] ? ' checked' : ''}> On</label></div>
+      <div class="list">${stepRows(k)}</div>${overlap[k] ? `<p class="hint">${esc(overlap[k])}</p>` : ''}</section>`).join('')}
+    <section class="card"><h3>What to suggest next (photography recovery)</h3><div class="list">${RECOVERY.map(([, next, label]) => `<div class="li" style="cursor:auto"><div class="m"><b>${esc(label)}</b><small>→ ${esc(next)}</small></div></div>`).join('')}</div><p class="hint">Used in the after-event and dormant messages.</p></section>
+    <div class="fa"><button class="btn pri" id="sqsave">Save the sequences</button></div>`;
+}
+seqSettings.after = () => {
+  document.querySelectorAll('[name=sqmode]').forEach(r => r.onchange = async () => { await saveSeq({ mode: r.value }); toast(`${MODES.find(m => m[0] === r.value)[1]} mode`, 'ok'); render(); });
+  const te = $('sqtest'); if (te) te.onchange = async () => { await saveSeq({ test: te.checked }); toast(te.checked ? 'Test mode on: nothing is sent' : 'Test mode off: approved messages will be sent', 'ok'); render(); };
+  const f = $('sqpf'); if (f) f.onsubmit = async e => {
+    e.preventDefault(); const n = (k, lo, hi) => Math.min(hi, Math.max(lo, +f[k].value || SEQ_DEF[k]));
+    await saveSeq({ maxPer7: n('maxPer7', 1, 7), maxPromo30: Math.min(10, Math.max(0, +f.maxPromo30.value)), from: f.from.value || '08:00', to: f.to.value || '20:00', promoFrom: f.promoFrom.value || '09:00', promoTo: f.promoTo.value || '19:00', pauseDays: Math.max(0, +f.pauseDays.value || 0), me: f.me.value.trim(), link: f.link.value.trim(), sensitive: f.sensitive.checked, sms: f.sms.checked });
+    toast('Saved', 'ok'); render();
+  };
+  const sv = $('sqsave'); if (sv) sv.onclick = async () => {
+    const on = {}, days = {};
+    document.querySelectorAll('[data-son]').forEach(x => { on[x.dataset.son] = x.checked; });
+    document.querySelectorAll('[data-sd]').forEach(x => { const [k, i] = x.dataset.sd.split(':'); (days[k] = days[k] || [])[+i] = Math.max(0, +x.value || 0); });
+    await saveSeq({ on, days }); toast('Sequences saved', 'ok'); render();
+  };
+};
 
 /* ---------- Custom fields: the studio's own extra questions on clients and bookings ---------- */
 const CF_TYPES = [['text', 'Short text'], ['area', 'Long text'], ['date', 'Date'], ['num', 'Number'], ['money', 'Amount (GH₵)'], ['yesno', 'Yes / No'], ['select', 'Choice from a list']];

@@ -6,7 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -278,6 +278,66 @@ async function waSend(num: string, msg: Record<string, any>, by: string, ref = '
   await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', waid, type, body: text, media: msg.media ? { id: msg.media.id, mime: clean(msg.media.mime, 80), name: clean(msg.media.name, 120) } : null, status: 'sent', by, ref: clean(ref, 80) || null, at });
   await waSave(conv.id, { lastAt: at, last: (type === 'text' ? '' : type === 'template' ? '📋 ' : '📎 ') + text.slice(0, 120), lastDir: 'out', lastOut: at });
   return waid;
+}
+
+/* ---------- CRM follow-up sequences: queue the steps that are due, send the approved ones (Africa/Accra = UTC) ---------- */
+async function seqRun(now: Date, { dry = false, send = true } = {}) {
+  const s = await settings(), sys = (s.system || {}) as Record<string, any>, S = { ...SEQ_DEF, ...(sys.seq || {}) } as Record<string, any>;
+  const out: string[] = [], day = now.toISOString().slice(0, 10), hhmm = now.toISOString().slice(11, 16), ago = (n: number) => new Date(now.getTime() - n * 864e5).toISOString();
+  const [cR, bR, jR, pR, rR, fR, wR, qR] = await Promise.all(['client', 'booking', 'job', 'payment', 'rate', 'followup', 'waconv', 'fuq'].map(k => rows(k)));
+  const { data: rl } = await db.from('studio_rows').select('data').eq('kind', 'remlog').gte('updated_at', ago(30)).limit(5000);
+  const D = (l: Row[]) => l.map(r => ({ ...r.data, id: r.id })) as any[];
+  const bookings = D(bR), jobs = D(jR), payments = D(pR), rates = D(rR), fus = D(fR), convs = D(wR), queue = D(qR);
+  const key9 = (p: string) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+  const convOf = new Map<string, any>(); for (const w of convs) { if (w.client) convOf.set(w.client, w); const k = key9(w.phone || String(w.id).replace(/^wc-/, '')); if (k) convOf.set('p' + k, w); }
+  const autoOn = (sys.auto || {}) as Record<string, any>, crmS = sys.crm || {};
+  const inHours = (promo: boolean) => promo ? hhmm >= (S.promoFrom || '09:00') && hhmm < (S.promoTo || '19:00') : hhmm >= (S.from || '08:00') && hhmm < (S.to || '20:00');
+  let made = 0;
+  if (inHours(false)) for (const r of cR) {
+    const c = { ...r.data, id: r.id } as Record<string, any>, ph = key9(c.wa || c.phone);
+    const bks = bookings.filter(b => b.client === c.id), ids = new Set(bks.map(b => b.id));
+    const st = (clientStats as any)(c, { bookings, jobs, payments, followups: fus, rates, S: sys }, day);
+    const owedNow = bks.filter(b => ['Confirmed', 'Rescheduled', 'Completed'].includes(b.status) && /^\d{4}-\d\d-\d\d$/.test(b.sdate || '') && b.sdate <= day)
+      .reduce((t, b) => t + Math.max(0, (bookingMoney as any)(b, { rates, payments: payments.filter(p => p.booking === b.id), S: sys }).balance), 0);
+    const conv = convOf.get(c.id) || (ph ? convOf.get('p' + ph) : null) || null;
+    const crm = (crmOf as any)(c, { bks, st, owedNow, conv, today: day, S: crmS });
+    const q = queue.filter(x => x.client === c.id), sent = new Set(q.map(x => x.key));
+    const n7 = q.filter(x => x.state !== 'skipped' && String(x.made || '') >= ago(7)).length + (rl || []).filter((d: any) => key9(d.data?.to) === ph && ph && String(d.data?.at || '') >= ago(7)).length;
+    const p30 = q.filter(x => x.promo && x.state !== 'skipped' && String(x.made || '') >= ago(30)).length;
+    const handled = fus.some(f => f.client === c.id && f.who && !['Done', 'Cancelled', 'No Response'].includes(f.status));
+    const quoteNudged = (rl || []).some((d: any) => /^quote:/.test(String(d.data?.key || '')) && ids.has(String(d.data.key).split(':')[1]) && String(d.data.at || '') >= ago(3));
+    const res: any = (seqDue as any)(c, { bks, jobs: jobs.filter(j => ids.has(j.booking)), conv, crm, today: day, S: { ...S, on: { ...SEQ_DEF.on, ...(S.on || {}) } }, sent, n7, p30, handled, autoOn, quoteNudged, info: { biz: (s.business || {}).name || 'jOsei Media Hub', me: S.me || 'George', link: S.link || '' } });
+    let room = Math.max(0, S.maxPer7 - n7);
+    for (const d of res.due) {
+      if (room-- <= 0) break;
+      const id = ('sq-' + c.id + '-' + d.key).replace(/[^\w:.-]/g, '_').slice(0, 180);
+      const data = { client: c.id, seq: d.seq, step: d.i, key: d.key, label: d.label, why: d.why, text: d.text, promo: d.promo, state: S.mode === 'auto' ? 'approved' : 'pending', made: now.toISOString(), mode: S.mode };
+      out.push(`queue ${clean(c.name, 40)}: ${d.label}`);
+      if (dry) continue;
+      const { error } = await db.from('studio_rows').insert({ id, kind: 'fuq', data, deleted: false });
+      if (!error) { made++; queue.push({ ...data, id }); }
+    }
+  }
+  // send what was approved (or queued in automatic mode), inside the sending hours
+  if (send && S.mode !== 'manual') for (const q of queue.filter(q => q.state === 'approved')) {
+    if (!inHours(!!q.promo)) continue;
+    const c = ((cR.find(r => r.id === q.client) || {}) as Row).data || {} as Record<string, any>, to = intl(c.wa || c.phone || '');
+    const conv = convOf.get(q.client) || (to ? convOf.get('p' + key9(to)) : null);
+    const stop = !to ? 'No phone number' : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
+      : ['A', 'B'].includes(q.seq) && [c.lastHeard, c.lastIn, conv?.lastIn].some(v => v && String(v) > String(q.made)) ? 'They replied after it was queued' : '';
+    const { id: _id, ...base } = q;
+    const upd = async (patch: Record<string, unknown>) => { out.push(`${q.key}: ${patch.state || ''} ${patch.note || ''}`); if (!dry) await db.from('studio_rows').update({ data: { ...base, ...patch } }).eq('id', q.id); };
+    if (stop) { await upd({ state: 'skipped', note: stop, at: now.toISOString() }); continue; }
+    if (S.test) { await upd({ state: 'test', note: 'Test mode: not sent', at: now.toISOString() }); continue; }
+    const wcfg = ((sys.wa || {}).auto || {}).seq || {};
+    try {
+      if (waOn() && conv && waWindow(conv)) { await waSend(to, { text: q.text }, 'Follow-up sequence', q.client); await upd({ state: 'sent', via: 'WhatsApp', at: now.toISOString() }); continue; }
+      if (waOn() && wcfg.tpl) { await waSend(to, { tpl: { name: wcfg.tpl, lang: wcfg.lang || 'en', params: waParams(wcfg.params || [], q.text, (s.business || {}).name || '') } }, 'Follow-up sequence', q.client); await upd({ state: 'sent', via: 'WhatsApp template', at: now.toISOString() }); continue; }
+      if (S.sms) { await sendSMS(to, q.text); await upd({ state: 'sent', via: 'SMS', at: now.toISOString() }); continue; }
+      if (q.note !== 'Waiting for WhatsApp') await upd({ note: 'Waiting for WhatsApp' });
+    } catch (e) { await upd({ state: 'failed', note: clean((e as Error).message, 200), at: now.toISOString() }); }
+  }
+  return { out, made, waiting: queue.filter(q => q.state === 'pending').length, mode: S.mode, test: !!S.test };
 }
 
 /* ---------- leads: anyone who leaves their details becomes a lead (a client record with a stage) ---------- */
@@ -2218,7 +2278,17 @@ Deno.serve(async req => {
           if (c.due < day && await once(`gearlate:${c.id}:${c.due}`)) for (const n of [c.who, ...office]) await note(n, `Gear not back: ${c.code}`, `${c.who} had it, due ${c.due}`, 'gearback', c.id, 'high');
         }
       }
+      // CRM follow-up sequences; the office hears once a day when messages wait for approval
+      const sq = await seqRun(now, { dry: !!b.dry }).catch(e => { console.error('seq', e); return null; });
+      if (sq) { out.push(...sq.out.map(x => 'seq ' + x)); if (morning && sq.waiting && sq.mode !== 'auto' && await once(`seqwait:${day}`)) for (const n of office) await note(n, `${sq.waiting} follow-up message${sq.waiting === 1 ? '' : 's'} waiting for you`, sq.mode === 'manual' ? 'Open Scheduled Messages to send them.' : 'Open Scheduled Messages to check and approve them.', 'lead'); }
       return reply(200, { ok: true, sent: out });
+    }
+    if (b.a === 'seqnow') {
+      const { data: u } = await db.auth.getUser(clean(b.tok, 4000));
+      const uid = u?.user?.id; if (!uid) return reply(401, { error: 'Please sign in again.' });
+      const me = (await staffAll()).find(x => x.user_id === uid); if (!me || !['admin', 'secretary'].includes(me.access)) return reply(403, { error: 'Only the office can run the follow-up sequences.' });
+      const r = await seqRun(new Date(), { dry: !!b.dry });
+      return reply(200, { ok: true, made: r.made, waiting: r.waiting, lines: r.out.slice(0, 200) });
     }
     /* ----- WhatsApp Business, for the team: status, send, files, templates, read receipts ----- */
     if (typeof b.a === 'string' && b.a.startsWith('wa') && b.a !== 'wact') {

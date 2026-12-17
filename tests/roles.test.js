@@ -43,7 +43,7 @@ describe('roles and permissions', () => {
   });
   it('the database maps kinds to the same areas', async () => {
     const fs = await import('node:fs');
-    const sql = fs.readFileSync('supabase/migrations/20261217200000_whatsapp.sql', 'utf8');
+    const sql = fs.readFileSync('supabase/migrations/20261218090000_sequences.sql', 'utf8');
     const block = sql.slice(sql.indexOf('studio_area(k text)'), sql.indexOf('else null end'));
     for (const [kind, area] of Object.entries(KIND_AREA)) {
       const line = block.split('\n').find(l => new RegExp(`'${kind}'`).test(l));

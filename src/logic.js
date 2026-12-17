@@ -913,7 +913,7 @@ export const PERM_AREAS = [
 ];
 /** Which area each kind of record belongs to (kinds not listed follow the access level, e.g. tasks and notifications). */
 export const KIND_AREA = {
-  client: 'clients', waconv: 'clients', followup: 'clients', date: 'clients', review: 'clients', quest: 'clients', contract: 'clients', lform: 'clients',
+  client: 'clients', waconv: 'clients', fuq: 'clients', followup: 'clients', date: 'clients', review: 'clients', quest: 'clients', contract: 'clients', lform: 'clients',
   booking: 'bookings', appt: 'bookings', venue: 'bookings', job: 'jobs',
   payment: 'money', expense: 'money', refund: 'money', paylink: 'money', gift: 'money', coupon: 'money',
   rate: 'rates', mini: 'rates', equipment: 'gear', maint: 'gear', checkout: 'gear', move: 'gear', card: 'cards',
@@ -965,7 +965,7 @@ export const waConvId = p => { const n = waNumOf(p); return n ? 'wc-' + n : ''; 
 export const WA_STOP = /^\s*(stop|unsubscribe|opt ?out|stop all|cancel messages)\s*[.!]*\s*$/i;
 export const WA_START = /^\s*(start|subscribe|opt ?in)\s*[.!]*\s*$/i;
 /** The automatic messages that can go by WhatsApp (the same switches as Settings → Automatic reminders). */
-export const WA_AUTO = [['pay', 'Payments due'], ['quote', 'Quotes not answered'], ['gallery', 'Galleries about to close'], ['sel', 'Photo choice reminder'], ['cart', 'Unpaid orders'], ['questA', 'Questionnaire not answered'], ['shoot', 'Shoot reminder'], ['thanks', 'Thank-you after the shoot'], ['review', 'Ask for a review'], ['greet', 'Birthday and special-day wishes'], ['bmonth', 'Birthday-month offer']];
+export const WA_AUTO = [['pay', 'Payments due'], ['quote', 'Quotes not answered'], ['gallery', 'Galleries about to close'], ['sel', 'Photo choice reminder'], ['cart', 'Unpaid orders'], ['questA', 'Questionnaire not answered'], ['shoot', 'Shoot reminder'], ['thanks', 'Thank-you after the shoot'], ['review', 'Ask for a review'], ['greet', 'Birthday and special-day wishes'], ['bmonth', 'Birthday-month offer'], ['seq', 'Follow-up sequences (CRM)']];
 /** Which switch a reminder's log key belongs to. */
 export const waAutoOf = key => ({ gexp: 'gallery', gsel: 'sel', quest: 'questA' })[String(key).split(':')[0]] || String(key).split(':')[0];
 /** What can fill a template's {{1}}, {{2}}…  */
@@ -1208,4 +1208,141 @@ export function fuStats(list = [], { followups = [], convs = [], bookings = [], 
     estQuotes: Math.round(estQuotes), estLeads, estimate: Math.round(estQuotes + estLeads),
     recovered: Math.round(recPays.reduce((s, p) => s + +p.amount, 0)), recoveredMonth: Math.round(recPays.filter(p => String(p.date || '').slice(0, 7) === month).reduce((s, p) => s + +p.amount, 0)), recoveredBookings: rec.length,
   };
+}
+
+/* ---------- CRM: automatic follow-up sequences and the rules that protect clients (shared with the server) ---------- */
+/** Next shoot to suggest after a service (photography recovery table). Funerals and the like are never promoted. */
+export const RECOVERY = [
+  [/pre-?wedding|engagement/i, 'wedding coverage', 'Pre-wedding shoot'], [/wedding|marriage|nuptial/i, 'an anniversary photoshoot', 'Wedding photography'], [/maternity|pregnan|baby ?bump/i, 'a newborn photoshoot', 'Maternity shoot'],
+  [/newborn|new born|naming|outdooring/i, 'a six-month or first-birthday shoot', 'Newborn photography'], [/birthday/i, 'the next birthday shoot', 'Birthday shoot'], [/graduat|matriculat/i, 'professional headshots', 'Graduation photography'],
+  [/family/i, 'an annual family portrait', 'Family photography'], [/portrait|studio/i, 'a new portrait session', 'Studio portraits'], [/product|catalog/i, 'new product and catalogue shots', 'Product photography'],
+  [/corporate|conference|seminar|workshop|staff|launch/i, 'staff headshots or coverage of your next event', 'Corporate photography'], [/ngo|charity|outreach|project/i, 'documentation of your next project', 'NGO coverage'],
+  [/brand/i, 'product photos and social media content', 'Business branding'], [/video|film|reel/i, 'reels and promotional content', 'Videography'],
+  [/print|frame|photobook|album|delivery/i, 'frames, prints and photobooks', 'Photography delivery'],
+];
+export const SENSITIVE = /funeral|burial|memorial|one[- ]week|requiem|wake keeping|thanksgiving service for the late/i;
+export const nextShoot = service => (RECOVERY.find(([re]) => re.test(String(service || ''))) || [, 'your next photoshoot'])[1];
+
+/** The four sequences and special-day reminders. days: when each step is due (A, B: after the enquiry / quote; C: after the event; D: days without contact; O: days before). */
+export const SEQS = {
+  A: { name: 'New enquiries without a booking', steps: [[0, 'Acknowledge the enquiry'], [1, 'Check whether they need help'], [3, 'Share relevant samples'], [7, 'Follow up on booking interest'], [14, 'Offer alternative packages'], [30, 'Final friendly check-in']] },
+  B: { name: 'Quotation sent, no response', steps: [[1, 'Follow up on the quotation'], [3, 'Confirm they received it'], [7, 'Ask if changes are needed'], [14, 'Final reminder']] },
+  C: { name: 'Previous paying clients', steps: [[1, 'Appreciation message'], ['delivery', 'Ask for feedback after delivery'], [30, 'Check satisfaction, suggest extras', 1], [90, 'Personal check-in', 1], [180, 'Reactivation reminder', 1], [365, 'Anniversary / repeat booking', 1]] },
+  D: { name: 'Dormant customers', steps: [[30, 'Re-engage after 30 days', 1], [60, 'Re-engage after 60 days', 1], [90, 'Re-engage after 90 days', 1], [180, 'Re-engage after 6 months', 1], [365, 'Re-engage after a year', 1], [730, 'Re-engage after 2 years or more', 1]] },
+  O: { name: 'Birthdays and anniversaries', steps: [[30, '30 days before', 1], [14, '14 days before', 1], [7, '7 days before', 1]] },
+};
+export const SEQ_DEF = { mode: 'semi', test: true, maxPer7: 2, maxPromo30: 4, from: '08:00', to: '20:00', promoFrom: '09:00', promoTo: '19:00', pauseDays: 7, sensitive: true, sms: false, on: { A: true, B: true, C: true, D: true, O: true }, days: {} };
+export const seqDays = (S, k) => SEQS[k].steps.map((st, i) => { const v = ((S.days || {})[k] || [])[i]; return st[0] === 'delivery' ? 'delivery' : Number.isFinite(+v) && v !== '' && v != null ? +v : st[0]; });
+
+/** The message for a step (friendly wording; the team can change it before it goes). */
+export function seqText(k, i, x = {}) {
+  const n = x.name || 'there', biz = x.biz || 'jOsei Media Hub', me = x.me || 'George', what = x.interest ? String(x.interest).toLowerCase() : 'photography';
+  const T = {
+    A: [`Hello ${n}, thank you for contacting ${biz} about your ${what}! We have received your enquiry and will get back to you with the details shortly. 😊`,
+      `Hello ${n}, I hope you're doing well. I'm checking whether you need any help with your ${what} enquiry, or have any questions about our packages.`,
+      `Hello ${n}, I thought you might like to see some of our recent ${what} work: ${x.link || ''}\nLet me know what you have in mind and I'll suggest the right package.`,
+      `Hello ${n}, good day! I'm following up on your ${what} enquiry. Would you like us to go ahead and reserve your date?`,
+      `Hello ${n}, I hope all is well. If our first package wasn't quite right, we have other options that may suit your budget better. Would you like me to share them?`,
+      `Hello ${n}, just a friendly last check-in about your ${what} enquiry. Whenever you're ready, we'll be glad to help. 😊`],
+    B: [`Hello ${n}, I'm following up on the quotation we sent for your ${what}. Please let me know if you have any questions.`,
+      `Hello ${n}, I just want to confirm that you received our quotation for your ${what}. 😊`,
+      `Hello ${n}, would you like any changes to the quotation? We can adjust the package to fit what you need.`,
+      `Hello ${n}, a final friendly reminder about your ${what} quotation. Dates fill up quickly, so let me know if you'd like us to hold yours.`],
+    C: [`Hello ${n}, thank you so much for choosing ${biz} for your ${what}! It was a pleasure working with you. 🙏`,
+      `Hello ${n}, we hope you're enjoying your photos and videos! Would you mind telling us how we did? Your feedback means a lot to us.`,
+      `Hello ${n}, I hope you're still enjoying your photos. Have you thought of turning your favourites into wall frames, prints or a photobook? We'd be happy to help.`,
+      `Hello ${n}, it's ${me} from ${biz}. I was just thinking of you and wanted to check in. I hope you and your family are well! 😊`,
+      `Hello ${n}, it's been a few months since your ${what}. If you're planning ${x.next || 'another shoot'}, we'd love to work with you again.`,
+      `Hello ${n}, it's been a year since your ${what}! 🎉 Would you like to celebrate it with ${x.next || 'a new shoot'}? We'd be glad to have you back.`],
+    D: [0, 1, 2, 3, 4, 5].map(() => `Hello ${n}, it's been a while! I trust you're doing well. It's ${me} from ${biz}. Just checking up on you and letting you know we're available whenever you need photography or video coverage${x.next && x.next !== 'your next photoshoot' ? `, including ${x.next}` : ''}. We'd love to work with you again.`),
+    O: [0, 1, 2].map(() => `Hello ${n}, your ${x.occasion || 'special day'} is coming up soon! 🎉 We'd love to help you create some beautiful memories this year. Would you like us to share our latest packages with you?`),
+  };
+  return T[k][i] || T[k][T[k].length - 1];
+}
+
+/**
+ * Which sequence step (if any) is due for one client today. Only one sequence runs per client at a time (B, then A, then C, then D);
+ * special-day reminders run beside them, inside the same limits.
+ * x: { bks, jobs (of their bookings), conv, crm (crmOf result), today, S (SEQ_DEF + settings), sent: Set of step keys already queued,
+ *      n7 (automatic messages in the last 7 days), p30 (promotional in the last 30), handled (open follow-up for a person), autoOn (the older automatic reminders that are on), info (name, biz, me, link) }
+ * → { due: [{ seq, i, key, label, promo, text, why }], skip: [{ seq, label, why }] }
+ */
+export function seqDue(c = {}, x = {}) {
+  const S = { ...SEQ_DEF, ...(x.S || {}) }, t = x.today || '', crm = x.crm || {}, bks = x.bks || [], jobs = x.jobs || [], sent = x.sent || new Set(), on = { ...SEQ_DEF.on, ...(S.on || {}) };
+  const out = { due: [], skip: [] }, day = v => String(v || '').slice(0, 10);
+  if (crm.dnc || c.dnc === 'Yes' || c.updates === 'No' || (x.conv && x.conv.optout)) { out.skip.push({ seq: '', label: 'All', why: 'Do not contact / opted out' }); return out; }
+  if (!(c.wa || c.phone)) { out.skip.push({ seq: '', label: 'All', why: 'No phone number' }); return out; }
+  if (okDate(c.snooze) && c.snooze > t) { out.skip.push({ seq: '', label: 'All', why: `Snoozed until ${c.snooze}` }); return out; }
+  const lastIn = [c.lastHeard, c.lastIn, x.conv && x.conv.lastIn].map(String).filter(v => v && v !== 'undefined').sort().pop() || '';
+  const info = { name: (c.nick || c.name || '').trim(), interest: c.interest, ...(x.info || {}) };
+  const live = bks.filter(b => LIVE.includes(b.status)), early = bks.filter(b => EARLY.includes(b.status));
+  const evDate = [c.edate, ...early.map(b => b.sdate)].filter(okDate).sort().pop() || '';
+  const pick = (k, base, extra = {}) => {
+    const days = seqDays(S, k), el = base ? daysBetween(day(base), t) : -1;
+    let i = -1;
+    days.forEach((d, j) => { if (d !== 'delivery' && el >= d) i = j; });
+    if (k === 'C' && extra.delivered) { const dj = days.indexOf('delivery'); const de = daysBetween(extra.delivered, t); if (de >= 1 && (i < 1 || (typeof days[i] === 'number' && days[i] < 30)) && de <= 30) i = dj; }
+    if (k === 'O' && extra.inDays != null) { i = -1; days.forEach((d, j) => { if (extra.inDays <= d) i = j; }); }
+    if (i < 0) return null;
+    const [, label, promo] = SEQS[k].steps[i];
+    return { seq: k, i, key: `${k}:${i}:${day(extra.keyBase || base)}`, label: `${SEQS[k].name}: ${label}`, promo: !!promo };
+  };
+  const check = (st, why) => {
+    if (!st) return false;
+    if (sent.has(st.key)) return false;
+    if (st.promo && c.updates !== 'Yes') { out.skip.push({ seq: st.seq, label: st.label, why: 'Has not agreed to offers and updates' }); return false; }
+    if (x.handled) { out.skip.push({ seq: st.seq, label: st.label, why: 'A team member is following them up' }); return false; }
+    if (okDate(c.lastc) && daysBetween(c.lastc, t) < 2) { out.skip.push({ seq: st.seq, label: st.label, why: 'Contacted in the last 2 days' }); return false; }
+    if ((x.n7 || 0) >= S.maxPer7) { out.skip.push({ seq: st.seq, label: st.label, why: `Already ${x.n7} automatic messages this week` }); return false; }
+    if (st.promo && (x.p30 || 0) >= S.maxPromo30) { out.skip.push({ seq: st.seq, label: st.label, why: `Already ${x.p30} offers this month` }); return false; }
+    if (st.promo && lastIn && daysBetween(day(lastIn), t) < S.pauseDays) { out.skip.push({ seq: st.seq, label: st.label, why: 'They wrote recently: offers paused' }); return false; }
+    out.due.push({ ...st, why, text: seqText(st.seq, st.i, info) });
+    return true;
+  };
+  // one sequence at a time
+  const quoteAt = [...early.map(b => b.qsent), ['Quotation Sent', 'Awaiting Response'].includes(c.stage) ? c.fuFrom || c.leadAt : ''].filter(Boolean).map(day).filter(okDate).sort().pop() || '';
+  const startedA = crm.open && !crm.quoted ? day(c.leadAt || early.map(b => b.edate).filter(okDate).sort().pop()) : '';
+  const repliedSince = from => lastIn && from && day(lastIn) > day(from);
+  if (crm.open && live.length === 0) {
+    if (evDate && evDate < t) out.skip.push({ seq: crm.quoted ? 'B' : 'A', label: 'Enquiry', why: 'Their event date has passed' });
+    else if (crm.quoted && quoteAt) {
+      if (!on.B) out.skip.push({ seq: 'B', label: SEQS.B.name, why: 'Sequence switched off' });
+      else if (repliedSince(quoteAt)) out.skip.push({ seq: 'B', label: SEQS.B.name, why: 'They replied after the quote: over to the team' });
+      else if (x.autoOn && x.autoOn.quote && x.quoteNudged) out.skip.push({ seq: 'B', label: SEQS.B.name, why: 'The older quote reminder already messaged them' });
+      else check(pick('B', quoteAt), `Quotation sent ${quoteAt}`);
+    } else if (startedA && okDate(startedA)) {
+      if (!on.A) out.skip.push({ seq: 'A', label: SEQS.A.name, why: 'Sequence switched off' });
+      else if (repliedSince(c.leadAt) && seqDays(S, 'A').every((d, j) => j === 0 || !sent.has(`A:${j}:${startedA}`)) && daysBetween(startedA, t) >= 1) out.skip.push({ seq: 'A', label: SEQS.A.name, why: 'They replied: over to the team' });
+      else check(pick('A', startedA), `Enquired ${startedA}`);
+    }
+  } else {
+    const done = live.filter(b => okDate(b.sdate) && b.sdate < t && b.status !== 'Cancelled').sort((a, b) => a.sdate.localeCompare(b.sdate)).pop();
+    const upcoming = live.some(b => okDate(b.sdate) && b.sdate >= t);
+    const sens = done && S.sensitive && SENSITIVE.test(`${done.service || ''} ${done.etype || ''} ${done.package || ''}`);
+    if (done && !upcoming && daysBetween(done.sdate, t) <= 400) {
+      const j = jobs.find(jb => jb.booking === done.id), info2 = { ...info, interest: done.service || done.etype || info.interest, next: nextShoot(`${done.service || ''} ${done.etype || ''}`) };
+      Object.assign(info, info2);
+      if (!on.C) out.skip.push({ seq: 'C', label: SEQS.C.name, why: 'Sequence switched off' });
+      else {
+        const st = pick('C', done.sdate, { delivered: j && okDate(j.delivered) ? j.delivered : '', keyBase: done.sdate });
+        if (st && st.i === 0 && x.autoOn && x.autoOn.thanks) out.skip.push({ seq: 'C', label: st.label, why: 'The older thank-you message covers this' });
+        else if (st && st.i === 1 && x.autoOn && x.autoOn.review) out.skip.push({ seq: 'C', label: st.label, why: 'The older review request covers this' });
+        else if (st && st.promo && sens) out.skip.push({ seq: 'C', label: st.label, why: 'Sensitive occasion (e.g. a funeral): no offers' });
+        else check(st, `Event ${done.sdate}`);
+      }
+    } else if (!upcoming && (crm.cat === 'dormant' || crm.cat === 'lost' || crm.cat === 'cold') && crm.lastAt) {
+      const last = bks.filter(b => okDate(b.sdate)).sort((a, b) => a.sdate.localeCompare(b.sdate)).pop();
+      if (last && S.sensitive && SENSITIVE.test(`${last.service || ''} ${last.etype || ''}`)) out.skip.push({ seq: 'D', label: SEQS.D.name, why: 'Sensitive occasion (e.g. a funeral): no offers' });
+      else if (!on.D) out.skip.push({ seq: 'D', label: SEQS.D.name, why: 'Sequence switched off' });
+      else { Object.assign(info, { next: nextShoot(last && `${last.service || ''} ${last.etype || ''}`) }); check(pick('D', crm.lastAt), `No contact since ${crm.lastAt}`); }
+    }
+  }
+  // special days, beside the sequences (one reminder per occasion per step)
+  if (on.O) for (const o of occasionsOf(c, t, 31)) {
+    if (x.autoOn && x.autoOn.bmonth && o.in > 14) continue; // the older birthday-month offer covers the first one
+    const st = pick('O', null, { inDays: o.in, keyBase: o.k + o.date }); if (!st) continue;
+    st.key = `O:${st.i}:${o.k}${o.date}`; st.label = `${o.label}: ${SEQS.O.steps[st.i][1]}`;
+    if (check(st, `${o.label} on ${o.date}`)) { const d = out.due[out.due.length - 1]; d.text = seqText('O', st.i, { ...info, occasion: o.label.toLowerCase() }); }
+  }
+  return out;
 }

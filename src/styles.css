@@ -2191,3 +2191,5 @@ body.gvx-on{overflow:hidden}
 .fugl .gl.bad b{color:var(--red)}.fugl .gl.good b{color:var(--green)}
 .fuli .m>small{display:block;margin-top:2px}
 .fuli .funext{font-weight:600}
+.sqli{align-items:flex-start}.sqli>input{margin-top:4px}
+.sqtxt{white-space:pre-wrap;background:var(--bg2,#f7f5fb);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}
