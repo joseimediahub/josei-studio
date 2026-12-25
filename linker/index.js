@@ -8,7 +8,7 @@ import readline from 'node:readline/promises';
 import makeWASocket, { useMultiFileAuthState, normalizeMessageContent, generateMessageIDV2, DisconnectReason, Browsers } from 'baileys';
 import pino from 'pino';
 import qrTerm from 'qrcode-terminal';
-import { numberOf, isPrivateChat, forServer, tickOf, peopleFrom } from './lib.js';
+import { numberOf, isPrivateChat, forServer, tickOf, peopleFrom, checkedFrom } from './lib.js';
 
 const LIVE = 'https://obvcwjufhlsaefrxqhsu.supabase.co/functions/v1/studio-public';
 const TRY = process.env.JOSEI_TRY_SERVER || '', SERVER = /^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(TRY) ? TRY : LIVE; // a trial server on this PC only
@@ -144,7 +144,21 @@ async function outbox() {
       } catch (e) { news.sent.push({ row: m.row, err: String(e.message || 'Not sent').slice(0, 200) }); say(`Not sent to +${m.num}: ${e.message}`); }
       await push();
     }
+    if (r.check?.length && !(r.send || []).length) await checkPeople(r.check);
   }
+}
+let checkedN = 0;
+/** Ask WhatsApp which people of the phone book it knows: 50 at a time, once in every 20-second round. */
+async function checkPeople(list) {
+  let b;
+  try {
+    const hits = await Promise.race([sock.onWhatsApp(...new Set(list.flatMap(p => p.nums))), sleep(45_000).then(() => { throw new Error('WhatsApp did not answer'); })]);
+    if (!hits) throw new Error('WhatsApp did not answer');
+    const found = []; for (const h of hits) if (h.exists) { const n = numberOf(h.jid) || numberOf(await sock.signalRepository.lidMapping.getPNForLID(h.jid).catch(() => '')); if (!n) throw new Error('WhatsApp gave an answer that could not be read'); found.push(n); }
+    if (!found.length && list.length >= 30) throw new Error('WhatsApp gave an empty answer'); // never mark a whole group as "not on WhatsApp" by mistake
+    b = { checked: checkedFrom(list, found) };
+  } catch (e) { b = { checkErr: String(e.message || 'failed').slice(0, 200) }; say('Phone book check: ' + b.checkErr); }
+  try { await call({ ...b, state: st.state, number: st.number }); if (b.checked) { checkedN += list.length; if (checkedN % 500 < list.length) say(`Phone book: ${checkedN} people checked so far.`); } } catch { /* asked again in the next round */ }
 }
 const die = e => { console.error('Stopped:', e.message); process.exit(1); };
 process.on('unhandledRejection', e => say('Small problem, carrying on: ' + (e?.message || e)));

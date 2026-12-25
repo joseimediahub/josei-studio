@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { numberOf, isPrivateChat, contentOf, forServer, tickOf, peopleFrom } from '../linker/lib.js';
+import { numberOf, isPrivateChat, contentOf, forServer, tickOf, peopleFrom, checkedFrom } from '../linker/lib.js';
 const now = Date.parse('2026-12-25T10:00:00Z'), ts = now / 1000 - 60;
 describe('the PC link', () => {
   it('knows people from groups, statuses and channels', () => {
@@ -33,5 +33,8 @@ describe('the PC link', () => {
     expect(peopleFrom([{ id: '233244123456@s.whatsapp.net', name: 'Ama' }, { id: '555@lid', name: 'Kofi' }, { id: '777@lid', phoneNumber: '233244000002@s.whatsapp.net', name: 'Esi' },
       { id: '233244000003@s.whatsapp.net', notify: 'Stranger' }, { id: '233244000004@s.whatsapp.net', name: '+233 24 400 0004' }, { id: '1203@g.us', name: 'Group' }, { id: '999@lid', name: 'Unknown' }], lids))
       .toEqual([{ num: '233244123456', name: 'Ama' }, { num: '233244000001', name: 'Kofi' }, { num: '233244000002', name: 'Esi' }]);
+  });
+  it('phone book check: the first number that is on WhatsApp, or no', () => {
+    expect(checkedFrom([{ id: 'a', nums: ['1', '2'] }, { id: 'b', nums: ['3'] }], ['2'])).toEqual([{ id: 'a', wa: '2' }, { id: 'b', wa: 'no' }]);
   });
 });

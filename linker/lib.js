@@ -27,5 +27,10 @@ export function peopleFrom(contacts = [], lids = new Map()) {
   }
   return [...out].map(([num, name]) => ({ num, name }));
 }
+/** Which of these people are on WhatsApp. list: [{ id, nums }], found: the numbers WhatsApp knows → [{ id, wa }] ('no' = none of their numbers). */
+export function checkedFrom(list = [], found = []) {
+  const s = new Set(found);
+  return list.map(p => ({ id: p.id, wa: (p.nums || []).find(n => s.has(n)) || 'no' }));
+}
 /** Baileys' delivery numbers → the ticks the app shows. */
 export const tickOf = s => (s === 3 ? 'delivered' : s >= 4 ? 'read' : '');

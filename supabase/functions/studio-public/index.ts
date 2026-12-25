@@ -804,6 +804,20 @@ async function linkOutbox() {
   return out;
 }
 
+/** The next people of the phone book for the PC to look up on WhatsApp. Nothing while messages to many people are still going out. */
+async function checkNext(k: any) {
+  if (!k?.check?.on) return [];
+  const [{ data: a }, { data: w }] = await Promise.all([db.from('studio_rows').select('id').eq('kind', 'fuq').eq('data->>state', 'approved').eq('data->>direct', 'true').limit(1), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(1)]);
+  if (a?.length || w?.length) return [];
+  for (let i = 0; i < 10; i++) {
+    const { data, error } = await db.from('studio_contacts').select('id,phone,phones').is('wa', null).order('id').limit(50); if (error) throw error;
+    if (!data?.length) { await db.from('studio_private').upsert({ key: 'walink', value: { ...(await priv('walink')), check: { on: false, done: new Date().toISOString() } } }); return []; }
+    const l = data.map(c => ({ id: c.id, nums: [...new Set([c.phone, ...(c.phones || [])].map((p: string) => waNumOf(p)).filter(Boolean))].slice(0, 4) })), none = l.filter(c => !c.nums.length).map(c => c.id);
+    if (none.length) await db.from('studio_contacts').update({ wa: 'no' }).in('id', none); // no usable number
+    const out = l.filter(c => c.nums.length); if (out.length) return out;
+  }
+  return [];
+}
 async function waHook(ev: any) {
   for (const en of ev?.entry || []) for (const ch of en?.changes || []) {
     const v = ch?.value || {};
@@ -2576,7 +2590,19 @@ Deno.serve(async req => {
       const tell = { old: !!k.old, relink: k.relink || 0 };
       if (b.wait) { // hold the line for 20 seconds, so an answer goes out within two
         for (let i = 0; i < 10; i++) { const send = await linkOutbox(); if (send.length) return reply(200, { send, ...tell }); if (i === 5 && (await priv('walink')).relink !== k.relink) break; await new Promise(r => setTimeout(r, 2000)); }
-        return reply(200, { send: [], ...tell });
+        return reply(200, { send: [], ...tell, check: await checkNext(await priv('walink')) });
+      }
+      if (Array.isArray(b.checked)) {
+        const l = b.checked.slice(0, 60).map((x: any) => ({ id: clean(x?.id, 80), wa: waNumOf(x?.wa) || 'no' })).filter((x: any) => x.id), no = l.filter((x: any) => x.wa === 'no').map((x: any) => x.id), yes = l.filter((x: any) => x.wa !== 'no');
+        if (no.length) await db.from('studio_contacts').update({ wa: 'no' }).in('id', no);
+        for (let i = 0; i < yes.length; i += 10) await Promise.all(yes.slice(i, i + 10).map((x: any) => db.from('studio_contacts').update({ wa: x.wa }).eq('id', x.id)));
+        if (k.check?.fails) await db.from('studio_private').upsert({ key: 'walink', value: { ...k, check: { ...k.check, fails: 0, err: '' } } });
+        return reply(200, { ok: true, ...tell });
+      }
+      if (b.checkErr) { // three times in a row: stop, and say why
+        const c = k.check || {}, fails = (+c.fails || 0) + 1;
+        await db.from('studio_private').upsert({ key: 'walink', value: { ...k, check: { ...c, fails, err: clean(b.checkErr, 200), on: !!c.on && fails < 3 } } });
+        return reply(200, { ok: true, ...tell });
       }
       for (const x of (Array.isArray(b.sent) ? b.sent : []).slice(0, 50)) await db.from('studio_wa_msgs').update(x.err ? { status: 'failed', err: clean(x.err, 300) } : { status: 'sent', waid: clean(x.id, 200) }).eq('id', +x.row || 0).eq('status', 'sending');
       const inn = (Array.isArray(b.in) ? b.in : []).slice(0, 20).filter((m: any) => waNumOf(m?.num) && m.id && /^[a-z]{1,20}$/.test(m.type || ''));
@@ -2612,6 +2638,12 @@ Deno.serve(async req => {
           await db.from('studio_private').delete().eq('key', 'walinks');
           return reply(200, { code });
         }
+        if (b.do === 'check') { // look up the whole phone book on WhatsApp, or stop doing it
+          const k = await priv('walink'); if (!k?.hash) return reply(400, { error: 'Link your phone first.' });
+          if (b.again) { const { error } = await db.from('studio_contacts').update({ wa: null }).not('wa', 'is', null); if (error) throw error; }
+          await db.from('studio_private').upsert({ key: 'walink', value: { ...k, check: { on: !!b.on, at: new Date().toISOString() } } });
+          return reply(200, { ok: true });
+        }
         if (b.do === 'stop') { // stop a message to many: what the PC has not taken yet stays unsent
           const id = clean(b.id, 80), { data: r } = await db.from('studio_rows').select('data').eq('id', id).eq('kind', 'campaign').maybeSingle(); if (!r) return reply(404, { error: 'That message is not there any more.' });
           await db.from('studio_rows').update({ data: { ...r.data, status: 'Stopped', stoppedAt: new Date().toISOString() } }).eq('id', id);
@@ -2628,7 +2660,7 @@ Deno.serve(async req => {
         }
         if (b.do === 'off') { await db.from('studio_private').delete().in('key', ['walink', 'walinks']); await db.from('studio_wa_msgs').update({ status: 'failed', err: 'WhatsApp was unlinked' }).eq('status', 'queued'); return reply(200, { ok: true }); }
         const l = await linkState();
-        return reply(200, { official: waOn(), paired: !!l, ...(l || {}), old: !!(await priv('walink')).old });
+        return reply(200, { official: waOn(), paired: !!l, ...(l || {}), old: !!(await priv('walink')).old, check: (await priv('walink')).check || {} });
       }
       if (b.a === 'wapriv') { // family and friends: forget the chat and never store or answer it again
         if (!['admin', 'secretary'].includes(me.access)) return reply(403, { error: 'Only the office can do this.' });

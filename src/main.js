@@ -2871,10 +2871,10 @@ async function waPeople(box, q) {
   const P = waPpl;
   const fill = async () => {
     while (!P.end && P.rows.length < P.shown) {
-      let r = store.sb.from('studio_contacts').select('name,phone', { count: 'exact' }).neq('phone', '').order('name').order('id').range(P.from, P.from + 199); if (q) r = r.ilike('search', `%${q.replace(/[%_]/g, '')}%`);
+      let r = store.sb.from('studio_contacts').select('name,phone,wa', { count: 'exact' }).neq('phone', '').or('wa.is.null,wa.neq.no').order('name').order('id').range(P.from, P.from + 199); if (q) r = r.ilike('search', `%${q.replace(/[%_]/g, '')}%`);
       const { data, error, count } = await r; if (error) { P.err = error.message; return; }
       P.err = ''; P.total = count || 0; P.from += data.length; if (data.length < 200) P.end = true;
-      data.forEach(c => waPplAdd(P, c.name, c.phone, 'Phone book'));
+      data.forEach(c => waPplAdd(P, c.name, c.wa || c.phone, c.wa ? 'On WhatsApp ✓' : 'Phone book'));
     }
   };
   P.busy = (P.busy || Promise.resolve()).then(fill); await P.busy;
@@ -2883,11 +2883,26 @@ async function waPeople(box, q) {
   box.innerHTML = (extra.concat(P.rows.slice(0, P.shown)).map(([n, name, kind]) => `<button class="li" data-nc="${n}"><div class="av">${initials(name)}</div><div class="m"><b>${esc(name)}</b><small>+${n}</small></div><div class="r"><small>${kind}</small></div></button>`).join('') || (P.err ? '' : '<p class="empty">Nobody found. Type a full number to write to it.</p>'))
     + (P.err ? `<p class="empty">Could not load the phone book (${esc(P.err)}).</p>` : '')
     + (left ? `<button class="btn" data-more style="width:100%;margin-top:8px">Show 100 more</button>` : '')
-    + (P.total && !q ? `<p class="hint" style="text-align:center">${P.total.toLocaleString('en-GB')} people with a number in your phone book.</p>` : '');
+    + (P.total && !q ? `<p class="hint" style="text-align:center">${P.total.toLocaleString('en-GB')} people from your phone book. Those WhatsApp says are not on WhatsApp are left out.</p>` : '');
   box.querySelectorAll('[data-nc]').forEach(b => b.onclick = () => { const n = b.dataset.nc; close(); if (M.get('wc-' + n)) go('whatsapp', 'wc-' + n); else setTimeout(() => waSendSheet(n, ''), 200); });
   const m = box.querySelector('[data-more]'); if (m) m.onclick = () => { m.disabled = true; m.textContent = 'Loading…'; P.shown += 100; waPeople(box, q); };
 }
 function waPplAdd(P, name, phone, kind) { const n = waNumOf(phone); if (n && !P.seen.has(n)) { P.seen.add(n); P.rows.push([n, name || '+' + n, kind]); } }
+/** How much of the phone book is on WhatsApp, and the button to check it. */
+async function waCheckCard() {
+  const box = $('wachk'); if (!box) return;
+  const n = async f => { let q = f(store.sb.from('studio_contacts').select('id', { count: 'exact', head: true })); const { count, error } = await q; if (error) throw error; return count || 0; };
+  let all, un, no, l;
+  try { [all, un, no, l] = await Promise.all([n(q => q), n(q => q.is('wa', null)), n(q => q.eq('wa', 'no')), waApi({ a: 'walink', do: 'state' })]); } catch (e) { box.textContent = 'Could not count: ' + e.message; return; }
+  if (!box.isConnected) return;
+  const k = l.check || {}, f = x => x.toLocaleString('en-GB'), done = all - un, min = Math.ceil(un / 50 * 25 / 60);
+  box.innerHTML = `${done ? `<b>${f(done - no)} of your ${f(all)} phone book contacts are on WhatsApp</b><br>${f(no)} are not${un ? `, ${f(un)} still to check` : ''}.` : `<b>${f(all)} people in your phone book.</b> Not checked yet who is on WhatsApp.`}${k.on ? `<br>Checking now, about ${min < 60 ? min + ' minutes' : Math.round(min / 60) + ' hours'} to go. It waits while messages to many people are going out, and while the link is off.` : k.err ? `<br><b style="color:var(--red)">It stopped: ${esc(k.err)}.</b> Try again tomorrow.` : ''}<div style="margin-top:6px">${k.on ? '<button class="btn sm" id="wachkx">Stop checking</button>' : un ? `<button class="btn sm pri" id="wachkgo">${done ? 'Check the rest' : 'Check who is on WhatsApp'}</button>` : '<button class="btn sm" id="wachkre">Check everyone again</button>'}</div>`;
+  const go = async (b, x) => { b.disabled = true; try { await waApi({ a: 'walink', do: 'check', ...x }); await waCheckCard(); } catch (e) { toast(e.message, 'error'); b.disabled = false; } };
+  const s = $('wachkgo'), x = $('wachkx'), r = $('wachkre');
+  if (s) s.onclick = () => go(s, { on: true }); if (x) x.onclick = () => go(x, { on: false });
+  if (r) r.onclick = async () => { if (await ask('Check the whole phone book again from the start?', 'Check again')) go(r, { on: true, again: true }); };
+  if (k.on) setTimeout(() => { if (box.isConnected) waCheckCard(); }, 30000);
+}
 /** Start a chat with anyone. */
 function waNewChat() {
   open(`<div class="sh"><h2>New chat</h2><button class="x" data-close aria-label="Close">×</button></div><input id="ncq" type="search" placeholder="Name or number" style="width:100%;margin-bottom:8px"><div class="list" id="ncl"><p class="empty">Loading…</p></div>`, sh => {
@@ -3056,7 +3071,7 @@ async function waDoOne(q) {
   if (!t) return out;
   waDoFind(q).forEach(c => add(c.wa || c.phone, c.name, c));
   M.L('waconv').filter(w => !w.priv && (n ? w.id === 'wc-' + n : convName(w).toLowerCase().includes(t))).slice(0, 20).forEach(w => add(w.id.slice(3), convName(w), (w.client && M.get(w.client)) || null));
-  if (!n && A() === 'admin') { const { data } = await store.sb.from('studio_contacts').select('name,phone').neq('phone', '').ilike('search', `%${t.replace(/[%_]/g, '')}%`).order('name').limit(20); (data || []).forEach(c => add(c.phone, c.name, null)); }
+  if (!n && A() === 'admin') { const { data } = await store.sb.from('studio_contacts').select('name,phone,wa').neq('phone', '').or('wa.is.null,wa.neq.no').ilike('search', `%${t.replace(/[%_]/g, '')}%`).order('name').limit(20); (data || []).forEach(c => add(c.wa || c.phone, c.name, null)); }
   if (n) add(n, '', null);
   return out;
 }
@@ -3180,7 +3195,7 @@ function waView() {
   const cv = arg ? M.get(arg) : null;
   const list = `<div class="walist"><div class="seg mb waseg" role="group">${[['all', 'All'], ...(waLive && can('waconv') ? [['ct', 'Contacts']] : []), ...(all.some(x => x.own) ? [['cl', 'Clients'], ['own', 'Personal']] : []), ['needs', `Needs a person${all.some(x => x.needs) ? ` (${all.filter(x => x.needs).length})` : ''}`], ['unread', 'Unread'], ['mine', 'Mine'], ['none', 'Not assigned'], ['stop', 'Said STOP']].map(([v, l]) => `<button data-tab="waf:${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>
     <input id="waq" placeholder="${f === 'ct' ? 'Search contacts…' : 'Search chats…'}" value="${esc(tabs.waq || '')}" style="width:100%;margin-bottom:8px">
-    ${f === 'ct' ? '<div class="list" id="wact"><p class="empty">Loading…</p></div></div>' : `<div class="list">${pick.length ? pick.slice(0, 100).map(x => `<button class="li${x.id === arg ? ' on' : ''}" data-go="whatsapp" data-arg="${x.id}"><div class="av">${initials(convName(x))}</div><div class="m"><b>${esc(convName(x))}</b><small>${x.lastDir === 'out' ? 'You: ' : ''}${esc(x.last || '')}</small></div>
+    ${f === 'ct' ? (A() === 'admin' && waLinked ? '<div class="note mb" id="wachk">Counting…</div>' : '') + '<div class="list" id="wact"><p class="empty">Loading…</p></div></div>' : `<div class="list">${pick.length ? pick.slice(0, 100).map(x => `<button class="li${x.id === arg ? ' on' : ''}" data-go="whatsapp" data-arg="${x.id}"><div class="av">${initials(convName(x))}</div><div class="m"><b>${esc(convName(x))}</b><small>${x.lastDir === 'out' ? 'You: ' : ''}${esc(x.last || '')}</small></div>
       <div class="r">${+x.unread ? `<span class="badge">${+x.unread}</span>` : ''}<small>${x.lastAt ? esc(ago(x.lastAt)) : ''}</small>${x.assigned ? `<small>${esc(x.assigned.split(' ')[0])}</small>` : ''}${x.optout ? chip('c-red', 'STOP') : x.needs ? chip('c-amber', 'Needs you') : x.own ? chip('c-grey', 'Personal') : ''}</div></button>`).join('') + (pick.length > 100 ? `<p class="hint" style="text-align:center">Showing the newest 100 of ${pick.length}. Search to find the others.</p>` : '') : `<p class="empty">${all.length ? 'No chats match.' : 'No WhatsApp chats yet. When clients write to the studio number, their chats show here.'}</p>`}</div></div>`}`;
   const chat = cv ? (() => {
     const c = cv.client && M.get(cv.client), left = waLeft(cv), canSend = can('waconv');
@@ -3217,6 +3232,7 @@ waView.after = async () => {
   const q = $('waq'); if (q) q.oninput = () => { tabs.waq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('waq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const ab = $('waaib'); if (ab) ab.onclick = waAiSheet;
   document.querySelectorAll('[data-wastop]').forEach(b => b.onclick = async () => { if (!await ask('Stop sending? Whoever already got the message keeps it; nobody else gets it.', 'Stop')) return; b.disabled = true; try { const r = await waApi({ a: 'walink', do: 'stop', id: b.dataset.wastop }); toast(`Stopped. ${r.n} not sent.`, 'ok'); await store.sync(); render(); } catch (e) { toast(e.message, 'error'); b.disabled = false; } });
+  if ($('wachk')) waCheckCard();
   const wc = $('wact'); if (wc) waPeople(wc, String(tabs.waq || '').trim().toLowerCase());
   const nb = $('wanew'); if (nb) nb.onclick = waNewChat;
   const bb = $('wabcb'); if (bb) bb.onclick = () => bcSheet();
