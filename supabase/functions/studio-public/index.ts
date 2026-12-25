@@ -229,7 +229,7 @@ const waOn = () => !!(WA_TOKEN && WA_PHONE_ID);
    studio_private 'walink' = the PC's code (only its hash); 'walinks' = what the PC last said (state, QR, number). Messages to send wait
    in studio_wa_msgs as 'queued' until the PC takes them. The official connection wins when both exist. */
 const LINK_GAP = 45_000, LINK_DAY = 80; // campaign messages through the link: one at a time, and this many a day at most…
-const linkMax = (l: any) => +l?.fast > Date.now() ? 500 : LINK_DAY; // …unless George chose "all today"
+const linkMax = (l: any) => +l?.fast > Date.now() ? 500 : +l?.book > Date.now() ? 200 : LINK_DAY; // …unless George chose "all today"
 const linkFast = (l: any) => +l?.fast > Date.now(); // then also quicker: 20 to 30 seconds apart, never the same pause, about 120 people an hour
 async function linkState() {
   if (waOn()) return null;
@@ -379,16 +379,17 @@ async function campRun(now: Date, dry = false) {
       const have = new Set(queue.map(q => q.id));
       const add: any[] = [];
       for (const t of x.chats.slice(0, 2000)) {
-        const id = clean(t?.id, 40), w = convs.find(v => v.id === id), c = w?.client ? cl.get(w.client) : null;
-        const why = !w || !x.direct ? 'No chat' : w.optout ? 'Wrote STOP' : w.priv ? 'Private chat' : c && (c.dnc === 'Yes' || c.updates === 'No') ? 'Do not contact' : '';
+        const id = clean(t?.id, 40), w0 = convs.find(v => v.id === id), w = w0 || (x.book && /^wc-\d{11,15}$/.test(id) ? { id, phone: '+' + id.slice(3), name: clean(t.name, 80) } as any : null), c = w0?.client ? cl.get(w0.client) : x.book && w ? [...cl.values()].find(k => key9(k.wa || k.phone) === key9(id)) || null : null;
+        const why = !w || !x.direct ? 'No chat' : x.book && w0 && (w0.lastIn || w0.lastOut) ? 'Has a chat already' : w.optout ? 'Wrote STOP' : w.priv ? 'Private chat' : c && (c.dnc === 'Yes' || c.updates === 'No') ? 'Do not contact' : '';
         if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
         const nm = clean(t.nm, 60), qid = ('cq-' + x.id + '-' + id).slice(0, 180); if (have.has(qid)) continue; have.add(qid);
-        add.push({ id: qid, kind: 'fuq', deleted: false, data: { client: w.client || '', conv: id, who: clean(w.name || c?.name || w.phone, 80), own: true, seq: 'K', step: 0, key: 'K:' + x.id, label: 'WhatsApp chats: ' + clean(x.name || 'Message', 80), why: 'Sent to your chats', text: (campMessage as any)(x, nm ? { nick: nm } : { anon: true }, biz), promo: true, state: 'approved', made: iso, mode: S.mode, camp: x.id, direct: true, ...(x.pic?.id ? { pic: x.pic } : {}) } });
+        add.push({ id: qid, kind: 'fuq', deleted: false, data: { client: w.client || '', conv: id, who: clean(w.name || c?.name || w.phone, 80), own: true, seq: 'K', step: 0, key: 'K:' + x.id, label: 'WhatsApp chats: ' + clean(x.name || 'Message', 80), why: 'Sent to your chats', text: (campMessage as any)(x, nm ? { nick: nm } : { anon: true }, biz), promo: true, state: 'approved', made: iso, mode: S.mode, camp: x.id, direct: true, ...(x.book ? { book: true, ord: +t.ord || 1, perDay: Math.min(200, Math.max(1, +x.perDay || 100)) } : {}), ...(x.pic?.id ? { pic: x.pic } : {}) } });
       }
       made = add.length; out.push(`chats ${clean(x.name, 40)}: ${made} queued`);
       if (dry) continue;
       // one still being looked at by another round cannot be added twice: the ids are fixed
       for (let i = 0; i < add.length; i += 200) { const { error } = await db.from('studio_rows').upsert(add.slice(i, i + 200), { onConflict: 'id', ignoreDuplicates: true }); if (error) throw error; }
+      if (x.book && made) { const l = await priv('walinkb') || {}; await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, book: Date.now() + 14 * 864e5 } }); }
       if (x.fast) { const l = await priv('walinkb') || {}; await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, fast: Date.now() + 20 * 36e5 } }); }
       const { id: _c, ...b1 } = x; await db.from('studio_rows').update({ data: { ...b1, status: 'Queued', queued: made, skipped: skip, queuedAt: iso } }).eq('id', x.id).eq('data->>status', 'Scheduled');
       continue;
@@ -412,6 +413,26 @@ async function campRun(now: Date, dry = false) {
     await db.from('studio_rows').update({ data: { ...base, status: 'Queued', queued: made, skipped: skip, queuedAt: iso } }).eq('id', x.id);
   }
   return out;
+}
+/** Is WhatsApp unhappy with the messages to the phone book? '' when all is well. */
+async function bookTrouble(camp: string) {
+  const { data } = await db.from('studio_wa_msgs').select('conv,status,err,at').eq('ref', 'bulk:' + clean(camp, 75)).order('id', { ascending: false }).limit(200);
+  const l = (data || []).filter(m => m.status !== 'queued' && !/not on WhatsApp|wrote STOP/i.test(m.err || ''));
+  if (l.slice(0, 10).filter(m => m.status === 'failed').length >= 4) return 'Several messages in a row could not be sent';
+  const old = l.filter(m => ['sent', 'delivered', 'read'].includes(m.status) && String(m.at) < new Date(Date.now() - 2 * 36e5).toISOString()).slice(0, 40);
+  if (old.length >= 20 && old.filter(m => m.status === 'sent').length > old.length * 0.75) return 'Most messages are not arriving';
+  const ids = (data || []).map(m => m.conv); let stops = 0;
+  for (let i = 0; i < ids.length; i += 50) { const { data: c } = await db.from('studio_rows').select('data').in('id', ids.slice(i, i + 50)); stops += (c || []).filter(r => r.data?.optout).length; }
+  return stops >= 5 ? 'Several people wrote STOP' : '';
+}
+/** Stop a message to many: what the PC has not taken yet stays unsent. */
+async function stopCamp(id: string, why: string) {
+  const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle(), at = new Date().toISOString();
+  if (r) await db.from('studio_rows').update({ data: { ...r.data, status: 'Stopped', stoppedAt: at, note: why } }).eq('id', id);
+  await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Stopped: ' + why }).eq('status', 'queued').eq('ref', 'bulk:' + clean(id, 75));
+  const left = (await rows('fuq')).filter(q => q.data.camp === id && q.data.state === 'approved');
+  for (let i = 0; i < left.length; i += 25) await Promise.all(left.slice(i, i + 25).map(q => db.from('studio_rows').update({ data: { ...q.data, state: 'skipped', note: why, at } }).eq('id', q.id).eq('data->>state', 'approved')));
+  for (const x of (await staffAll()).filter(p => p.access === 'admin')) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: x.name, title: 'Messages to your Phone book stopped', body: why + '. Nobody else gets one.', ref: '', type: 'wa', at, by: 'jOsei Studio', read: '', arch: '' } });
 }
 async function seqRun(now: Date, { dry = false, send = true, report = false } = {}) {
   const s = await settings(), sys = (s.system || {}) as Record<string, any>, S = { ...SEQ_DEF, ...(sys.seq || {}) } as Record<string, any>;
@@ -464,12 +485,21 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
     const waiting = (wq || []).length;
     linkLeft = Math.max(0, Math.min((linkFast(l) ? 30 : 15) - waiting, linkMax(l) - (l.d === today() ? +l.n || 0 : 0) - waiting));
   }
+  // the phone book goes last, in its own order (clients and family first), a set number a day, and stops by itself at the first sign of trouble
+  const bookLeft = new Map<string, number>();
+  if (send && link && !dry && inHours(true)) for (const id of new Set(queue.filter(q => q.book && q.state === 'approved').map(q => q.camp))) {
+    const why = await bookTrouble(id);
+    if (why) { await stopCamp(id, why); queue.forEach(q => { if (q.camp === id && q.state === 'approved') q.state = 'skipped'; }); out.push(`phone book stopped: ${why}`); continue; }
+    const l = queue.filter(q => q.camp === id); bookLeft.set(id, (l.find(q => q.perDay)?.perDay || 100) - l.filter(q => ['sent', 'sending', 'failed'].includes(q.state) && String(q.at || '').slice(0, 10) === day).length);
+  }
+  queue.sort((a, b) => (+a.ord || 0) - (+b.ord || 0));
   if (send) for (const q of queue.filter(q => q.state === 'approved' && (q.chan === 'sms' || q.direct || S.mode !== 'manual'))) {
     if (!inHours(!!q.promo)) continue;
+    if (q.book && !((bookLeft.get(q.camp) || 0) > 0)) continue;
     if (q.chan === 'sms' && smsLeft-- <= 0) continue;
     const c = ((cR.find(r => r.id === q.client) || {}) as Row).data || {} as Record<string, any>, to = q.conv ? waNumOf(String(q.conv).slice(3)) : intl(c.wa || c.phone || '');
     const conv = q.conv ? convs.find(w => w.id === q.conv) : convOf.get(q.client) || (to ? convOf.get('p' + key9(to)) : null);
-    const stop = !to ? 'No phone number' : q.conv ? (!conv || conv.priv ? 'Private chat' : conv.optout || c.dnc === 'Yes' || c.updates === 'No' ? 'Opted out' : '') : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
+    const stop = !to ? 'No phone number' : q.book && conv && (conv.lastIn || conv.lastOut) ? 'Has a chat already' : q.book && !conv ? (c.dnc === 'Yes' || c.updates === 'No' ? 'Opted out' : '') : q.conv ? (!conv || conv.priv ? 'Private chat' : conv.optout || c.dnc === 'Yes' || c.updates === 'No' ? 'Opted out' : '') : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
       : ['A', 'B'].includes(q.seq) && [c.lastHeard, c.lastIn, conv?.lastIn].some(v => v && String(v) > String(q.made)) ? 'They replied after it was queued' : '';
     const { id: _id, ...base } = q;
     const upd = async (patch: Record<string, unknown>) => { out.push(`${q.key}: ${patch.state || ''} ${patch.note || ''}`); if (!dry) await db.from('studio_rows').update({ data: { ...base, ...patch } }).eq('id', q.id); };
@@ -477,12 +507,16 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
     if (q.chan === 'sms' || q.direct) {
       if (dry) { out.push(`${q.key}: ${q.chan === 'sms' ? 'SMS' : 'WhatsApp'}`); continue; }
       const tplD = ((sys.wa || {}).auto || {}).seq || {}, free = waOn() ? !!(conv && waWindow(conv)) : link;
+      if (q.book && !link) continue; // only through George's own linked phone
       if (q.chan !== 'sms' && !free && !(waOn() && tplD.tpl)) { if (q.note !== 'Waiting for WhatsApp') await upd({ note: 'Waiting for WhatsApp' }); continue; }
       if (q.chan !== 'sms' && !waOn() && linkLeft-- <= 0) continue;
       // claimed first, so two rounds at the same moment can never text someone twice
       const { data: mine } = await db.from('studio_rows').update({ data: { ...base, state: 'sending', at: now.toISOString() } }).eq('id', q.id).eq('data->>state', 'approved').select('id');
       if (!mine?.length) continue;
+      if (q.book) bookLeft.set(q.camp, (bookLeft.get(q.camp) || 0) - 1);
       try {
+        // a personal chat, not a new lead, unless this is a client
+        if (q.book && !conv) await db.from('studio_rows').upsert({ id: q.conv, kind: 'waconv', deleted: false, data: { phone: '+' + to, name: clean(q.who, 80), client: q.client || '', ...(q.client ? {} : { own: true }), unread: 0, at: now.toISOString() } }, { onConflict: 'id', ignoreDuplicates: true });
         if (q.chan === 'sms') await sendSMS(to, q.text);
         else if (q.pic && !free) throw new Error('A picture can only go to someone who wrote in the last 24 hours');
         else await waSend(to, q.pic ? { media: { ...q.pic, caption: q.text }, bulk: true } : free ? { text: q.text, bulk: true } : { tpl: { name: tplD.tpl, lang: tplD.lang || 'en', params: waParams(tplD.params || [], q.text, (s.business || {}).name || '') } }, 'Campaign', q.camp || '');
@@ -785,7 +819,7 @@ async function linkOutbox() {
   const pick = q.filter(m => !isBulk(m)).slice(0, 5), b = q.find(isBulk);
   if (b) {
     const l = await priv('walinkb') || {}, d = today(), n = l.d === d ? +l.n || 0 : 0;
-    if (n < linkMax(l) && Date.now() - (+l.last || 0) >= (linkFast(l) ? +l.gap || 25_000 : LINK_GAP)) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, d, n: n + 1, last: Date.now(), gap: 20_000 + Math.floor(Math.random() * 10_000) } }); }
+    if (n < linkMax(l) && Date.now() - (+l.last || 0) >= (String(b.ref).startsWith('bulk:pb-') ? 25_000 + (+l.gap || 25_000) : linkFast(l) ? +l.gap || 25_000 : LINK_GAP)) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, d, n: n + 1, last: Date.now(), gap: 20_000 + Math.floor(Math.random() * 10_000) } }); }
   }
   for (const m of q.filter(m => String(m.at) < old)) await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Not sent within 12 hours' }).eq('id', m.id).eq('status', 'queued');
   for (const m of pick) {
@@ -808,7 +842,7 @@ async function linkOutbox() {
 /** The next people of the phone book for the PC to look up on WhatsApp. Nothing while messages to many people are still going out. */
 async function checkNext(k: any) {
   if (!k?.check?.on) return [];
-  const [{ data: a }, { data: w }] = await Promise.all([db.from('studio_rows').select('id').eq('kind', 'fuq').eq('data->>state', 'approved').eq('data->>direct', 'true').limit(1), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(1)]);
+  const [{ data: a }, { data: w }] = await Promise.all([db.from('studio_rows').select('id').eq('kind', 'fuq').eq('data->>state', 'approved').eq('data->>direct', 'true').is('data->>book', null).limit(1), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(1)]);
   if (a?.length || w?.length) return [];
   for (let i = 0; i < 10; i++) {
     const { data, error } = await db.from('studio_contacts').select('id,phone,phones').is('wa', null).order('id').limit(50); if (error) throw error;
@@ -828,12 +862,14 @@ async function wishBack(conv: { id: string }, num: string, m: { type: string; bo
   const [{ data: said }, { data: soon }] = await Promise.all([
     db.from('studio_wa_msgs').select('body').eq('conv', conv.id).eq('dir', 'out').gte('at', new Date(Date.now() - 14 * 864e5).toISOString()).order('at', { ascending: false }).limit(300),
     db.from('studio_rows').select('id,data').eq('kind', 'fuq').eq('data->>conv', conv.id).in('data->>state', ['approved', 'sending', 'sent']).limit(20)]);
-  if ((said || []).some(s => isWish(s.body)) || (soon || []).some(s => isWish(s.data?.text) && String(s.data?.made || '') > new Date(Date.now() - 14 * 864e5).toISOString())) return false;
+  const wait = (soon || []).filter(s => s.data?.book && s.data.state === 'approved');
+  if ((said || []).some(s => isWish(s.body)) || (soon || []).some(s => !wait.includes(s) && isWish(s.data?.text) && String(s.data?.made || '') > new Date(Date.now() - 14 * 864e5).toISOString())) return false;
   const key = 'xw:' + on![0].id + ':' + conv.id, { error } = await db.from('studio_rows').insert({ id: key, kind: 'nlog', data: { at: new Date().toISOString() }, deleted: false });
   if (error) return false; // once per person, also when two wishes come together
   const nm = greetName((await phoneBook()).get(num.slice(-9))?.name || '');
   try { await waSend(num, { media: { ...x.pic, caption: (campMessage as any)({ body: x.body, stop: false }, nm ? { nick: nm } : { anon: true }, '') } }, 'Campaign', on![0].id); }
   catch (e) { await db.from('studio_rows').delete().eq('id', key); throw e; }
+  for (const s of wait) await db.from('studio_rows').update({ data: { ...s.data, state: 'skipped', note: 'Wished first and was thanked', at: new Date().toISOString() } }).eq('id', s.id).eq('data->>state', 'approved');
   return true;
 }
 async function waHook(ev: any) {

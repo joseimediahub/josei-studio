@@ -3079,10 +3079,11 @@ async function waDoOne(q) {
 function waManyCard() {
   if (A() !== 'admin') return '';
   const q = M.L('fuq').filter(x => x.conv);
-  return M.L('campaign').filter(x => x.onWish && x.status === 'On' && x.until > new Date().toISOString()).map(x => `<div class="note mb"><b>🎁 Thank-you for new Christmas wishes is on</b><br>Someone you have not wished yet who sends you a wish gets your thank-you and flyer, once. It ends on ${esc(dayLabel(x.until.slice(0, 10)))}. <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`).join('') + M.L('campaign').filter(x => x.chats && ['Scheduled', 'Queued'].includes(x.status)).map(x => {
+  const ready = M.L('campaign').filter(x => x.book && x.status === 'Draft').map(x => `<div class="note mb"><b>📒 ${esc(x.name)}</b><br>Ready for ${x.chats.length.toLocaleString('en-GB')} people, up to ${+x.perDay || 100} a day.${x.note ? ` <b style="color:var(--red)">${esc(x.note)}.</b>` : ''} <button class="btn sm pri" data-wastart="${x.id}">Start</button></div>`).join('');
+  return ready + M.L('campaign').filter(x => x.onWish && x.status === 'On' && x.until > new Date().toISOString()).map(x => `<div class="note mb"><b>🎁 Thank-you for new Christmas wishes is on</b><br>Someone you have not wished yet who sends you a wish gets your thank-you and flyer, once. It ends on ${esc(dayLabel(x.until.slice(0, 10)))}. <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`).join('') + M.L('campaign').filter(x => x.chats && ['Scheduled', 'Queued'].includes(x.status)).map(x => {
     const l = q.filter(y => y.camp === x.id), left = l.filter(y => ['approved', 'sending'].includes(y.state)).length, sent = l.filter(y => y.state === 'sent').length, bad = l.filter(y => ['failed', 'skipped'].includes(y.state)).length;
     if (x.status === 'Queued' && !left) return '';
-    return `<div class="note mb"><b>💌 ${esc(x.name || 'Message to your chats')}</b><br>${x.status === 'Scheduled' ? `Waiting to start, for ${x.chats.length} people.` : `${sent} of ${l.length} handed to WhatsApp${bad ? `, ${bad} not sent` : ''}. ${left} to go.`} <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`; }).join('');
+    return `<div class="note mb"><b>💌 ${esc(x.name || 'Message to your chats')}</b><br>${x.status === 'Scheduled' ? `Waiting to start, for ${x.chats.length} people.` : `${sent} of ${l.length} handed to WhatsApp${bad ? `, ${bad} not sent` : ''}. ${left} to go${x.book ? `, up to ${+x.perDay || 100} a day` : ''}.`} <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`; }).join('');
 }
 let waDoPic = null; // the picture to go with the command: { f, url, up } (up: once uploaded)
 let waDoEl = null; // the command card is kept while the page redraws (new messages), so a plan being checked is not lost
@@ -3231,6 +3232,7 @@ function waMsgHtml(list) {
 waView.after = async () => {
   const q = $('waq'); if (q) q.oninput = () => { tabs.waq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('waq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const ab = $('waaib'); if (ab) ab.onclick = waAiSheet;
+  document.querySelectorAll('[data-wastart]').forEach(b => { b.onclick = async () => { const x = M.get(b.dataset.wastart); if (!x || !await ask(`Start sending to ${x.chats.length.toLocaleString('en-GB')} people?`, 'Start')) return; M.save('campaign', x.id, { status: 'Scheduled', when: new Date().toISOString(), note: '' }); toast('On its way', 'ok'); render(); }; });
   document.querySelectorAll('[data-wastop]').forEach(b => b.onclick = async () => { if (!await ask('Stop sending? Whoever already got the message keeps it; nobody else gets it.', 'Stop')) return; b.disabled = true; try { const r = await waApi({ a: 'walink', do: 'stop', id: b.dataset.wastop }); toast(`Stopped. ${r.n} not sent.`, 'ok'); await store.sync(); render(); } catch (e) { toast(e.message, 'error'); b.disabled = false; } });
   if ($('wachk')) waCheckCard();
   const wc = $('wact'); if (wc) waPeople(wc, String(tabs.waq || '').trim().toLowerCase());
