@@ -690,7 +690,7 @@ async function waAnswer(id: string, num: string, msg: { waid: string; type: stri
   let r: any;
   try {
     const { data: ms } = await db.from('studio_wa_msgs').select('at,dir,body,type').eq('conv', id).order('at', { ascending: false }).limit(30);
-    const res = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/studio-ai', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), apikey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')! },
+    const res = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/studio-ai', { method: 'POST', headers: { 'content-type': 'application/json', 'x-inside': String((await priv('cron')).secret || '') },
       body: JSON.stringify({ action: 'reply', chat: (replyChat as any)((ms || []).reverse()), first, know: S.know, bot: S.name }), signal: AbortSignal.timeout(100_000) });
     r = await res.json(); if (!res.ok) throw new Error(r.error || 'no answer');
   } catch (e) { console.error('wa ai', (e as Error).message); return hold('The assistant could not answer: ' + (e as Error).message); }

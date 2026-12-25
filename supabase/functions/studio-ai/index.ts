@@ -260,7 +260,7 @@ Deno.serve(async req => {
   let b: Record<string, any>;
   try { b = await req.json(); } catch { return reply(400, { error: 'Bad request' }); }
   // the server's own WhatsApp function may ask for an answer to a client, and nothing else
-  const inside = b.action === 'reply' && !!jwt && jwt === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const pass = req.headers.get('x-inside') || '', inside = b.action === 'reply' && pass.length > 15 && pass === (await getPrivate('cron'))?.secret;
   if (!inside) {
     const { data: who } = await db.auth.getUser(jwt);
     if (!who?.user) return reply(401, { error: 'Please sign in again.' });
