@@ -230,6 +230,7 @@ const waOn = () => !!(WA_TOKEN && WA_PHONE_ID);
    in studio_wa_msgs as 'queued' until the PC takes them. The official connection wins when both exist. */
 const LINK_GAP = 45_000, LINK_DAY = 80; // campaign messages through the link: one at a time, and this many a day at most…
 const linkMax = (l: any) => +l?.fast > Date.now() ? 500 : LINK_DAY; // …unless George chose "all today"
+const linkFast = (l: any) => +l?.fast > Date.now(); // then also quicker: 20 to 30 seconds apart, never the same pause, about 120 people an hour
 async function linkState() {
   if (waOn()) return null;
   const [k, l] = await Promise.all([priv('walink'), priv('walinks')]);
@@ -461,7 +462,7 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
   if (link) {
     const [l, { data: wq }] = await Promise.all([priv('walinkb'), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(200)]);
     const waiting = (wq || []).length;
-    linkLeft = Math.max(0, Math.min(15 - waiting, linkMax(l) - (l.d === today() ? +l.n || 0 : 0) - waiting));
+    linkLeft = Math.max(0, Math.min((linkFast(l) ? 30 : 15) - waiting, linkMax(l) - (l.d === today() ? +l.n || 0 : 0) - waiting));
   }
   if (send) for (const q of queue.filter(q => q.state === 'approved' && (q.chan === 'sms' || q.direct || S.mode !== 'manual'))) {
     if (!inHours(!!q.promo)) continue;
@@ -784,7 +785,7 @@ async function linkOutbox() {
   const pick = q.filter(m => !isBulk(m)).slice(0, 5), b = q.find(isBulk);
   if (b) {
     const l = await priv('walinkb') || {}, d = today(), n = l.d === d ? +l.n || 0 : 0;
-    if (n < linkMax(l) && Date.now() - (+l.last || 0) >= LINK_GAP) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, d, n: n + 1, last: Date.now() } }); }
+    if (n < linkMax(l) && Date.now() - (+l.last || 0) >= (linkFast(l) ? +l.gap || 25_000 : LINK_GAP)) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, d, n: n + 1, last: Date.now(), gap: 20_000 + Math.floor(Math.random() * 10_000) } }); }
   }
   for (const m of q.filter(m => String(m.at) < old)) await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Not sent within 12 hours' }).eq('id', m.id).eq('status', 'queued');
   for (const m of pick) {
