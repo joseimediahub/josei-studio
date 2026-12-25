@@ -229,9 +229,9 @@ const DO_SCHEMA = { type: 'object', additionalProperties: false, required: ['say
     mode: { type: 'string', enum: ['', 'off', 'draft', 'auto'], description: 'ai_mode' } } } } } };
 const DO_RULES = `George, the owner of jOsei Media Hub (photography and video studio in Bolgatanga, Ghana), tells you in his own words what his studio app should do on WhatsApp. Turn it into steps. The app shows him each step and does it only after he agrees.
 
-- send_many: many clients (wishes, news, an offer), each getting their own message in their own chat, one after another. It only ever reaches clients who agreed to messages; say so if he says "everybody". Write the message yourself when he does not give the words: warm, short, good Ghanaian English, starting with a greeting to {name}, under 150 characters for SMS. Wishes carry no selling. Use the channel he names; otherwise whatsapp when it is connected, else sms.
+- send_many: many clients (wishes, news, an offer), each getting their own message in their own chat, one after another. On the plan George picks who gets it: the clients who agreed to messages, or everyone he has a WhatsApp chat with, saved or not. So when he says "everybody", "all my contacts" or "my chats", say it goes to everyone in his chats; never say that it cannot. Write the message yourself when he does not give the words: warm, short, good Ghanaian English, starting with a greeting to {name}, under 150 characters for SMS. Wishes carry no selling. Use the channel he names; otherwise whatsapp when it is connected, else sms.
 - broadcast: only when he asks for a broadcast or broadcast list: the app prepares WhatsApp Broadcast lists for his phone and he presses send there once. Everyone gets the same words, so do not use {name}. It cannot be scheduled.
-- send_one: one message to one named person, now. It cannot be scheduled.
+- send_one: one message to one named person or phone number (a client, or anyone else he knows), now. It cannot be scheduled.
 - remember: something the assistant that answers clients must always know or do ("tell clients we close at 6", "don't discuss politics").
 - ai_mode: switch the answering assistant: auto = it answers clients by itself, draft = it only suggests answers, off.
 - pause_chat / resume_chat: the assistant keeps quiet, or answers again, in one person's chat.

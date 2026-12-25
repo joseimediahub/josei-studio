@@ -228,7 +228,8 @@ const waOn = () => !!(WA_TOKEN && WA_PHONE_ID);
 /* The other way to connect: the studio number linked by QR code, like WhatsApp Web, through a small program on the studio PC (linker/).
    studio_private 'walink' = the PC's code (only its hash); 'walinks' = what the PC last said (state, QR, number). Messages to send wait
    in studio_wa_msgs as 'queued' until the PC takes them. The official connection wins when both exist. */
-const LINK_GAP = 45_000, LINK_DAY = 80; // campaign messages through the link: one at a time, and this many a day at most
+const LINK_GAP = 45_000, LINK_DAY = 80; // campaign messages through the link: one at a time, and this many a day at most…
+const linkMax = (l: any) => +l?.fast > Date.now() ? 500 : LINK_DAY; // …unless George chose "all today"
 async function linkState() {
   if (waOn()) return null;
   const [k, l] = await Promise.all([priv('walink'), priv('walinks')]);
@@ -373,6 +374,24 @@ async function campRun(now: Date, dry = false) {
       const { data: own } = await db.from('studio_rows').select('updated_by').eq('id', x.id).maybeSingle();
       if (!(await staffAll()).some(p => p.access === 'admin' && p.user_id === own?.updated_by)) { const { id: _i, ...b0 } = x; await db.from('studio_rows').update({ data: { ...b0, status: 'Draft', note: 'Only an administrator can schedule this' } }).eq('id', x.id); out.push(`campaign ${clean(x.name, 40)}: not by an administrator`); continue; }
     }
+    if (Array.isArray(x.chats)) { // everyone George has a WhatsApp chat with, saved or not: he picked them himself, so no agreement is asked for; STOP, private and "do not contact" still count
+      const have = new Set(queue.map(q => q.id));
+      const add: any[] = [];
+      for (const t of x.chats.slice(0, 2000)) {
+        const id = clean(t?.id, 40), w = convs.find(v => v.id === id), c = w?.client ? cl.get(w.client) : null;
+        const why = !w || !x.direct ? 'No chat' : w.optout ? 'Wrote STOP' : w.priv ? 'Private chat' : c && (c.dnc === 'Yes' || c.updates === 'No') ? 'Do not contact' : '';
+        if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
+        const nm = clean(t.nm, 60), qid = ('cq-' + x.id + '-' + id).slice(0, 180); if (have.has(qid)) continue; have.add(qid);
+        add.push({ id: qid, kind: 'fuq', deleted: false, data: { client: w.client || '', conv: id, who: clean(w.name || c?.name || w.phone, 80), own: true, seq: 'K', step: 0, key: 'K:' + x.id, label: 'WhatsApp chats: ' + clean(x.name || 'Message', 80), why: 'Sent to your chats', text: (campMessage as any)(x, nm ? { nick: nm } : { anon: true }, biz), promo: true, state: 'approved', made: iso, mode: S.mode, camp: x.id, direct: true, ...(x.pic?.id ? { pic: x.pic } : {}) } });
+      }
+      made = add.length; out.push(`chats ${clean(x.name, 40)}: ${made} queued`);
+      if (dry) continue;
+      // one still being looked at by another round cannot be added twice: the ids are fixed
+      for (let i = 0; i < add.length; i += 200) { const { error } = await db.from('studio_rows').upsert(add.slice(i, i + 200), { onConflict: 'id', ignoreDuplicates: true }); if (error) throw error; }
+      if (x.fast) { const l = await priv('walinkb') || {}; await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, fast: Date.now() + 20 * 36e5 } }); }
+      const { id: _c, ...b1 } = x; await db.from('studio_rows').update({ data: { ...b1, status: 'Queued', queued: made, skipped: skip, queuedAt: iso } }).eq('id', x.id).eq('data->>status', 'Scheduled');
+      continue;
+    }
     // special wishes are planned months ahead: whoever has agreed to messages by that day gets them
     const ids: string[] = x.everyone ? clR.filter(r => r.data.updates === 'Yes').map(r => r.id) : Array.isArray(x.ids) ? x.ids : [];
     for (const id of ids) {
@@ -442,14 +461,14 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
   if (link) {
     const [l, { data: wq }] = await Promise.all([priv('walinkb'), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(200)]);
     const waiting = (wq || []).length;
-    linkLeft = Math.max(0, Math.min(15 - waiting, LINK_DAY - (l.d === today() ? +l.n || 0 : 0) - waiting));
+    linkLeft = Math.max(0, Math.min(15 - waiting, linkMax(l) - (l.d === today() ? +l.n || 0 : 0) - waiting));
   }
   if (send) for (const q of queue.filter(q => q.state === 'approved' && (q.chan === 'sms' || q.direct || S.mode !== 'manual'))) {
     if (!inHours(!!q.promo)) continue;
     if (q.chan === 'sms' && smsLeft-- <= 0) continue;
-    const c = ((cR.find(r => r.id === q.client) || {}) as Row).data || {} as Record<string, any>, to = intl(c.wa || c.phone || '');
-    const conv = convOf.get(q.client) || (to ? convOf.get('p' + key9(to)) : null);
-    const stop = !to ? 'No phone number' : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
+    const c = ((cR.find(r => r.id === q.client) || {}) as Row).data || {} as Record<string, any>, to = q.conv ? waNumOf(String(q.conv).slice(3)) : intl(c.wa || c.phone || '');
+    const conv = q.conv ? convs.find(w => w.id === q.conv) : convOf.get(q.client) || (to ? convOf.get('p' + key9(to)) : null);
+    const stop = !to ? 'No phone number' : q.conv ? (!conv || conv.priv ? 'Private chat' : conv.optout || c.dnc === 'Yes' || c.updates === 'No' ? 'Opted out' : '') : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
       : ['A', 'B'].includes(q.seq) && [c.lastHeard, c.lastIn, conv?.lastIn].some(v => v && String(v) > String(q.made)) ? 'They replied after it was queued' : '';
     const { id: _id, ...base } = q;
     const upd = async (patch: Record<string, unknown>) => { out.push(`${q.key}: ${patch.state || ''} ${patch.note || ''}`); if (!dry) await db.from('studio_rows').update({ data: { ...base, ...patch } }).eq('id', q.id); };
@@ -765,7 +784,7 @@ async function linkOutbox() {
   const pick = q.filter(m => !isBulk(m)).slice(0, 5), b = q.find(isBulk);
   if (b) {
     const l = await priv('walinkb') || {}, d = today(), n = l.d === d ? +l.n || 0 : 0;
-    if (n < LINK_DAY && Date.now() - (+l.last || 0) >= LINK_GAP) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { d, n: n + 1, last: Date.now() } }); }
+    if (n < linkMax(l) && Date.now() - (+l.last || 0) >= LINK_GAP) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { ...l, d, n: n + 1, last: Date.now() } }); }
   }
   for (const m of q.filter(m => String(m.at) < old)) await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Not sent within 12 hours' }).eq('id', m.id).eq('status', 'queued');
   for (const m of pick) {
@@ -2592,6 +2611,15 @@ Deno.serve(async req => {
           await db.from('studio_private').upsert({ key: 'walink', value: { hash: await sha(code), at: new Date().toISOString(), by: me.name, old: !!b.old } });
           await db.from('studio_private').delete().eq('key', 'walinks');
           return reply(200, { code });
+        }
+        if (b.do === 'stop') { // stop a message to many: what the PC has not taken yet stays unsent
+          const id = clean(b.id, 80), { data: r } = await db.from('studio_rows').select('data').eq('id', id).eq('kind', 'campaign').maybeSingle(); if (!r) return reply(404, { error: 'That message is not there any more.' });
+          await db.from('studio_rows').update({ data: { ...r.data, status: 'Stopped', stoppedAt: new Date().toISOString() } }).eq('id', id);
+          let n = 0; const now = new Date().toISOString();
+          const { data: w } = await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Stopped by ' + me.name }).eq('status', 'queued').eq('ref', 'bulk:' + clean(id, 75)).select('id'); n += (w || []).length;
+          const left = (await rows('fuq')).filter(q => q.data.camp === id && q.data.state === 'approved');
+          for (let i = 0; i < left.length; i += 25) await Promise.all(left.slice(i, i + 25).map(async q => { const { data: g } = await db.from('studio_rows').update({ data: { ...q.data, state: 'skipped', note: 'Stopped by ' + me.name, at: now } }).eq('id', q.id).eq('data->>state', 'approved').select('id'); n += (g || []).length; }));
+          return reply(200, { ok: true, n });
         }
         if (b.do === 'old') { // bring the old chats too: WhatsApp gives them only right after a scan, so the PC links again
           const k = await priv('walink'); if (!k.hash) return reply(400, { error: 'Link your phone first.' });

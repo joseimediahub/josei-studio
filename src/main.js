@@ -28,7 +28,7 @@ import { PRICE_LINKS } from './pricespage.js';
 import { ask, askText, choose, tell } from './ask.js';
 import { askSheet, aiCost } from './jobai.js';
 import { aiContext, statementLabel, replyChat } from './crmai.js';
-import { WAAI_DEF, nextWishes, broadcastLists, contactCards, smsParts } from './logic.js';
+import { greetName, WAAI_DEF, nextWishes, broadcastLists, contactCards, smsParts } from './logic.js';
 import { allItems } from './ratecards.js';
 import { gearState, GEAR_CLS, gearConflicts, moveRows, moveState, MOVE_CLS, checkinPatch, CARD_FLOW, CARD_CLS, cStatus, cardFree, holdsUnsafeFiles, formatBlockers, cardNext, cardAct, cardSearch } from './gear.js';
 import { signPad, canScan, startScan, scannedId } from './sign.js';
@@ -3039,7 +3039,7 @@ function waLinkSheet() {
 }
 
 /* ---------- "Tell it what to do": George's words → a plan he checks → done ---------- */
-const DO_NAMES = { send_many: '📣 Send to clients, one by one', broadcast: '📢 Broadcast list', send_one: '💬 Message one person', remember: '🧠 Remember', ai_mode: '🤖 AI assistant', pause_chat: '⏸️ AI quiet in a chat', resume_chat: '▶️ AI back in a chat' };
+const DO_NAMES = { send_many: '📣 Send to many, one by one', broadcast: '📢 Broadcast list', send_one: '💬 Message one person', remember: '🧠 Remember', ai_mode: '🤖 AI assistant', pause_chat: '⏸️ AI quiet in a chat', resume_chat: '▶️ AI back in a chat' };
 function waDoInfo() {
   const yes = M.L('client').filter(c => c.updates === 'Yes'), uniq = l => [...new Set(l.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 40);
   return [`Now: ${new Date().toISOString().slice(0, 16)} (${new Date().toLocaleDateString('en-GB', { weekday: 'long' })})`, `WhatsApp connected: ${waLive ? 'yes' : 'no'}. SMS: yes.`, `The answering assistant is: ${WAAI().mode}`,
@@ -3047,6 +3047,28 @@ function waDoInfo() {
     `Kinds of contact (id = name): ${CRM_CATS.filter(k => k[0] !== 'dnc').map(k => `${k[0]} = ${k[2]}`).join('; ')}`, `Special days: ${nextWishes(today()).map(w => `${w.name} ${w.date}${w.moon ? ' (expected)' : ''}`).join('; ')}`].join('\n');
 }
 const waDoFind = q => { const t = String(q || '').toLowerCase().trim(), n = waNumOf(t); if (!t) return []; const l = M.L('client').filter(c => (n && [c.phone, c.wa].some(p => waNumOf(p) === n)) || `${c.name || ''} ${c.nick || ''}`.toLowerCase().includes(t)); const ex = l.filter(c => [c.name, c.nick].some(x => String(x || '').toLowerCase() === t)); return (ex.length ? ex : l).slice(0, 20); };
+/** Everyone with a WhatsApp chat, newest first: clients, family, and numbers that are not saved. nm: the name to greet them with ('' = none). */
+const chatPeople = () => M.L('waconv').filter(w => { const c = w.client && M.get(w.client); return !w.optout && !w.priv && !(c && (c.dnc === 'Yes' || c.updates === 'No')); })
+  .sort((a, b) => String(b.lastAt || b.at || '').localeCompare(String(a.lastAt || a.at || ''))).map(w => { const c = w.client && M.get(w.client); return { id: w.id, name: convName(w), nm: c && c.nick ? c.nick : greetName((c && c.name) || w.name) }; });
+/** One person to write to: clients first, then chats and (George) the phone book, or a number typed in full. → [{ to, name, client }] */
+async function waDoOne(q) {
+  const t = String(q || '').toLowerCase().trim(), n = waNumOf(t), seen = new Set(), out = [], add = (phone, name, client) => { const to = waNumOf(phone); if (to && !seen.has(to)) { seen.add(to); out.push({ to, name: name || '+' + to, client }); } };
+  if (!t) return out;
+  waDoFind(q).forEach(c => add(c.wa || c.phone, c.name, c));
+  M.L('waconv').filter(w => !w.priv && (n ? w.id === 'wc-' + n : convName(w).toLowerCase().includes(t))).slice(0, 20).forEach(w => add(w.id.slice(3), convName(w), (w.client && M.get(w.client)) || null));
+  if (!n && A() === 'admin') { const { data } = await store.sb.from('studio_contacts').select('name,phone').neq('phone', '').ilike('search', `%${t.replace(/[%_]/g, '')}%`).order('name').limit(20); (data || []).forEach(c => add(c.phone, c.name, null)); }
+  if (n) add(n, '', null);
+  return out;
+}
+/** Messages to many chats that are still going out: how far, and a Stop button. */
+function waManyCard() {
+  if (A() !== 'admin') return '';
+  const q = M.L('fuq').filter(x => x.conv);
+  return M.L('campaign').filter(x => x.chats && ['Scheduled', 'Queued'].includes(x.status)).map(x => {
+    const l = q.filter(y => y.camp === x.id), left = l.filter(y => ['approved', 'sending'].includes(y.state)).length, sent = l.filter(y => y.state === 'sent').length, bad = l.filter(y => ['failed', 'skipped'].includes(y.state)).length;
+    if (x.status === 'Queued' && !left) return '';
+    return `<div class="note mb"><b>💌 ${esc(x.name || 'Message to your chats')}</b><br>${x.status === 'Scheduled' ? `Waiting to start, for ${x.chats.length} people.` : `${sent} of ${l.length} handed to WhatsApp${bad ? `, ${bad} not sent` : ''}. ${left} to go.`} <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`; }).join('');
+}
 let waDoPic = null; // the picture to go with the command: { f, url, up } (up: once uploaded)
 let waDoEl = null; // the command card is kept while the page redraws (new messages), so a plan being checked is not lost
 function waDoWire() {
@@ -3066,26 +3088,47 @@ function waDoWire() {
     const text = q.value.trim(); if (!text || go.disabled) return;
     go.disabled = true; out.innerHTML = '<p class="hint">Thinking…</p>';
     try { const plan = await aiFn({ action: 'do', text, info: waDoInfo() + (waDoPic ? '\nA picture is attached to this command. The app sends it together with the message, so write the message as the words under the picture and use WhatsApp, not SMS.' : '') }), ph = (text.match(/\+?\d[\d\s-]{7,}\d/) || [''])[0].replace(/[\s-]/g, ''); // numbers are hidden from the AI, so a client named by number is looked up here
-      plan.steps.forEach(s => { if (ph && s.do !== 'send_many' && !waDoFind(s.client).length) s.client = ph; }); waDoPlan(out, plan); } catch (e) { out.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+      plan.steps.forEach(s => { if (ph && s.do !== 'send_many' && !waDoFind(s.client).length) s.client = ph; if (s.do === 'send_many') s.chats = waLive && !s.service && !s.town && !s.category && /\b(chats?|contacts?|every ?(one|body)|(not|un) ?saved|all (the )?people)\b/i.test(text); });
+      for (const s of plan.steps) if (s.do === 'send_one') s.one = await waDoOne(s.client);
+      waDoPlan(out, plan); } catch (e) { out.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
     go.disabled = false;
   };
 }
 /** The plan as cards: every message can be changed, and nothing happens until "Do it". */
 function waDoPlan(out, plan) {
   const pic = waDoPic, img = pic ? `<img src="${pic.url}" alt="Picture to send" style="display:block;max-height:120px;max-width:100%;border-radius:8px;margin-bottom:6px">` : '';
-  const L = plan.steps.map(s => ({ ...s, aud: { who: 'clients', svc: s.service, town: s.town, cat: CRM_CATS.some(k => k[0] === s.category) ? s.category : '' }, chan: pic || s.channel === 'whatsapp' ? 'wa' : 'sms', found: ['send_one', 'pause_chat', 'resume_chat'].includes(s.do) ? waDoFind(s.client) : [] }));
+  const L = plan.steps.map(s => ({ ...s, aud: { who: 'clients', svc: s.service, town: s.town, cat: CRM_CATS.some(k => k[0] === s.category) ? s.category : '' }, chan: pic || s.channel === 'whatsapp' ? 'wa' : 'sms', found: ['pause_chat', 'resume_chat'].includes(s.do) ? waDoFind(s.client) : [], one: s.one || [] }));
+  const chats = chatPeople(), off = new Set(); let fast = false, names = true;
+  L.forEach(s => { if (s.chats && s.do === 'send_many') s.chan = 'wa'; });
   const people = s => campPeople({ chan: s.chan, aud: s.aud, stop: false });
+  const when = s => { const w = okDate(String(s.when).slice(0, 10)) ? new Date(s.when + 'Z') : null; return w && w > new Date() ? w.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : 'starts within 15 minutes, inside your sending hours (' + SEQ().promoFrom + ' to ' + SEQ().promoTo + ')'; };
+  const who = (s, i) => waLive && chats.length ? `<select data-dw="${i}" aria-label="Who gets it" style="width:auto;max-width:100%;margin-bottom:6px"><option value="chats"${s.chats ? ' selected' : ''}>Everyone in my WhatsApp chats (${chats.length})</option><option value="clients"${s.chats ? '' : ' selected'}>Clients who agreed to messages</option></select>` : '';
+  const many = (s, i) => { const n = chats.length - off.size, days = Math.ceil(n / 80), h = Math.max(1, Math.round(n * 1.1 / 60));
+    return `${who(s, i)}${img}<textarea data-dm="${i}" rows="3" style="width:100%">${esc(s.message)}</textarea><small><span data-dcount>${n}</span> people, saved or not, each in their own chat · ${when(s)}</small>
+      <label class="chk" style="display:block;margin-top:6px"><input type="checkbox" data-dnames style="width:auto"${names ? ' checked' : ''}> Greet people by name when they are saved</label>
+      ${n > 80 ? `<label class="chk" style="display:block;margin-top:6px"><input type="checkbox" data-dfast style="width:auto"${fast ? ' checked' : ''}> <span style="font-weight:700">Send them all in one day</span> (about ${h} hours)</label><small>Without this it sends 80 a day, so the last people get it after ${days} days. Sending to very many people in one day can make WhatsApp block a number for a while, mostly when people report it.</small>` : ''}
+      <details style="margin-top:6px"><summary>See who gets it, and untick anyone</summary><div style="max-height:260px;overflow:auto">${chats.map(p => `<label style="display:block;padding:5px 0"><input type="checkbox" data-dp="${p.id}" style="width:auto"${off.has(p.id) ? '' : ' checked'}> ${esc(p.name)}${p.nm ? ` <small>greeted as ${esc(p.nm)}</small>` : ' <small>no name used</small>'}</label>`).join('')}</div></details>`; };
   const body = (s, i) => {
-    if (s.do === 'send_many') { const n = people(s).length, w = okDate(String(s.when).slice(0, 10)) ? new Date(s.when + 'Z') : null, f = [s.service, s.town, s.aud.cat && (CRM_CATS.find(k => k[0] === s.aud.cat) || [])[2]].filter(Boolean).join(', ');
-      return `${img}<textarea data-dm="${i}" rows="3" style="width:100%">${esc(s.message)}</textarea><small><span>${n}</span> ${n === 1 ? 'client' : 'clients'} who agreed to messages${f ? ` (${esc(f)})` : ''} · by ${s.chan === 'wa' ? 'WhatsApp' : `SMS, about ${n * smsParts(campMessage({ body: s.message, stop: false }, { nick: 'Emmanuel' }, M.biz.name || 'jOsei Media Hub'))} credits`} · ${w && w > new Date() ? w.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : 'starts within 15 minutes, inside your sending hours'}${s.chan === 'wa' ? `<br>${waOneNote(n)}` : ''}</small>`; }
+    if (s.do === 'send_many' && s.chats) return many(s, i);
+    if (s.do === 'send_many') { const n = people(s).length, f = [s.service, s.town, s.aud.cat && (CRM_CATS.find(k => k[0] === s.aud.cat) || [])[2]].filter(Boolean).join(', ');
+      return `${who(s, i)}${img}<textarea data-dm="${i}" rows="3" style="width:100%">${esc(s.message)}</textarea><small><span>${n}</span> ${n === 1 ? 'client' : 'clients'} who agreed to messages${f ? ` (${esc(f)})` : ''} · by ${s.chan === 'wa' ? 'WhatsApp' : `SMS, about ${n * smsParts(campMessage({ body: s.message, stop: false }, { nick: 'Emmanuel' }, M.biz.name || 'jOsei Media Hub'))} credits`} · ${when(s)}${s.chan === 'wa' ? `<br>${waOneNote(n)}` : ''}</small>`; }
     if (s.do === 'broadcast') return `<textarea data-dm="${i}" rows="3" style="width:100%">${esc(bcText(s.message))}</textarea><small>Opens the broadcast page: you press send once on your phone.${pic ? ' <b>Add the picture there yourself:</b> a broadcast is sent from your phone.' : ''}</small>`;
-    if (s.do === 'send_one') return `${s.found.length ? `<select data-dc="${i}" style="width:auto;max-width:100%">${s.found.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.phone || '')}</option>`).join('')}</select>` : `<b style="color:var(--red)">I could not find “${esc(s.client)}” in your clients.</b>`}${img ? `<div style="margin-top:6px">${img}</div>` : ''}<textarea data-dm="${i}" rows="3" style="width:100%;margin-top:6px">${esc(s.message)}</textarea>`;
+    if (s.do === 'send_one') return `${s.one.length ? `<select data-dc="${i}" style="width:auto;max-width:100%">${s.one.map((c, k) => `<option value="${k}">${esc(c.name)} · +${esc(c.to)}</option>`).join('')}</select>` : `<b style="color:var(--red)">I could not find “${esc(s.client)}”. Type their full number instead.</b>`}${img ? `<div style="margin-top:6px">${img}</div>` : ''}<textarea data-dm="${i}" rows="3" style="width:100%;margin-top:6px">${esc(s.message)}</textarea>`;
     if (s.do === 'remember') return `<textarea data-dn="${i}" rows="2" style="width:100%">${esc(s.note)}</textarea><small>Added to what the AI assistant knows.</small>`;
     if (s.do === 'ai_mode') return `<p style="margin:0">${{ auto: 'It answers clients by itself.', draft: 'It suggests answers; you send them.', off: 'It is switched off.' }[s.mode] || ''}</p>`;
     return s.found.length ? `<select data-dc="${i}" style="width:auto;max-width:100%">${s.found.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : `<b style="color:var(--red)">I could not find “${esc(s.client)}”.</b>`;
   };
   out.innerHTML = `<p style="margin:10px 0 6px">${esc(plan.say)}</p>${L.map((s, i) => `<div class="li" style="cursor:auto;align-items:flex-start"><div class="m"><b>${DO_NAMES[s.do]}</b><div style="white-space:normal">${body(s, i)}</div></div></div>`).join('')}${pic && !L.some(s => ['send_many', 'send_one', 'broadcast'].includes(s.do)) ? '<p class="note">Your picture is not used: say who should get it.</p>' : ''}${L.length ? '<div class="row" style="gap:6px;margin-top:8px"><button class="btn pri" id="wady">Do it</button><button class="btn" id="wadn">Cancel</button></div>' : ''}`;
   if (!L.length) return;
+  // changing who gets it draws that card again; the words typed so far are kept
+  const card = i => out.querySelectorAll('.li .m > div')[i], redo = i => { L[i].message = card(i).querySelector('[data-dm]').value; const op = card(i).querySelector('details')?.open; card(i).innerHTML = body(L[i], i); if (op && card(i).querySelector('details')) card(i).querySelector('details').open = true; };
+  out.onchange = e => {
+    const t = e.target, i = [...out.querySelectorAll('.li .m > div')].findIndex(d => d.contains(t)); if (i < 0) return;
+    if (t.dataset.dw !== undefined) { L[i].chats = t.value === 'chats'; if (L[i].chats) L[i].chan = 'wa'; redo(i); }
+    else if (t.dataset.dfast !== undefined) fast = t.checked;
+    else if (t.dataset.dnames !== undefined) names = t.checked;
+    else if (t.dataset.dp) { t.checked ? off.delete(t.dataset.dp) : off.add(t.dataset.dp); card(i).querySelector('[data-dcount]').textContent = chats.length - off.size; }
+  };
   $('wadn').onclick = () => { out.innerHTML = ''; };
   $('wady').onclick = async () => {
     const btn = $('wady'); btn.disabled = true; const done = [];
@@ -3095,7 +3138,13 @@ function waDoPlan(out, plan) {
     try {
       for (const [i, s] of L.entries()) {
         if (s.ok) continue;
-        if (s.do === 'send_many') {
+        if (s.do === 'send_many' && s.chats) {
+          const text = val('dm', i), to = chats.filter(p => !off.has(p.id)), at = new Date(s.when ? s.when + 'Z' : Date.now());
+          if (!text) throw new Error('The message is empty.'); if (!to.length) throw new Error('Tick at least one person.');
+          const md = await media(text), later = at > new Date();
+          M.add('campaign', { name: String(plan.say).slice(0, 50) || 'Message to my chats', own: true, body: text, chan: 'wa', stop: false, direct: true, aud: { who: 'chats' }, sent: [], ids: [], chats: to.map(p => ({ id: p.id, nm: names ? p.nm : '' })), fast: fast && to.length > 80, status: 'Scheduled', when: (later ? at : new Date()).toISOString(), ...(md ? { pic: md } : {}), by: store.me ? store.me.name : '' });
+          done.push(later ? 'planned' : 'on its way');
+        } else if (s.do === 'send_many') {
           const text = val('dm', i), ppl = people(s), at = new Date(s.when ? s.when + 'Z' : Date.now()), later = at > new Date(), all = !s.aud.svc && !s.aud.town && !s.aud.cat;
           if (!text || !ppl.length) throw new Error(ppl.length ? 'The message is empty.' : 'Nobody who agreed to messages fits that.');
           const md = await media(text);
@@ -3104,8 +3153,8 @@ function waDoPlan(out, plan) {
         } else if (s.do === 'broadcast') {
           const t = val('dm', i); setTimeout(() => bcSheet(t), 300); done.push('broadcast ready');
         } else if (s.do === 'send_one') {
-          const c = M.get(val('dc', i)), text = campFill(val('dm', i), c || {}); if (!c) throw new Error('Pick who gets the message.'); if (!text && !pic) throw new Error('The message is empty.');
-          const num = waNumOf(c.wa || c.phone); if (!num) throw new Error(`${c.name} has no phone number.`);
+          const c = s.one[+val('dc', i)], nm = c && ((c.client && c.client.nick) || greetName(c.name)), text = c ? campMessage({ body: val('dm', i), stop: false }, nm ? { nick: nm } : { anon: true }, M.biz.name || 'jOsei Media Hub') : ''; if (!c) throw new Error('Pick who gets the message.'); if (!text && !pic) throw new Error('The message is empty.');
+          const num = c.to;
           const md = await media(text);
           if (waLive) await waApi(md ? { a: 'wasend', to: num, media: { ...md, caption: text } } : { a: 'wasend', to: num, text }); else window.open(`https://wa.me/${num}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
           done.push(waLive ? 'sent to ' + c.name : 'WhatsApp is open: press send there');
@@ -3149,7 +3198,7 @@ function waView() {
   })() : '<div class="wachat empty-chat"><p class="empty">Pick a chat.</p></div>';
   return `<div class="ph"><div><h1>WhatsApp</h1><p class="sub">Chats on the studio number${waLive ? '' : ' · not connected yet'}</p></div><div class="row">${waLive && can('waconv') ? `<button class="btn pri" id="wanew">${ic('plus')}New chat</button>` : ''}${A() === 'admin' ? `<button class="btn" id="walinkb">📱 ${waLinked ? 'Linked phone' : 'Link with QR code'}</button><button class="btn" id="wabcb">📢 Broadcast</button><button class="btn" id="waaib">🤖 AI assistant: ${{ off: 'off', draft: 'suggests', auto: 'answers' }[WAAI().mode] || 'off'}</button>` : ''}</div></div>
     ${waLive ? '' : `<div class="note mb">WhatsApp Business is not connected yet, so chats cannot arrive here. Until it is, every WhatsApp button opens WhatsApp on your phone. ${A() === 'admin' ? '<button class="btn sm" data-go="settings">Official connection</button>' : ''}</div>`}
-    ${A() === 'admin' && !cv ? `<section class="card mb wado"><label for="wado"><b>Tell it what to do</b></label><div class="row" style="gap:6px;margin-top:6px;align-items:flex-start"><textarea id="wado" rows="2" style="flex:1;min-width:200px" placeholder="Send Happy New Year wishes to all my clients on 1 January">${esc(tabs.wado || '')}</textarea><button class="btn pri" id="wadogo">Go</button></div>
+    ${!cv ? waManyCard() : ''}${A() === 'admin' && !cv ? `<section class="card mb wado"><label for="wado"><b>Tell it what to do</b></label><div class="row" style="gap:6px;margin-top:6px;align-items:flex-start"><textarea id="wado" rows="2" style="flex:1;min-width:200px" placeholder="Send Happy New Year wishes to all my clients on 1 January">${esc(tabs.wado || '')}</textarea><button class="btn pri" id="wadogo">Go</button></div>
       <div class="row" style="gap:8px;margin-top:6px;align-items:center"><label class="btn sm">🖼️ Add a picture<input type="file" id="wadof" accept="image/*" hidden></label><span id="wadop" class="row" style="gap:8px;align-items:center"></span></div>
       <p class="hint" style="margin:6px 0 0">Or: “Tell clients we close at 6 pm” · “Answer my clients by yourself” · “Tell Ama her photos are ready”. It shows you the plan first.</p><div id="wadoout"></div></section>` : ''}
     <div class="wagrid${cv ? ' has' : ''}">${list}${chat}</div>`;
@@ -3167,6 +3216,7 @@ function waMsgHtml(list) {
 waView.after = async () => {
   const q = $('waq'); if (q) q.oninput = () => { tabs.waq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('waq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const ab = $('waaib'); if (ab) ab.onclick = waAiSheet;
+  document.querySelectorAll('[data-wastop]').forEach(b => b.onclick = async () => { if (!await ask('Stop sending? Whoever already got the message keeps it; nobody else gets it.', 'Stop')) return; b.disabled = true; try { const r = await waApi({ a: 'walink', do: 'stop', id: b.dataset.wastop }); toast(`Stopped. ${r.n} not sent.`, 'ok'); await store.sync(); render(); } catch (e) { toast(e.message, 'error'); b.disabled = false; } });
   const wc = $('wact'); if (wc) waPeople(wc, String(tabs.waq || '').trim().toLowerCase());
   const nb = $('wanew'); if (nb) nb.onclick = waNewChat;
   const bb = $('wabcb'); if (bb) bb.onclick = () => bcSheet();
@@ -5090,7 +5140,7 @@ function campPeople(x) {
 
 function campaigns() {
   if (!money()) return noAccess();
-  const all = M.L('campaign').sort((a, b) => String(b.at || b._at || '').localeCompare(String(a.at || a._at || '')));
+  const all = M.L('campaign').filter(x => !x.chats).sort((a, b) => String(b.at || b._at || '').localeCompare(String(a.at || a._at || '')));
   const st = x => x.status === 'Sent' ? ['c-green', 'Sent'] : x.status === 'Sending' ? ['c-blue', 'Sending'] : x.status === 'Scheduled' ? ['c-purple', 'Scheduled ' + dayLabel(String(x.when).slice(0, 10)) + ' ' + String(x.when).slice(11, 16)] : x.status === 'Queued' ? ['c-blue', 'In Scheduled Messages'] : ['c-grey', 'Draft'];
   const D = { fuq: M.L('fuq'), clients: M.L('client'), bookings: M.L('booking'), payments: M.L('payment') };
   const res = x => { const r = campStats(x, D); return r.sent ? `${r.sent} sent · ${r.replied} replied · ${r.booked} booked${r.revenue || r.cost ? ` · ${fmt(r.revenue)} received${r.cost ? `, cost ${fmt(r.cost)}` : ''}` : ''}` : ''; };
@@ -6194,7 +6244,7 @@ function seqQueue() {
   const list = by(tab), ed = can('client') && A() !== 'staff';
   const m = MODES.find(x => x[0] === S.mode) || MODES[1];
   const li = q => { const c = M.client(q.client) || {}; const [cl, lab] = QSTATE[q.state] || ['c-grey', q.state];
-    return `<div class="li sqli" style="cursor:auto">${tab === 'pending' && ed && S.mode !== 'manual' ? `<input type="checkbox" data-sqc="${q.id}" aria-label="Select" style="width:auto">` : ''}<div class="m"><b>${esc(c.name || 'Client')} <span class="chip ${cl}">${esc(lab)}</span>${q.promo ? ' <span class="chip c-grey">Offer</span>' : ''}</b>
+    return `<div class="li sqli" style="cursor:auto">${tab === 'pending' && ed && S.mode !== 'manual' ? `<input type="checkbox" data-sqc="${q.id}" aria-label="Select" style="width:auto">` : ''}<div class="m"><b>${esc(c.name || q.who || 'Client')} <span class="chip ${cl}">${esc(lab)}</span>${q.promo ? ' <span class="chip c-grey">Offer</span>' : ''}</b>
       <small>${esc(q.label || '')}${q.why ? ' · ' + esc(q.why) : ''}</small>
       <p class="sqtxt">${esc(q.text || '')}</p>${q.note ? `<small class="sub">${esc(q.note)}${q.via ? ' · ' + esc(q.via) : ''}</small>` : q.via ? `<small class="sub">${esc(q.via)}</small>` : ''}
       <small class="sub">${esc([q.made && 'Prepared ' + dayLabel(String(q.made).slice(0, 10)), q.at && q.state !== 'pending' && dayLabel(String(q.at).slice(0, 10)), q.by && 'by ' + q.by].filter(Boolean).join(' · '))}</small>

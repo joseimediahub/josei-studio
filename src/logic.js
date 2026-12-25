@@ -1230,10 +1230,18 @@ export function morningReport(list = [], { items = [], S = {}, bookings = [], na
 }
 
 /* ---------- CRM: campaigns (phase 5) and the revenue recovery report ---------- */
+/** A name to greet someone from a phone contact ('' when it is no real name, such as "MTN 2" or "+233…"). "Mr Kofi Mensah" → "Mr Kofi". */
+export function greetName(name) {
+  const w = String(name || '').trim().split(/\s+/), t = /^(mr|mrs|miss|ms|dr|prof|rev|pastor|bishop|father|fr|sister|sis|brother|bro|madam|auntie|aunty|uncle|nana|alhaji|hajia|chief|boss)\.?$/i;
+  const l = t.test(w[0] || '') ? w.slice(0, 2) : w.slice(0, 1);
+  return l.length && l.every(x => /^[\p{L}][\p{L}\p{M}'’.-]*$/u.test(x)) && l.join('').length > 1 && !(l.length === 1 && t.test(l[0])) ? l.join(' ') : '';
+}
+/** Take {name} out of a message so it still reads well: "Hello {name}, …" → "Hello, …"; "{name}, merry…" → "Merry…". */
+export const noName = t => String(t || '').replace(/^\s*\{name\}[\s,!:.-]*(\p{L})/u, (_, c) => c.toUpperCase()).replace(/,?[ \t]*\{name\}/g, '');
 const callNameOf = p => String(p.nick || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'there';
 /** One person's campaign message: heading, message, flyer/photo/video/PDF link, button link, and how to stop. x.linkUrl is the button's resolved link. */
 export function campMessage(x = {}, p = {}, biz = 'jOsei Media Hub') {
-  const fill = t => String(t || '').replace(/\{name\}/g, callNameOf(p)).replace(/\{studio\}/g, biz);
+  const fill = t => (p.anon ? noName(t) : String(t || '')).replace(/\{name\}/g, callNameOf(p)).replace(/\{studio\}/g, biz);
   return [x.head && fill(x.head), fill(x.body), x.media && `${fill(x.mediaLabel || 'See it here')}: ${x.media}`, x.linkUrl && `${x.btn ? fill(x.btn) + ': ' : ''}${x.linkUrl}`, x.stop !== false && 'Reply STOP if you would rather not get these messages.']
     .filter(Boolean).join('\n\n');
 }
