@@ -32,7 +32,7 @@ let started = false;
 function again() {
   if (!started) { fs.rmSync(KEYS, { recursive: true, force: true }); return; } // not connected yet: just begin with a new code
   say('Linking again to bring in the old chats. A new code is coming…');
-  const s = sock; Promise.race([s.logout().catch(() => {}), sleep(8000)]).then(() => sleep(1500)).then(() => { if (sock === s) fresh(); }); // normally the 'link ended' message below does it
+  const s = sock; Promise.race([s.logout().catch(() => {}), sleep(8000)]).then(() => sleep(1500)).then(() => { fresh(s); }); // normally the 'link ended' message below does it
 }
 for (;;) {
   if (tok) try { heard(await call({ state: 'starting' })); break; } catch (e) {
@@ -66,21 +66,29 @@ function off() { if (stopped) return; stopped = true; say('This PC was unlinked 
 
 const mine = new Set(); // messages this program sent: not to be mistaken for ones typed on the phone
 let sock;
-function fresh() { sock.ev.removeAllListeners(); fs.rmSync(KEYS, { recursive: true, force: true }); start().catch(die); }
+let making = false;
+/** Begin again with a new code, in place of connection s. Two of these at once would leave two connections fighting over one session. */
+async function fresh(s) {
+  if (making || sock !== s) return; making = true;
+  try { s.ev.removeAllListeners(); try { await s.end?.(); } catch { /* already closed */ } await wipe(); await start(); } catch (e) { die(e); } finally { making = false; }
+}
+/** Windows can hold a file for a moment: try for a few seconds. */
+const wipe = () => fs.promises.rm(KEYS, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 async function start() {
   started = true;
   const lids = new Map(), kept = new Map();
   const { state, saveCreds } = await useMultiFileAuthState(KEYS);
-  sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: Browsers.windows('jOsei Studio'), autoConnect: false, markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => true, // needed for a steady link; what comes is thrown away unless George asked for it
+  const me = sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: Browsers.windows('jOsei Studio'), autoConnect: false, markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => true, // needed for a steady link; what comes is thrown away unless George asked for it
     shouldIgnoreJid: j => !!j && !isPrivateChat(j) });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', u => {
+    if (sock !== me) return; // an older connection has no say any more
     if (u.qr) { say('Scan this code: on your phone open WhatsApp → Linked devices → Link a device. It also shows in the Studio app.'); qrTerm.generate(u.qr, { small: true }); setState({ state: 'qr', qr: u.qr }); }
     if (u.connection === 'open') { const n = numberOf(sock.user?.id); say(`Linked to +${n}. Leave this window open: WhatsApp works in the Studio app while it runs.`); setState({ state: 'open', qr: '', number: n }); }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       if (stopped) return;
-      if (code === DisconnectReason.loggedOut) { say('WhatsApp ended the link (it was removed on the phone). A new code is coming…'); setState({ state: 'closed', qr: '', number: '' }); const s = sock; s.ev.removeAllListeners(); setTimeout(() => { if (sock === s) fresh(); }, 1000); }
+      if (code === DisconnectReason.loggedOut) { say('WhatsApp ended the link (it was removed on the phone). A new code is coming…'); setState({ state: 'closed', qr: '', number: '' }); const s = sock; s.ev.removeAllListeners(); setTimeout(() => fresh(s), 1000); }
       else if (code === DisconnectReason.connectionReplaced || code === DisconnectReason.forbidden) { say(code === DisconnectReason.forbidden ? 'WhatsApp refused this link. Check WhatsApp on your phone for a message about your account. This program has stopped.' : 'This link is already open in another window. This one has stopped.'); setState({ state: 'closed', qr: '' }); setTimeout(() => process.exit(1), 5000); }
       else setState({ state: 'reconnecting', qr: '' });
     }
@@ -110,7 +118,8 @@ async function start() {
     if (n) { say(`${n} old messages received (${kept.size} chats so far). Sending them to the Studio app…`); push(); }
   });
   sock.ev.on('messages.update', l => { for (const x of l) { const t = x.key?.fromMe && tickOf(x.update?.status); if (t) news.ticks.push({ id: x.key.id, status: t }); } if (news.ticks.length) push(); });
-  await sock.connect();
+  // not awaited: it settles only once linked. Being logged out is handled above, so it is no reason to stop
+  me.connect().catch(e => { if (sock === me && !making && e?.output?.statusCode !== DisconnectReason.loggedOut) die(e); });
 }
 /** Text, or a file the server keeps for a few minutes for this PC. */
 async function bodyOf(m) {

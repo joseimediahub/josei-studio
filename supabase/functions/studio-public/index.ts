@@ -381,7 +381,7 @@ async function campRun(now: Date, dry = false) {
       const why = (campCheck as any)(c, { conv: convOf(c), offers30: Math.max(madeHere, ((offers.get(id) || []) as string[]).filter(a => a >= ago).length), max: S.maxPromo30, chan: sms ? 'sms' : 'wa' });
       if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
       const qid = ('cq-' + x.id + '-' + id).replace(/[^\w:.-]/g, '_').slice(0, 180);
-      const data = { client: id, seq: 'K', step: 0, key: 'K:' + x.id, label: 'Campaign: ' + clean(x.name || 'Campaign', 80), why: 'Scheduled campaign', text: (campMessage as any)(x, c, biz), promo: true, state: S.mode === 'auto' || sms || x.direct ? 'approved' : 'pending', made: iso, mode: S.mode, camp: x.id, ...(sms ? { chan: 'sms' } : x.direct ? { direct: true } : {}) };
+      const data = { client: id, seq: 'K', step: 0, key: 'K:' + x.id, label: 'Campaign: ' + clean(x.name || 'Campaign', 80), why: 'Scheduled campaign', text: (campMessage as any)(x, c, biz), promo: true, state: S.mode === 'auto' || sms || x.direct ? 'approved' : 'pending', made: iso, mode: S.mode, camp: x.id, ...(sms ? { chan: 'sms' } : x.direct ? { direct: true, ...(x.pic?.id ? { pic: x.pic } : {}) } : {}) };
       if (dry) { made++; continue; }
       const { error } = await db.from('studio_rows').insert({ id: qid, kind: 'fuq', data, deleted: false });
       if (!error) { made++; queue.push({ ...data, id: qid }); }
@@ -464,7 +464,8 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
       if (!mine?.length) continue;
       try {
         if (q.chan === 'sms') await sendSMS(to, q.text);
-        else await waSend(to, free ? { text: q.text, bulk: true } : { tpl: { name: tplD.tpl, lang: tplD.lang || 'en', params: waParams(tplD.params || [], q.text, (s.business || {}).name || '') } }, 'Campaign', q.camp || '');
+        else if (q.pic && !free) throw new Error('A picture can only go to someone who wrote in the last 24 hours');
+        else await waSend(to, q.pic ? { media: { ...q.pic, caption: q.text }, bulk: true } : free ? { text: q.text, bulk: true } : { tpl: { name: tplD.tpl, lang: tplD.lang || 'en', params: waParams(tplD.params || [], q.text, (s.business || {}).name || '') } }, 'Campaign', q.camp || '');
         await upd({ state: 'sent', via: q.chan === 'sms' ? 'SMS' : 'WhatsApp', note: '', at: now.toISOString() });
       }
       catch (e) { await upd({ state: 'failed', note: clean((e as Error).message, 200), at: now.toISOString() }); }
