@@ -13,10 +13,19 @@ export function contentOf(content) {
   return { type, body: String(body || '').slice(0, 4096) };
 }
 /** One message for the server, or null. num: the other person's number. */
-export function forServer(m, content, num, now = Date.now()) {
+export function forServer(m, content, num, now = Date.now(), days = 3) {
   const c = contentOf(content), at = Number(m.messageTimestamp) || 0;
-  if (!c || !num || !m.key?.id || !at || now / 1000 - at > 3 * 86400) return null;
+  if (!c || !num || !m.key?.id || !at || now / 1000 - at > days * 86400) return null;
   return { id: m.key.id, num, me: !!m.key.fromMe, name: m.key.fromMe ? '' : String(m.pushName || '').slice(0, 80), type: c.type, body: c.body, ts: at };
+}
+/** People from WhatsApp's own lists → [{ num, name }]: only those saved with a name. lids: hidden address → phone address. */
+export function peopleFrom(contacts = [], lids = new Map()) {
+  const out = new Map();
+  for (const c of contacts) {
+    const num = numberOf(c.id) || numberOf(c.phoneNumber) || numberOf(lids.get(c.id)), name = String(c.name || '').trim().slice(0, 80);
+    if (num && name && /[^\d\s+()~-]/.test(name)) out.set(num, name);
+  }
+  return [...out].map(([num, name]) => ({ num, name }));
 }
 /** Baileys' delivery numbers → the ticks the app shows. */
 export const tickOf = s => (s === 3 ? 'delivered' : s >= 4 ? 'read' : '');

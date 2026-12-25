@@ -8,7 +8,7 @@ import readline from 'node:readline/promises';
 import makeWASocket, { useMultiFileAuthState, normalizeMessageContent, generateMessageIDV2, DisconnectReason, Browsers } from 'baileys';
 import pino from 'pino';
 import qrTerm from 'qrcode-terminal';
-import { numberOf, isPrivateChat, forServer, tickOf } from './lib.js';
+import { numberOf, isPrivateChat, forServer, tickOf, peopleFrom } from './lib.js';
 
 const LIVE = 'https://obvcwjufhlsaefrxqhsu.supabase.co/functions/v1/studio-public';
 const TRY = process.env.JOSEI_TRY_SERVER || '', SERVER = /^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(TRY) ? TRY : LIVE; // a trial server on this PC only
@@ -23,26 +23,41 @@ async function call(body, ms = 60_000) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'The studio server said no (' + r.status + ')'), { status: r.status });
   return j;
 }
-let tok = ''; try { tok = JSON.parse(fs.readFileSync(CONF, 'utf8')).tok || ''; } catch { /* first time */ }
+let tok = '', conf = {}; try { conf = JSON.parse(fs.readFileSync(CONF, 'utf8')); tok = conf.tok || ''; } catch { /* first time */ }
+const keep = () => fs.writeFileSync(CONF, JSON.stringify({ ...conf, tok }), { mode: 0o600 });
+let old = false; // George asked for his old chats and contacts too (set in the app)
+/** What the server says with every answer: bring old chats?, and link again (WhatsApp hands over old chats only right after a scan). */
+function heard(r) { old = !!r.old; if (r.relink && r.relink !== conf.relink) { conf.relink = r.relink; keep(); return again(); } }
+let started = false;
+function again() {
+  if (!started) { fs.rmSync(KEYS, { recursive: true, force: true }); return; } // not connected yet: just begin with a new code
+  say('Linking again to bring in the old chats. A new code is coming…');
+  const s = sock; Promise.race([s.logout().catch(() => {}), sleep(8000)]).then(() => sleep(1500)).then(() => { if (sock === s) fresh(); }); // normally the 'link ended' message below does it
+}
 for (;;) {
-  if (tok) try { await call({ state: 'starting' }); break; } catch (e) {
+  if (tok) try { heard(await call({ state: 'starting' })); break; } catch (e) {
     if (e.status !== 403) { say('Cannot reach the studio server. Trying again in 15 seconds… (' + e.message + ')'); await sleep(15_000); continue; }
     say('That PC code is not valid any more.');
   }
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   tok = (await rl.question('\nIn the Studio app open WhatsApp → Link with QR code → Get a PC code.\nPaste the PC code here and press Enter: ')).trim(); rl.close();
-  if (tok) fs.writeFileSync(CONF, JSON.stringify({ tok }), { mode: 0o600 });
+  if (tok) { conf = {}; keep(); }
 }
 
 // what the server must hear, kept until it has it (the internet may drop)
-const news = { in: [], sent: [], ticks: [] };
-let st = { state: 'starting', qr: '', number: '' }, pushing = false, stopped = false;
+const news = { in: [], sent: [], ticks: [], hist: [], people: [] };
+let st = { state: 'starting', qr: '', number: '' }, pushing = false, stopped = false, histBad = 0;
 async function push() {
   if (pushing) return; pushing = true;
-  while (news.in.length || news.sent.length || news.ticks.length || st.dirty) {
-    const b = { in: news.in.slice(0, 20), sent: news.sent.slice(0, 50), ticks: news.ticks.slice(0, 100) }; st.dirty = false;
-    try { await call({ ...b, state: st.state, qr: st.qr, number: st.number }); news.in.splice(0, b.in.length); news.sent.splice(0, b.sent.length); news.ticks.splice(0, b.ticks.length); }
-    catch (e) { st.dirty = true; if (e.status === 403) return off(); await sleep(5000); }
+  while (news.in.length || news.sent.length || news.ticks.length || news.hist.length || news.people.length || st.dirty) {
+    const b = { in: news.in.slice(0, 20), sent: news.sent.slice(0, 50), ticks: news.ticks.slice(0, 100), people: news.people.slice(0, 500), hist: news.people.length ? [] : news.hist.slice(0, 200) }; st.dirty = false;
+    try { heard(await call({ ...b, state: st.state, qr: st.qr, number: st.number }, 120_000)); news.hist.splice(0, b.hist.length); news.people.splice(0, b.people.length); if (b.hist.length && !news.hist.length) say('The old chats received so far are in the Studio app.'); news.in.splice(0, b.in.length); news.sent.splice(0, b.sent.length); news.ticks.splice(0, b.ticks.length); }
+    catch (e) {
+      st.dirty = true; if (e.status === 403) return off();
+      // old chats must never hold up new messages: a batch the server refuses three times is left out
+      if (e.status && (b.hist.length || b.people.length) && ++histBad >= 3) { histBad = 0; news.hist.splice(0, b.hist.length); news.people.splice(0, b.people.length); say('Some old chats could not be saved and were left out: ' + e.message); }
+      await sleep(5000);
+    }
   }
   pushing = false;
 }
@@ -51,9 +66,13 @@ function off() { if (stopped) return; stopped = true; say('This PC was unlinked 
 
 const mine = new Set(); // messages this program sent: not to be mistaken for ones typed on the phone
 let sock;
+function fresh() { sock.ev.removeAllListeners(); fs.rmSync(KEYS, { recursive: true, force: true }); start().catch(die); }
 async function start() {
+  started = true;
+  const lids = new Map(), kept = new Map();
   const { state, saveCreds } = await useMultiFileAuthState(KEYS);
-  sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: Browsers.windows('jOsei Studio'), autoConnect: false, markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false, shouldIgnoreJid: j => !!j && !isPrivateChat(j) });
+  sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: Browsers.windows('jOsei Studio'), autoConnect: false, markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => true, // needed for a steady link; what comes is thrown away unless George asked for it
+    shouldIgnoreJid: j => !!j && !isPrivateChat(j) });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', u => {
     if (u.qr) { say('Scan this code: on your phone open WhatsApp → Linked devices → Link a device. It also shows in the Studio app.'); qrTerm.generate(u.qr, { small: true }); setState({ state: 'qr', qr: u.qr }); }
@@ -61,7 +80,7 @@ async function start() {
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       if (stopped) return;
-      if (code === DisconnectReason.loggedOut) { say('WhatsApp ended the link (it was removed on the phone). A new code is coming…'); setState({ state: 'closed', qr: '', number: '' }); sock.ev.removeAllListeners(); fs.rmSync(KEYS, { recursive: true, force: true }); setTimeout(() => start().catch(die), 3000); }
+      if (code === DisconnectReason.loggedOut) { say('WhatsApp ended the link (it was removed on the phone). A new code is coming…'); setState({ state: 'closed', qr: '', number: '' }); const s = sock; s.ev.removeAllListeners(); setTimeout(() => { if (sock === s) fresh(); }, 1000); }
       else if (code === DisconnectReason.connectionReplaced || code === DisconnectReason.forbidden) { say(code === DisconnectReason.forbidden ? 'WhatsApp refused this link. Check WhatsApp on your phone for a message about your account. This program has stopped.' : 'This link is already open in another window. This one has stopped.'); setState({ state: 'closed', qr: '' }); setTimeout(() => process.exit(1), 5000); }
       else setState({ state: 'reconnecting', qr: '' });
     }
@@ -74,8 +93,31 @@ async function start() {
       if (x && x.num !== numberOf(sock.user?.id)) { news.in.push(x); push(); }
     } catch (e) { say('A message could not be read: ' + e.message); }
   });
+  // old chats and the contact list: right after a scan, newest first, at most 100 messages a chat
+  const people = l => { if (old) { const p = peopleFrom(l, lids); if (p.length) { news.people.push(...p); push(); } } };
+  sock.ev.on('contacts.upsert', people);
+  sock.ev.on('messaging-history.set', async ({ messages = [], contacts = [], lidPnMappings = [] }) => {
+    if (!old) return;
+    for (const x of lidPnMappings) lids.set(x.lid, x.pn);
+    people(contacts); let n = 0;
+    for (const m of [...messages].sort((a, b) => Number(b.messageTimestamp) - Number(a.messageTimestamp))) try {
+      if (!isPrivateChat(m.key?.remoteJid)) continue;
+      const num = numberOf(m.key.remoteJid) || numberOf(lids.get(m.key.remoteJid)) || await other(m.key), had = kept.get(num) || 0;
+      if (!num || had >= 100 || num === numberOf(sock.user?.id)) continue;
+      const x = forServer(m, normalizeMessageContent(m.message), num, Date.now(), 400);
+      if (x) { kept.set(num, had + 1); news.hist.push(x); n++; }
+    } catch { /* one unreadable old message is no loss */ }
+    if (n) { say(`${n} old messages received (${kept.size} chats so far). Sending them to the Studio app…`); push(); }
+  });
   sock.ev.on('messages.update', l => { for (const x of l) { const t = x.key?.fromMe && tickOf(x.update?.status); if (t) news.ticks.push({ id: x.key.id, status: t }); } if (news.ticks.length) push(); });
   await sock.connect();
+}
+/** Text, or a file the server keeps for a few minutes for this PC. */
+async function bodyOf(m) {
+  if (!m.media) return { text: m.text };
+  const r = await fetch(m.media.url, { signal: AbortSignal.timeout(90_000) }); if (!r.ok) throw new Error('The file could not be fetched');
+  const buf = Buffer.from(await r.arrayBuffer()), t = m.media.type, caption = m.text || undefined;
+  return t === 'image' ? { image: buf, caption } : t === 'video' ? { video: buf, caption, mimetype: m.media.mime } : t === 'audio' ? { audio: buf, mimetype: m.media.mime } : { document: buf, caption, mimetype: m.media.mime || 'application/octet-stream', fileName: m.media.name || 'file' };
 }
 /** Ask the server what to send. The call waits up to 20 seconds on the server, so answers go out within a second or two. */
 async function outbox() {
@@ -83,11 +125,12 @@ async function outbox() {
     if (stopped) return;
     if (st.state !== 'open') { await sleep(2000); if (Date.now() - (st.beat || 0) > 30_000) { st.beat = Date.now(); setState({}); } continue; }
     let r; try { r = await call({ wait: true, state: st.state, number: st.number }); } catch (e) { if (e.status === 403) return off(); await sleep(5000); continue; }
+    heard(r);
     for (const m of r.send || []) {
       try {
         const [hit] = await sock.onWhatsApp(m.num) || []; if (!hit?.exists) throw new Error('This number is not on WhatsApp');
         const id = generateMessageIDV2(sock.user?.id); mine.add(id); if (mine.size > 5000) mine.delete(mine.values().next().value);
-        await sock.sendMessage(hit.jid, { text: m.text }, { messageId: id });
+        await sock.sendMessage(hit.jid, await bodyOf(m), { messageId: id });
         news.sent.push({ row: m.row, id });
       } catch (e) { news.sent.push({ row: m.row, err: String(e.message || 'Not sent').slice(0, 200) }); say(`Not sent to +${m.num}: ${e.message}`); }
       await push();

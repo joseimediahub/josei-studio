@@ -2840,7 +2840,44 @@ async function waMediaUrl(id) {
   return (waMediaUrls[id] = URL.createObjectURL(await r.blob()));
 }
 const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read the file')); r.readAsDataURL(f); });
+/** Big or unusual pictures → a clear JPEG that WhatsApp takes and slow internet can carry. */
+async function waShrink(f) {
+  try {
+    const bm = await createImageBitmap(f), k = Math.min(1, 2048 / Math.max(bm.width, bm.height)), c = document.createElement('canvas');
+    c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)); return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
+  } catch { return f; }
+}
+/** Look at the picture or file, add words, then send. */
+function waFileSheet(f, num, text, done) {
+  const url = URL.createObjectURL(f), img = /^image\//.test(f.type);
+  open(`<div class="sh"><h2>Send ${img ? 'picture' : 'file'}</h2><button class="x" data-close aria-label="Close">×</button></div>
+    ${img ? `<img src="${url}" alt="" style="display:block;max-width:100%;max-height:45vh;margin:0 auto 10px;border-radius:12px">` : `<p>📎 <b>${esc(f.name)}</b></p>`}
+    <label class="fld"><span>Words to go with it (optional)</span><textarea id="wfc" rows="3" maxlength="1000">${esc(text)}</textarea></label>
+    <div class="fa"><button class="btn" data-close>Cancel</button><button class="btn pri" id="wfs">Send</button></div>`, sh => {
+    wire(sh);
+    $('wfs').onclick = async () => { const b = $('wfs'); b.disabled = true; b.textContent = 'Sending…'; try { await waApi({ a: 'wasend', to: num, media: { ...(await waUpload(f)), caption: $('wfc').value.trim() } }); close(); toast(waLinked ? 'On its way' : 'Sent', 'ok'); done(); } catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Send'; } };
+  });
+}
+/** Start a chat with anyone: clients, and (George only) everyone in the phone book. */
+function waNewChat() {
+  open(`<div class="sh"><h2>New chat</h2><button class="x" data-close aria-label="Close">×</button></div><input id="ncq" type="search" placeholder="Name or number" style="width:100%;margin-bottom:8px"><div class="list" id="ncl"></div>`, sh => {
+    wire(sh); let t, turn = 0;
+    const draw = async () => {
+      const q = $('ncq').value.trim().toLowerCase(), my = ++turn, seen = new Set(), out = [], typed = waNumOf(q);
+      const add = (name, phone, kind) => { const n = waNumOf(phone); if (n && !seen.has(n)) { seen.add(n); out.push([n, name, kind]); } };
+      M.L('client').filter(c => !q || `${c.name} ${c.phone} ${c.wa || ''}`.toLowerCase().includes(q)).slice(0, 40).forEach(c => add(c.name, c.wa || c.phone, 'Client'));
+      if (A() === 'admin') { let r = store.sb.from('studio_contacts').select('name,phone').neq('phone', '').order('name').limit(60); if (q) r = r.ilike('search', `%${q.replace(/[%_]/g, '')}%`); const { data } = await r; (data || []).forEach(c => add(c.name, c.phone, 'Phone book')); }
+      if (my !== turn || !$('ncl')) return;
+      if (typed) add('+' + typed, typed, 'This number');
+      $('ncl').innerHTML = out.map(([n, name, kind]) => `<button class="li" data-nc="${n}"><div class="av">${initials(name)}</div><div class="m"><b>${esc(name)}</b><small>+${n}</small></div><div class="r"><small>${kind}</small></div></button>`).join('') || '<p class="empty">Nobody found. Type a full number to write to it.</p>';
+      $('ncl').querySelectorAll('[data-nc]').forEach(b => b.onclick = () => { const n = b.dataset.nc; close(); if (M.get('wc-' + n)) go('whatsapp', 'wc-' + n); else setTimeout(() => waSendSheet(n, ''), 200); });
+    };
+    $('ncq').oninput = () => { clearTimeout(t); t = setTimeout(draw, 250); }; draw(); $('ncq').focus();
+  });
+}
 async function waUpload(f) {
+  if (/^image\//.test(f.type) && f.type !== 'image/gif' && (f.size > 1.5e6 || !/jpeg|png/.test(f.type))) f = await waShrink(f);
   if (f.size > 16 * 1024 * 1024) throw new Error('Files up to 16 MB can be sent on WhatsApp.');
   const { id } = await waApi({ a: 'waup', name: f.name, mime: f.type, b64: await fileB64(f) });
   const type = /^image\/(jpeg|png)$/.test(f.type) ? 'image' : /^video\/(mp4|3gpp)$/.test(f.type) ? 'video' : /^audio\//.test(f.type) ? 'audio' : 'document';
@@ -2875,7 +2912,7 @@ function waSendSheet(num, text = '', opt = {}) {
     <p class="sub mb">+${esc(num)} · ${cv.optout ? '<b style="color:var(--red)">replied STOP: no messages</b>' : waLinked ? 'linked through the studio PC' : open24 ? `they wrote recently: you can send anything for ${waLeft(cv)}` : 'more than 24 hours since they last wrote: WhatsApp needs an approved template'}</p>
     <div class="seg mb" role="group"><button data-wm="text" aria-pressed="${mode === 'text'}"${open24 ? '' : ' disabled'}>Message</button>${waLinked ? '' : `<button data-wm="tpl" aria-pressed="${mode === 'tpl'}">Template</button>`}</div>
     <div id="wmt"${mode === 'text' ? '' : ' hidden'}><textarea id="wst" rows="7" style="width:100%">${esc(text)}</textarea>
-      <label class="btn sm" style="margin-top:6px"${waLinked ? ' hidden' : ''}>${ic('link')}Attach a photo, video or file<input type="file" id="wsf" hidden></label> <small id="wsfn" class="hint"></small></div>
+      <label class="btn sm" style="margin-top:6px">${ic('link')}Attach a photo, video or file<input type="file" id="wsf" hidden></label> <small id="wsfn" class="hint"></small></div>
     <div id="wmp"${mode === 'tpl' ? '' : ' hidden'}></div>
     <div class="fa"><a class="btn" href="${esc(fallback)}" target="_blank" rel="noopener" id="wsopen">${ic('wa')}Open WhatsApp instead</a><button class="btn pri" id="wsgo"${cv.optout ? ' disabled' : ''}>Send from the studio number</button></div>`, sh => {
     wire(sh);
@@ -2961,16 +2998,17 @@ function waLinkSheet() {
     const draw = async () => {
       if (!document.body.contains(box)) return clearTimeout(timer);
       let l; try { l = await call(); } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
-      const key = [l.official, l.paired, l.state, l.qr, code].join('|');
+      const key = [l.official, l.paired, l.state, l.qr, code, l.old].join('|');
       if (key !== shown) { shown = key;
         const off = '<button class="btn del" id="lkoff">Unlink</button>';
         if (l.official) box.innerHTML = '<p>The official WhatsApp Business connection is on, so the QR link is not needed.</p>';
-        else if (!l.paired || code) box.innerHTML = `${l.paired && l.state !== 'offline' ? '' : warn}<ol class="steps"><li>On the studio PC, open the folder <b>josei-studio-app → linker</b> and double-click <b>Start WhatsApp link</b>.</li><li>${code ? `Paste this PC code in its window and press Enter:<br><code style="user-select:all;word-break:break-all">${esc(code)}</code> <button class="btn sm" id="lkcopy">Copy</button><br><small>Shown once. Do not send it to anyone.</small>` : '<button class="btn pri" id="lkcode">Get a PC code</button>'}</li><li>The QR code shows here. Scan it with your phone.</li></ol>${code ? '<p class="hint">Waiting for the PC…</p>' : ''}`;
+        else if (!l.paired || code) box.innerHTML = `${l.paired && l.state !== 'offline' ? '' : warn}<ol class="steps"><li>On the studio PC, open the folder <b>josei-studio-app → linker</b> and double-click <b>Start WhatsApp link</b>.</li><li>${code ? `Paste this PC code in its window and press Enter:<br><code style="user-select:all;word-break:break-all">${esc(code)}</code> <button class="btn sm" id="lkcopy">Copy</button><br><small>Shown once. Do not send it to anyone.</small>` : '<label class="chk" style="display:block;margin-bottom:6px"><input type="checkbox" id="lkold" style="width:auto"> Bring my old chats and contacts too</label><button class="btn pri" id="lkcode">Get a PC code</button>'}</li><li>The QR code shows here. Scan it with your phone.</li></ol>${code ? '<p class="hint">Waiting for the PC…</p>' : ''}`;
         else if (l.state === 'qr') { box.innerHTML = `<p>On your phone: <b>WhatsApp → Linked devices → Link a device</b>, then scan:</p><div style="text-align:center"><canvas id="lkqr"></canvas></div><p class="hint">The code changes every few seconds; this page follows it.</p>${warn}<div class="fa">${off}</div>`; QRCode.toCanvas($('lkqr'), l.qr, { width: 280, margin: 2 }).catch(() => {}); }
-        else if (l.open) box.innerHTML = `<p>${chip('c-green', 'Linked')} <b>+${esc(l.number)}</b></p><p>Chats arrive on the WhatsApp page while the program runs on the studio PC. Keep that PC on and online. Your phone keeps working as usual.</p><p class="hint">Only new messages come in: no old chats, groups or statuses. Files are sent from your phone.</p><div class="fa">${off}</div>`;
+        else if (l.open) box.innerHTML = `<p>${chip('c-green', 'Linked')} <b>+${esc(l.number)}</b></p><p>Chats arrive on the WhatsApp page while the program runs on the studio PC. Keep that PC on and online. Your phone keeps working as usual.</p><p class="hint">${l.old ? 'Old chats and contacts come in during the first minutes after scanning. People who are not clients show as Personal: only you can see them.' : 'Only new messages come in.'} Groups and statuses never do.</p><div class="fa"><button class="btn" id="lkolds">${l.old ? 'Bring them again' : 'Bring old chats and contacts'}</button>${off}</div>`;
         else box.innerHTML = `<p>${chip('c-amber', l.state === 'offline' ? 'PC is off' : 'Starting')} ${l.state === 'offline' ? 'The link program is not running. On the studio PC, double-click <b>Start WhatsApp link</b> in the linker folder.' : 'The PC is getting ready. The code will show here.'}</p><div class="fa"><button class="btn" id="lkcode">New PC code</button>${off}</div>`;
-        const g = $('lkcode'); if (g) g.onclick = async () => { if (l.paired && !await ask('Make a new PC code? The old one stops working.', 'New code')) return; try { code = (await call({ do: 'code' })).code; draw(); } catch (e) { toast(e.message, 'error'); } };
+        const g = $('lkcode'); if (g) g.onclick = async () => { if (l.paired && !await ask('Make a new PC code? The old one stops working.', 'New code')) return; try { const o = $('lkold'); code = (await call({ do: 'code', old: o ? o.checked : !!l.old })).code; draw(); } catch (e) { toast(e.message, 'error'); } };
         const c = $('lkcopy'); if (c) c.onclick = () => navigator.clipboard.writeText(code).then(() => toast('Copied', 'ok'));
+        const od = $('lkolds'); if (od) od.onclick = async () => { if (!await ask('Bring your old chats and contacts into the Studio app? WhatsApp gives them only right after a scan, so a new QR code shows here within half a minute and you scan it again. WhatsApp decides how far back they go.', 'Show the QR code')) return; try { await call({ do: 'old' }); box.innerHTML = '<p class="empty">A new QR code is coming…</p>'; shown = ''; clearTimeout(timer); timer = setTimeout(draw, 9000); } catch (e) { toast(e.message, 'error'); } };
         const o = $('lkoff'); if (o) o.onclick = async () => { if (!await ask('Unlink WhatsApp from the Studio app? Messages waiting to go out are cancelled.', 'Unlink')) return; try { await call({ do: 'off' }); code = ''; waCfg(true); draw(); toast('Unlinked', 'ok'); } catch (e) { toast(e.message, 'error'); } };
       }
       if (code && ['qr', 'open'].includes(l.state)) { code = ''; clearTimeout(timer); return draw(); }
@@ -3057,27 +3095,28 @@ function waDoPlan(out, plan) {
 function waView() {
   const all = M.L('waconv').filter(x => !x.priv).sort((a, b) => String(b.lastAt || b.at || '').localeCompare(String(a.lastAt || a.at || '')));
   const me = store.me.name, f = tabs.waf || 'all', q = String(tabs.waq || '').toLowerCase();
-  const pick = all.filter(cv => f === 'mine' ? cv.assigned === me : f === 'none' ? !cv.assigned : f === 'unread' ? +cv.unread > 0 : f === 'needs' ? !!cv.needs : f === 'stop' ? !!cv.optout : true)
+  const pick = all.filter(cv => f === 'own' ? !!cv.own : f === 'cl' ? !cv.own : f === 'mine' ? cv.assigned === me : f === 'none' ? !cv.assigned : f === 'unread' ? +cv.unread > 0 : f === 'needs' ? !!cv.needs : f === 'stop' ? !!cv.optout : true)
     .filter(cv => !q || `${convName(cv)} ${cv.phone} ${cv.last || ''}`.toLowerCase().includes(q));
   const cv = arg ? M.get(arg) : null;
-  const list = `<div class="walist"><div class="seg mb waseg" role="group">${[['all', 'All'], ['needs', `Needs a person${all.some(x => x.needs) ? ` (${all.filter(x => x.needs).length})` : ''}`], ['unread', 'Unread'], ['mine', 'Mine'], ['none', 'Not assigned'], ['stop', 'Said STOP']].map(([v, l]) => `<button data-tab="waf:${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>
+  const list = `<div class="walist"><div class="seg mb waseg" role="group">${[['all', 'All'], ...(all.some(x => x.own) ? [['cl', 'Clients'], ['own', 'Personal']] : []), ['needs', `Needs a person${all.some(x => x.needs) ? ` (${all.filter(x => x.needs).length})` : ''}`], ['unread', 'Unread'], ['mine', 'Mine'], ['none', 'Not assigned'], ['stop', 'Said STOP']].map(([v, l]) => `<button data-tab="waf:${v}" aria-pressed="${f === v}">${l}</button>`).join('')}</div>
     <input id="waq" placeholder="Search chats…" value="${esc(tabs.waq || '')}" style="width:100%;margin-bottom:8px">
-    <div class="list">${pick.length ? pick.map(x => `<button class="li${x.id === arg ? ' on' : ''}" data-go="whatsapp" data-arg="${x.id}"><div class="av">${initials(convName(x))}</div><div class="m"><b>${esc(convName(x))}</b><small>${x.lastDir === 'out' ? 'You: ' : ''}${esc(x.last || '')}</small></div>
-      <div class="r">${+x.unread ? `<span class="badge">${+x.unread}</span>` : ''}<small>${x.lastAt ? esc(ago(x.lastAt)) : ''}</small>${x.assigned ? `<small>${esc(x.assigned.split(' ')[0])}</small>` : ''}${x.optout ? chip('c-red', 'STOP') : x.needs ? chip('c-amber', 'Needs you') : ''}</div></button>`).join('') : `<p class="empty">${all.length ? 'No chats match.' : 'No WhatsApp chats yet. When clients write to the studio number, their chats show here.'}</p>`}</div></div>`;
+    <div class="list">${pick.length ? pick.slice(0, 100).map(x => `<button class="li${x.id === arg ? ' on' : ''}" data-go="whatsapp" data-arg="${x.id}"><div class="av">${initials(convName(x))}</div><div class="m"><b>${esc(convName(x))}</b><small>${x.lastDir === 'out' ? 'You: ' : ''}${esc(x.last || '')}</small></div>
+      <div class="r">${+x.unread ? `<span class="badge">${+x.unread}</span>` : ''}<small>${x.lastAt ? esc(ago(x.lastAt)) : ''}</small>${x.assigned ? `<small>${esc(x.assigned.split(' ')[0])}</small>` : ''}${x.optout ? chip('c-red', 'STOP') : x.needs ? chip('c-amber', 'Needs you') : x.own ? chip('c-grey', 'Personal') : ''}</div></button>`).join('') + (pick.length > 100 ? `<p class="hint" style="text-align:center">Showing the newest 100 of ${pick.length}. Search to find the others.</p>` : '') : `<p class="empty">${all.length ? 'No chats match.' : 'No WhatsApp chats yet. When clients write to the studio number, their chats show here.'}</p>`}</div></div>`;
   const chat = cv ? (() => {
     const c = cv.client && M.get(cv.client), left = waLeft(cv), canSend = can('waconv');
     return `<div class="wachat"><div class="wahd"><button class="more wabk" data-go="whatsapp">← Chats</button><div class="m"><b>${esc(convName(cv))}</b><small>${esc(cv.phone || '')}${c ? ` · <a href="#client/${c.id}">${esc(c.code || 'client')}</a>` : ''}</small></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="wasg" aria-label="Assigned to"${canSend ? '' : ' disabled'}><option value="">Not assigned</option>${store.staff.filter(s => s.active).map(s => `<option${cv.assigned === s.name ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-      ${!c ? `<button class="btn sm" id="walink">Link to a client</button>` : ''}${aiOK() ? '<button class="btn sm" id="wapriv">Private</button>' : ''}<a class="btn sm" data-wadirect href="https://wa.me/${esc(String(cv.phone || '').replace(/\D/g, ''))}" target="_blank" rel="noopener">${ic('wa')}Open in WhatsApp</a></div></div>
+      ${!c ? `<button class="btn sm" id="walink">Link to a client</button><button class="btn sm" id="wanewc">${ic('plus')}Add as client</button>` : ''}${aiOK() ? '<button class="btn sm" id="wapriv">Private</button>' : ''}<a class="btn sm" data-wadirect href="https://wa.me/${esc(String(cv.phone || '').replace(/\D/g, ''))}" target="_blank" rel="noopener">${ic('wa')}Open in WhatsApp</a></div></div>
       <p class="hint wawin">${cv.optout ? `<b style="color:var(--red)">This client wrote STOP on ${esc(dayLabel(String(cv.optout).slice(0, 10)))}.</b> No messages until they write START.` : left ? `You can reply freely for ${left}.` : 'More than 24 hours since they last wrote: start with an approved template.'}</p>
+      ${cv.own ? '<p class="hint wawin">Personal chat: only you (admin) can see it, and the AI never answers here. If this is a client, press “Add as client”.</p>' : ''}
       ${cv.needs ? `<div class="waneed"><span><b>Needs a person:</b> ${esc(cv.needs)}</span>${canSend ? '<button class="btn sm" id="waneedok">Done</button>' : ''}</div>` : ''}
-      ${WAAI().mode !== 'off' && !cv.optout ? `<p class="hint wawin">🤖 ${waAiState(cv)}${canSend ? ` <button class="btn sm" id="waaisw">${waAiQuiet(cv) ? 'Resume the AI' : 'Pause the AI'}</button>` : ''}</p>` : ''}
+      ${WAAI().mode !== 'off' && !cv.optout && !cv.own ? `<p class="hint wawin">🤖 ${waAiState(cv)}${canSend ? ` <button class="btn sm" id="waaisw">${waAiQuiet(cv) ? 'Resume the AI' : 'Pause the AI'}</button>` : ''}</p>` : ''}
       ${cv.draft && canSend ? `<div class="waneed dr"><span><b>Suggested answer:</b> ${esc(cv.draft)}</span><button class="btn sm" id="wadr">Use it</button></div>` : ''}
       <div class="wamsgs" id="wamsgs">${waMsgHtml(waMsgCache[cv.id]) || '<p class="empty">Loading…</p>'}</div>
       ${canSend && !cv.optout && waLive ? `<div class="wacomp"><textarea id="wat" rows="2" placeholder="${left ? 'Type a message' : 'Pick a template to start the chat'}"${left ? '' : ' disabled'}></textarea>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="wasr"${left ? '' : ' disabled'}>Saved replies</button>${aiOK() ? `<button class="btn sm" id="wasug"${left ? '' : ' disabled'}>🤖 Suggest reply</button>` : ''}${waLinked ? '' : `<label class="btn sm${left ? '' : ' dis'}">${ic('link')}File<input type="file" id="waatt" hidden${left ? '' : ' disabled'}></label><button class="btn sm" id="watp">Template</button>`}<button class="btn pri sm" id="wasd"${left ? '' : ' disabled'} style="margin-left:auto">Send</button></div></div>` : ''}</div>`;
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="wasr"${left ? '' : ' disabled'}>Saved replies</button>${aiOK() ? `<button class="btn sm" id="wasug"${left ? '' : ' disabled'}>🤖 Suggest reply</button>` : ''}<label class="btn sm${left ? '' : ' dis'}">🖼️ Picture<input type="file" id="wapic" accept="image/*" hidden${left ? '' : ' disabled'}></label><label class="btn sm${left ? '' : ' dis'}">${ic('link')}File<input type="file" id="waatt" hidden${left ? '' : ' disabled'}></label>${waLinked ? '' : '<button class="btn sm" id="watp">Template</button>'}<button class="btn pri sm" id="wasd"${left ? '' : ' disabled'} style="margin-left:auto">Send</button></div></div>` : ''}</div>`;
   })() : '<div class="wachat empty-chat"><p class="empty">Pick a chat.</p></div>';
-  return `<div class="ph"><div><h1>WhatsApp</h1><p class="sub">Chats on the studio number${waLive ? '' : ' · not connected yet'}</p></div><div class="row">${A() === 'admin' ? `<button class="btn" id="walinkb">📱 ${waLinked ? 'Linked phone' : 'Link with QR code'}</button><button class="btn" id="wabcb">📢 Broadcast</button><button class="btn" id="waaib">🤖 AI assistant: ${{ off: 'off', draft: 'suggests', auto: 'answers' }[WAAI().mode] || 'off'}</button>` : ''}</div></div>
+  return `<div class="ph"><div><h1>WhatsApp</h1><p class="sub">Chats on the studio number${waLive ? '' : ' · not connected yet'}</p></div><div class="row">${waLive && can('waconv') ? `<button class="btn pri" id="wanew">${ic('plus')}New chat</button>` : ''}${A() === 'admin' ? `<button class="btn" id="walinkb">📱 ${waLinked ? 'Linked phone' : 'Link with QR code'}</button><button class="btn" id="wabcb">📢 Broadcast</button><button class="btn" id="waaib">🤖 AI assistant: ${{ off: 'off', draft: 'suggests', auto: 'answers' }[WAAI().mode] || 'off'}</button>` : ''}</div></div>
     ${waLive ? '' : `<div class="note mb">WhatsApp Business is not connected yet, so chats cannot arrive here. Until it is, every WhatsApp button opens WhatsApp on your phone. ${A() === 'admin' ? '<button class="btn sm" data-go="settings">Official connection</button>' : ''}</div>`}
     ${A() === 'admin' && !cv ? `<section class="card mb wado"><label for="wado"><b>Tell it what to do</b></label><div class="row" style="gap:6px;margin-top:6px;align-items:flex-start"><textarea id="wado" rows="2" style="flex:1;min-width:200px" placeholder="Send Happy New Year wishes to all my clients on 1 January">${esc(tabs.wado || '')}</textarea><button class="btn pri" id="wadogo">Go</button></div>
       <p class="hint" style="margin:6px 0 0">Or: “Tell clients we close at 6 pm” · “Answer my clients by yourself” · “Tell Ama her photos are ready”. It shows you the plan first.</p><div id="wadoout"></div></section>` : ''}
@@ -3089,13 +3128,14 @@ function waMsgHtml(list) {
   let day = '';
   return list.map(m => {
     const d = String(m.at).slice(0, 10), sep = d !== day ? `<div class="wday">${esc(dayLabel(d))}</div>` : ''; day = d;
-    const media = m.media && m.media.id ? (['image', 'sticker'].includes(m.type) ? `<img class="wimg" data-wmid="${esc(m.media.id)}" alt="Photo">` : `<button class="btn sm" data-wmfile="${esc(m.media.id)}" data-wmname="${esc(m.media.name || m.type)}">📎 ${esc(m.media.name || m.type)}</button>`) : '';
-    return `${sep}<div class="wb ${m.dir}"><div>${media}${m.body ? `<p>${esc(m.body)}</p>` : ''}<small>${m.by && m.dir === 'out' ? esc(m.by.split(' ')[0]) + ' · ' : ''}${new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} ${m.dir === 'out' ? tick(m.status) : ''}</small>${m.err ? `<small style="color:var(--red)">${esc(m.err)}</small>` : ''}</div></div>`;
+    const media = m.media && m.media.id ? (['image', 'sticker'].includes(m.type) && !(m.status === 'failed' && !m.media.id) ? `<img class="wimg" data-wmid="${esc(m.media.id)}" alt="Photo">` : `<button class="btn sm" data-wmfile="${esc(m.media.id)}" data-wmname="${esc(m.media.name || m.type)}">📎 ${esc(m.media.name || m.type)}</button>`) : '';
+    return `${sep}<div class="wb ${m.dir}"><div>${media}${m.body ? `<p>${esc(m.body)}</p>` : ''}${!media && m.type !== 'text' && m.type !== 'template' ? `<p class="hint" style="margin:0">${({ image: '🖼️ Picture', video: '🎬 Video', audio: '🎤 Voice note', document: '📄 File', sticker: 'Sticker' })[m.type] || m.type}: open it on your phone</p>` : ''}<small>${m.by && m.dir === 'out' ? esc(m.by.split(' ')[0]) + ' · ' : ''}${new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} ${m.dir === 'out' ? tick(m.status) : ''}</small>${m.err ? `<small style="color:var(--red)">${esc(m.err)}</small>` : ''}</div></div>`;
   }).join('');
 }
 waView.after = async () => {
   const q = $('waq'); if (q) q.oninput = () => { tabs.waq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = $('waq'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const ab = $('waaib'); if (ab) ab.onclick = waAiSheet;
+  const nb = $('wanew'); if (nb) nb.onclick = waNewChat;
   const bb = $('wabcb'); if (bb) bb.onclick = () => bcSheet();
   const lb = $('walinkb'); if (lb) lb.onclick = waLinkSheet;
   waDoWire();
@@ -3106,13 +3146,14 @@ waView.after = async () => {
   waMsgs(cv.id).then(paint).catch(e => { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
   if (+cv.unread && waLive) waApi({ a: 'waread', conv: cv.id }).catch(() => M.save('waconv', cv.id, { unread: 0 }));
   const sg = $('wasg'); if (sg) sg.onchange = () => { const to = sg.value; M.save('waconv', cv.id, { assigned: to }); if (to && to !== store.me.name) M.notify([to], `WhatsApp chat given to you: ${convName(cv)}`, cv.id, 'wa'); toast(to ? 'Assigned to ' + to : 'Not assigned', 'ok'); };
-  const ln = $('walink'); if (ln) ln.onclick = () => pickClient(c => { M.save('waconv', cv.id, { client: c.id }); toast('Linked to ' + c.name, 'ok'); render(); });
+  const ln = $('walink'); if (ln) ln.onclick = () => pickClient(c => { M.save('waconv', cv.id, { client: c.id, own: false }); toast('Linked to ' + c.name, 'ok'); render(); });
+  const nw = $('wanewc'); if (nw) nw.onclick = () => { const id = M.add('client', { name: convName(cv), phone: cv.phone, wa: '', ctype: 'Individual', source: 'WhatsApp', active: 'Active' }); M.save('waconv', cv.id, { client: id, own: false }); toast('Added to Clients', 'ok'); render(); };
   const num = String(cv.phone || '').replace(/\D/g, '');
   const after = () => { waMsgs(cv.id).then(paint); };
   const sd = $('wasd'), ta = $('wat');
   if (sd) sd.onclick = async () => { const t = ta.value.trim(); if (!t) return; sd.disabled = true; try { await waApi({ a: 'wasend', to: num, text: t }); ta.value = ''; after(); } catch (e) { toast(e.message, 'error'); } sd.disabled = false; };
   if (ta) ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sd.click(); };
-  const at = $('waatt'); if (at) at.onchange = async () => { const f = at.files[0]; if (!f) return; try { toast('Sending ' + f.name + '…'); await waApi({ a: 'wasend', to: num, media: { ...(await waUpload(f)), caption: ta.value.trim() } }); ta.value = ''; after(); } catch (e) { toast(e.message, 'error'); } at.value = ''; };
+  [$('waatt'), $('wapic')].forEach(at => { if (at) at.onchange = () => { const f = at.files[0]; at.value = ''; if (f) waFileSheet(f, num, ta.value.trim(), () => { if ($('wat')) $('wat').value = ''; after(); }); }; });
   const sr = $('wasr'); if (sr) sr.onclick = () => savedReplies(t => { ta.value = t; ta.focus(); }, cv);
   const pv = $('wapriv'); if (pv) pv.onclick = async () => {
     if (!await ask('Make this chat private? For family and friends: the messages kept here are deleted for good, new ones are not kept, and the AI never answers. WhatsApp on your phone is not touched.', 'Make private')) return;
@@ -4160,7 +4201,7 @@ visitorsView.after = () => {
 };
 
 /* ---------- phone book (imported Google contacts, searched on demand) ---------- */
-const CT_GROUPS = [['', 'All'], ['Clients', 'Clients'], ['Family and Friends', 'Family & friends'], ['Others', 'Others']];
+const CT_GROUPS = [['', 'All'], ['Clients', 'Clients'], ['Family and Friends', 'Family & friends'], ['Others', 'Others'], ['WhatsApp', 'From WhatsApp']];
 let ctRes = { q: null, rows: [], n: {} };
 function contactsView() {
   if (A() !== 'admin') return '<p class="empty">Only the admin can open the phone book.</p>';

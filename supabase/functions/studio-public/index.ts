@@ -251,6 +251,49 @@ async function waVerify() {
   return v;
 }
 /** The chat for a number: made the first time, linked to the client with that number (or a new lead). */
+/** George's phone book by number (last 9 digits). */
+async function phoneBook() {
+  const out = new Map<string, { id: string; name: string; labels: string[] }>();
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from('studio_contacts').select('id,name,phone,phones,labels').order('id').range(i, i + 999);
+    if (error) throw error;
+    for (const c of data || []) for (const p of [c.phone, ...(c.phones || [])]) { const k = phoneKey(p); if (k && !out.has(k)) out.set(k, { id: c.id, name: c.name, labels: c.labels || [] }); }
+    if ((data || []).length < 1000) return out;
+  }
+}
+/** Old chats and contacts George asked for when he linked his phone. Quietly: no unread marks, no notifications, no leads, no answers. */
+async function linkOld(people: any[], hist: any[]) {
+  const book = await phoneBook();
+  const add = new Map<string, any>();
+  for (const p of people) {
+    const num = waNumOf(p?.num), name = clean(p?.name, 80), k = phoneKey(num); if (!num || !name || !k) continue;
+    if (!book.has(k)) { book.set(k, { id: 'wa-' + num, name, labels: ['WhatsApp'] }); add.set(num, { id: 'wa-' + num, name, phone: '+' + num, phones: ['+' + num], labels: ['WhatsApp'] }); }
+  }
+  if (add.size) { const { error } = await db.from('studio_contacts').upsert([...add.values()], { onConflict: 'id', ignoreDuplicates: true }); if (error) throw error; }
+  const by = new Map<string, any[]>();
+  for (const m of hist) { const num = waNumOf(m?.num); if (num && m.id && +m.ts && /^[a-z]{1,20}$/.test(m.type || '')) by.set(num, [...(by.get(num) || []), m]); }
+  if (!by.size) return;
+  const ids = [...by.keys()].map(n => 'wc-' + n), { data: have, error: e1 } = await db.from('studio_rows').select('id,data').in('id', ids); if (e1) throw e1;
+  const convs = new Map((have || []).map(r => [r.id, r.data as Record<string, any>])), clients = new Map<string, string>();
+  for (const c of await rows('client')) for (const p of [c.data.phone, c.data.wa]) { const k = phoneKey(p); if (k) clients.set(k, c.id); }
+  const fresh: any[] = [], msgs: any[] = [], touch: [string, Record<string, unknown>][] = [];
+  for (const [num, l] of by) {
+    const id = 'wc-' + num, had = convs.get(id); if (had?.priv) continue;
+    l.sort((a, b) => +a.ts - +b.ts);
+    const iso = (m: any) => new Date(+m.ts * 1000).toISOString(), last = l[l.length - 1], at = iso(last), lin = l.filter(m => !m.me).pop(), lout = l.filter(m => m.me).pop();
+    const k = phoneKey(num), client = had?.client || clients.get(k) || '', max = (a: any, b: string) => (String(a || '') > b ? a : b);
+    const patch: Record<string, unknown> = { ...(lin ? { lastIn: max(had?.lastIn, iso(lin)) } : {}), ...(lout ? { lastOut: max(had?.lastOut, iso(lout)) } : {}) };
+    // a chat that went quiet long ago is not "waiting for an answer"
+    if (!had?.lastAt || at > had.lastAt) Object.assign(patch, { lastAt: at, last: (last.type === 'text' ? '' : '📎 ') + clean(last.body || last.type, 120), lastDir: last.me ? 'out' : Date.now() - +last.ts * 1000 < 14 * 864e5 ? 'in' : '' });
+    if (had) touch.push([id, patch]);
+    else fresh.push({ id, kind: 'waconv', deleted: false, data: { phone: '+' + num, name: book.get(k)?.name || clean(l.map(m => m.name).filter(Boolean).pop(), 80), client, ...(client ? {} : { own: true }), old: true, unread: 0, at, ...patch } });
+    for (const m of l) msgs.push({ conv: id, dir: m.me ? 'out' : 'in', waid: clean(m.id, 200), type: m.type, body: clean(m.body, 4096), status: m.me ? 'sent' : 'received', by: m.me ? 'Phone' : null, at: iso(m) });
+  }
+  // the chats first: they say who may see the messages
+  if (fresh.length) { const { error } = await db.from('studio_rows').upsert(fresh, { onConflict: 'id', ignoreDuplicates: true }); if (error) throw error; }
+  if (msgs.length) { const { error } = await db.from('studio_wa_msgs').upsert(msgs, { onConflict: 'waid', ignoreDuplicates: true }); if (error) throw error; }
+  for (let i = 0; i < touch.length; i += 10) await Promise.all(touch.slice(i, i + 10).map(([id, p]) => waSave(id, p)));
+}
 async function waConv(num: string, name = '', make = true) {
   const id = 'wc-' + num;
   const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle();
@@ -258,6 +301,10 @@ async function waConv(num: string, name = '', make = true) {
   if (!make) return { id, c: null };
   const key = phoneKey(num);
   const hit = (await rows('client')).find(c => phoneKey(c.data.wa) === key || phoneKey(c.data.phone) === key);
+  if (!hit && !waOn()) { // on George's own linked phone, a person he filed under Family and Friends is not a new lead
+    const p = (await phoneBook()).get(key);
+    if (p?.labels?.includes('Family and Friends')) { const c: Record<string, any> = { phone: '+' + num, name: p.name || clean(name, 80), client: '', own: true, unread: 0, at: new Date().toISOString() }; await db.from('studio_rows').upsert({ id, kind: 'waconv', data: c, deleted: false }); return { id, c }; }
+  }
   const client = hit?.id || await leadFrom({ name: name || '+' + num, phone: '+' + num, src: 'WhatsApp', pref: 'WhatsApp' });
   const c: Record<string, any> = { phone: '+' + num, name: clean(name, 80), client, unread: 0, at: new Date().toISOString() };
   await db.from('studio_rows').upsert({ id, kind: 'waconv', data: c, deleted: false });
@@ -276,11 +323,14 @@ async function waSend(num: string, msg: Record<string, any>, by: string, ref = '
     const l = await linkState();
     if (!l) throw new Error('WhatsApp is not connected yet.');
     if (!l.open) throw new Error('The WhatsApp link on the studio PC is not running. Start it, then try again.');
-    if (msg.tpl || msg.media) throw new Error('With the QR link only text can be sent from here. Send files from your phone.');
-    const t = String(msg.text || '').slice(0, 4096), at = new Date().toISOString(); if (!t.trim()) throw new Error('Type a message first.');
-    const { error } = await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', type: 'text', body: t, status: 'queued', by, ref: (msg.bulk ? 'bulk:' : '') + clean(ref, 75) || null, at });
+    if (msg.tpl) throw new Error('Templates need the official connection. Send a normal message.');
+    const md = msg.media && /^st:[\w.-]+$/.test(String(msg.media.id)) ? { id: String(msg.media.id), mime: clean(msg.media.mime, 80), name: clean(msg.media.name, 120) } : null;
+    if (msg.media && !md) throw new Error('Please add the file again.');
+    const type = md ? (['image', 'video', 'audio', 'document'].includes(msg.media.type) ? msg.media.type : 'document') : 'text';
+    const t = String((md ? msg.media.caption : msg.text) || '').slice(0, md ? 1000 : 4096), at = new Date().toISOString(); if (!md && !t.trim()) throw new Error('Type a message first.');
+    const { error } = await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', type, body: t, media: md, status: 'queued', by, ref: (msg.bulk ? 'bulk:' : '') + clean(ref, 75) || null, at });
     if (error) throw new Error(error.message);
-    await waSave(conv.id, { lastAt: at, last: t.slice(0, 120), lastDir: 'out', lastOut: at });
+    await waSave(conv.id, { lastAt: at, last: (md ? '📎 ' : '') + (t || type).slice(0, 120), lastDir: 'out', lastOut: at });
     return null;
   }
   let body: Record<string, unknown>, type = 'text', text = '';
@@ -673,7 +723,7 @@ async function waAnswer(id: string, num: string, msg: { waid: string; type: stri
   const load = async () => (await db.from('studio_rows').select('data').eq('id', id).maybeSingle()).data?.data as Record<string, any> | undefined;
   const newest = async () => (await db.from('studio_wa_msgs').select('waid').eq('conv', id).order('at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()).data?.waid;
   if (await newest() !== msg.waid) return; // something newer came in, or a person already answered
-  const c = await load(); if (!c) return;
+  const c = await load(); if (!c || c.own) return; // George's personal chats are never answered
   const auto = S.mode === 'auto', first = clean(String(c.name || '').split(' ')[0], 40), pause = Math.max(1, +S.pauseH || 12);
   const hold = async (why: string, draft = '') => {
     if (auto) await waSend(num, { text: holdReply(first) }, 'AI assistant').catch(() => {});
@@ -707,9 +757,9 @@ async function waAnswer(id: string, num: string, msg: { waid: string; type: stri
 const privChat = async (num: string) => !!(await db.from('studio_rows').select('data').eq('id', 'wc-' + num).maybeSingle()).data?.data?.priv;
 /** What the PC may take now: ordinary answers at once, campaign messages one by one. Taken messages are claimed, so none goes twice. */
 async function linkOutbox() {
-  const { data: q } = await db.from('studio_wa_msgs').select('id,conv,body,ref,at').eq('dir', 'out').eq('status', 'queued').order('at').limit(300);
+  const { data: q } = await db.from('studio_wa_msgs').select('id,conv,type,body,media,ref,at').eq('dir', 'out').eq('status', 'queued').order('at').limit(300);
   if (!q?.length) return [];
-  const old = new Date(Date.now() - 12 * 36e5).toISOString(), out: { row: number; num: string; text: string }[] = [];
+  const old = new Date(Date.now() - 12 * 36e5).toISOString(), out: { row: number; num: string; text: string; media?: Record<string, string> }[] = [];
   const isBulk = (m: any) => String(m.ref || '').startsWith('bulk:');
   const pick = q.filter(m => !isBulk(m)).slice(0, 5), b = q.find(isBulk);
   if (b) {
@@ -722,7 +772,14 @@ async function linkOutbox() {
     const { data: c } = await db.from('studio_rows').select('data').eq('id', m.conv).maybeSingle();
     if (isBulk(m) && c?.data?.optout) { await db.from('studio_wa_msgs').update({ status: 'failed', err: 'They wrote STOP' }).eq('id', m.id); continue; }
     const { data: got } = await db.from('studio_wa_msgs').update({ status: 'sending' }).eq('id', m.id).eq('status', 'queued').select('id');
-    if (got?.length) out.push({ row: m.id, num: String(m.conv).slice(3), text: m.body || '' });
+    if (!got?.length) continue;
+    let media: Record<string, string> | undefined;
+    if (m.media?.id) {
+      const { data: u } = await db.storage.from('wa-media').createSignedUrl(String(m.media.id).slice(3), 600);
+      if (!u?.signedUrl) { await db.from('studio_wa_msgs').update({ status: 'failed', err: 'The file is no longer there' }).eq('id', m.id); continue; }
+      media = { url: u.signedUrl, type: m.type, mime: m.media.mime || '', name: m.media.name || '' };
+    }
+    out.push({ row: m.id, num: String(m.conv).slice(3), text: m.body || '', ...(media ? { media } : {}) });
   }
   return out;
 }
@@ -767,7 +824,7 @@ async function waHook(ev: any) {
       else if (patch.optout === '') await waSend(num, { text: 'Welcome back! You will get our WhatsApp messages again.' }, 'Automatic').catch(() => {});
       // tell whoever looks after this chat (or the office) once per batch of unread messages
       if (!(+c.unread)) {
-        const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => x.name);
+        const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => (c.own ? ['admin'] : ['admin', 'secretary']).includes(x.access)).map(x => x.name);
         for (const n of who) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `WhatsApp from ${c.name || name || '+' + num}`, body: (text || t).slice(0, 200), ref: conv.id, type: 'wa', at, by: c.name || name || '+' + num, read: '', arch: '' } });
       }
       if (patch.optout === undefined) {
@@ -2496,9 +2553,10 @@ Deno.serve(async req => {
       const state = ['starting', 'qr', 'open', 'reconnecting', 'closed'].includes(b.state) ? b.state : 'starting';
       const beat = async () => { const l = await priv('walinks') || {}; await db.from('studio_private').upsert({ key: 'walinks', value: { state, qr: b.wait ? '' : clean(b.qr, 600), number: waNumOf(clean(b.number, 20)) || (state === 'open' ? l.number || '' : ''), seen: new Date().toISOString() } }); };
       await beat();
+      const tell = { old: !!k.old, relink: k.relink || 0 };
       if (b.wait) { // hold the line for 20 seconds, so an answer goes out within two
-        for (let i = 0; i < 10; i++) { const send = await linkOutbox(); if (send.length) return reply(200, { send }); await new Promise(r => setTimeout(r, 2000)); }
-        return reply(200, { send: [] });
+        for (let i = 0; i < 10; i++) { const send = await linkOutbox(); if (send.length) return reply(200, { send, ...tell }); if (i === 5 && (await priv('walink')).relink !== k.relink) break; await new Promise(r => setTimeout(r, 2000)); }
+        return reply(200, { send: [], ...tell });
       }
       for (const x of (Array.isArray(b.sent) ? b.sent : []).slice(0, 50)) await db.from('studio_wa_msgs').update(x.err ? { status: 'failed', err: clean(x.err, 300) } : { status: 'sent', waid: clean(x.id, 200) }).eq('id', +x.row || 0).eq('status', 'sending');
       const inn = (Array.isArray(b.in) ? b.in : []).slice(0, 20).filter((m: any) => waNumOf(m?.num) && m.id && /^[a-z]{1,20}$/.test(m.type || ''));
@@ -2510,7 +2568,8 @@ Deno.serve(async req => {
         statuses: (Array.isArray(b.ticks) ? b.ticks : []).slice(0, 100).map((t: any) => ({ id: t.id, status: t.status === 'read' ? 'read' : 'delivered' })),
       };
       await waHook({ entry: [{ changes: [{ value }] }] });
-      return reply(200, { ok: true });
+      if (k.old && ((b.people || []).length || (b.hist || []).length)) await linkOld((Array.isArray(b.people) ? b.people : []).slice(0, 500), (Array.isArray(b.hist) ? b.hist : []).slice(0, 200));
+      return reply(200, { ok: true, ...tell });
     }
     /* ----- WhatsApp Business, for the team: status, send, files, templates, read receipts ----- */
     if (typeof b.a === 'string' && b.a.startsWith('wa') && b.a !== 'wact') {
@@ -2529,13 +2588,18 @@ Deno.serve(async req => {
         if (me.access !== 'admin') return reply(403, { error: 'Only George can link WhatsApp.' });
         if (b.do === 'code') {
           const code = 'pc-' + [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, '0')).join('');
-          await db.from('studio_private').upsert({ key: 'walink', value: { hash: await sha(code), at: new Date().toISOString(), by: me.name } });
+          await db.from('studio_private').upsert({ key: 'walink', value: { hash: await sha(code), at: new Date().toISOString(), by: me.name, old: !!b.old } });
           await db.from('studio_private').delete().eq('key', 'walinks');
           return reply(200, { code });
         }
+        if (b.do === 'old') { // bring the old chats too: WhatsApp gives them only right after a scan, so the PC links again
+          const k = await priv('walink'); if (!k.hash) return reply(400, { error: 'Link your phone first.' });
+          await db.from('studio_private').upsert({ key: 'walink', value: { ...k, old: true, relink: Date.now() } });
+          return reply(200, { ok: true });
+        }
         if (b.do === 'off') { await db.from('studio_private').delete().in('key', ['walink', 'walinks']); await db.from('studio_wa_msgs').update({ status: 'failed', err: 'WhatsApp was unlinked' }).eq('status', 'queued'); return reply(200, { ok: true }); }
         const l = await linkState();
-        return reply(200, { official: waOn(), paired: !!l, ...(l || {}) });
+        return reply(200, { official: waOn(), paired: !!l, ...(l || {}), old: !!(await priv('walink')).old });
       }
       if (b.a === 'wapriv') { // family and friends: forget the chat and never store or answer it again
         if (!['admin', 'secretary'].includes(me.access)) return reply(403, { error: 'Only the office can do this.' });
@@ -2545,13 +2609,18 @@ Deno.serve(async req => {
         await db.from('studio_rows').update({ data: { phone: r.data.phone, name: 'Private chat', priv: true, at: r.data.at } }).eq('id', id);
         return reply(200, { ok: true });
       }
-      if (!waOn() && !['wasend', 'waread'].includes(b.a)) return reply(400, { error: 'WhatsApp Business is not connected yet (Settings → Integrations).' });
+      if (!waOn() && !['wasend', 'waread', 'waup', 'wamedia'].includes(b.a)) return reply(400, { error: 'WhatsApp Business is not connected yet (Settings → Integrations).' });
       if (perm === 'none') return reply(403, { error: 'Your role does not include client messages.' });
       if (b.a === 'watpl') {
         if (!WA_WABA_ID) return reply(200, { list: [], note: 'Set WA_WABA_ID to see your templates.' });
         const j = await graph(`/${WA_WABA_ID}/message_templates?fields=name,language,status,category,components&limit=200`);
         const list = (j.data || []).filter((t: any) => t.status === 'APPROVED').map((t: any) => ({ name: t.name, lang: t.language, cat: t.category, body: ((t.components || []).find((c: any) => c.type === 'BODY') || {}).text || '' }));
         return reply(200, { list });
+      }
+      if (b.a === 'wamedia' && String(b.id).startsWith('st:')) {
+        const { data: f } = await db.storage.from('wa-media').download(clean(b.id, 100).slice(3));
+        if (!f) return reply(404, { error: 'That file is no longer there.' });
+        return new Response(f, { status: 200, headers: { ...CORS, 'content-type': f.type || 'application/octet-stream', 'cache-control': 'private, max-age=86400' } });
       }
       if (b.a === 'wamedia') {
         const j = await graph('/' + encodeURIComponent(clean(b.id, 100)));
@@ -2563,6 +2632,12 @@ Deno.serve(async req => {
       if (b.a === 'waup') {
         const bin = Uint8Array.from(atob(String(b.b64 || '')), ch => ch.charCodeAt(0));
         if (!bin.length || bin.length > 16 * 1024 * 1024) return reply(400, { error: 'Files up to 16 MB can be sent on WhatsApp.' });
+        if (!waOn()) { // the QR link: kept privately here, the studio PC fetches it to send
+          const mime = clean(b.mime, 80) || 'application/octet-stream', name = crypto.randomUUID() + '.' + ((/\.(\w{1,5})$/.exec(String(b.name || '')) || [])[1] || 'bin').toLowerCase();
+          const { error } = await db.storage.from('wa-media').upload(name, bin, { contentType: mime });
+          if (error) throw new Error(error.message);
+          return reply(200, { id: 'st:' + name });
+        }
         const fd = new FormData();
         fd.append('messaging_product', 'whatsapp'); fd.append('type', clean(b.mime, 80) || 'application/octet-stream');
         fd.append('file', new Blob([bin], { type: clean(b.mime, 80) || 'application/octet-stream' }), clean(b.name, 120) || 'file');
