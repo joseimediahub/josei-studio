@@ -1461,3 +1461,65 @@ export function seqDue(c = {}, x = {}) {
   }
   return out;
 }
+
+/* ---------- the assistant that answers clients on WhatsApp (shared with the server) ---------- */
+/** Settings (system.waai). mode: off | draft (writes the answer, a person sends it) | auto. hours: always | closed (only outside from–to). */
+export const WAAI_DEF = { mode: 'off', name: 'jOsei assistant', know: '', who: 'all', hours: 'always', from: '08:00', to: '18:00', pauseH: 12, maxChat: 15, maxDay: 150 };
+/**
+ * May the assistant answer this message? '' = yes; 'person' = it cannot, so tell a person; anything else = stay quiet.
+ * conv: aiOff (paused by the team), aiUntil (a person answered or was asked to), aiDay { d, n }, optout.
+ */
+export function waAiSkip(conv = {}, S = {}, msg = {}, now = Date.now()) {
+  const W = { ...WAAI_DEF, ...S }, iso = new Date(now).toISOString(), hm = iso.slice(11, 16);
+  if (W.mode !== 'draft' && W.mode !== 'auto') return 'off';
+  if (conv.optout) return 'stop';
+  if (conv.aiOff) return 'paused';
+  if (conv.aiUntil && String(conv.aiUntil) > iso) return 'a person is on it';
+  if (msg.at && now - Date.parse(msg.at) > 15 * 6e4) return 'old message';
+  if (msg.type === 'reaction' || msg.type === 'sticker') return 'nothing to answer';
+  if (W.mode === 'auto' && W.hours === 'closed' && (W.from <= W.to ? hm >= W.from && hm < W.to : hm >= W.from || hm < W.to)) return 'office hours';
+  if (!['text', 'button', 'interactive'].includes(msg.type || 'text') || !String(msg.body || '').trim()) return 'person';
+  if (conv.aiDay && conv.aiDay.d === iso.slice(0, 10) && conv.aiDay.n >= W.maxChat) return 'person';
+  return '';
+}
+
+/* ---------- special wishes: the year's special days, with a message for each (no sales words) ---------- */
+/** Easter Sunday (Gregorian). */
+export function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return `${y}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String(n % 31 + 1).padStart(2, '0')}`;
+}
+const nthDow = (y, mo, dow, n) => { const f = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(); return `${y}-${String(mo).padStart(2, '0')}-${String(1 + (dow - f + 7) % 7 + (n - 1) * 7).padStart(2, '0')}`; };
+/** Expected Eid days: the moon decides, so each can move by a day (the app asks George to check). */
+const EID = { fitr: { 2027: '2027-03-10', 2028: '2028-02-27', 2029: '2029-02-15', 2030: '2030-02-05' }, adha: { 2027: '2027-05-17', 2028: '2028-05-05', 2029: '2029-04-24', 2030: '2030-04-14' } };
+export const WISHES = [
+  { id: 'xmas', icon: '🎄', name: 'Christmas', on: y => `${y}-12-25`, body: 'Merry Christmas {name}! Thank you for trusting {studio} with your memories. Wishing you and your family joy, peace and good health.' },
+  { id: 'newyear', icon: '🎆', name: 'New Year', on: y => `${y}-01-01`, body: 'Happy New Year {name}! From all of us at {studio}, may this year bring you good health, joy and many beautiful moments.' },
+  { id: 'val', icon: '❤️', name: "Valentine's Day", on: y => `${y}-02-14`, body: "Happy Valentine's Day {name}! {studio} wishes you a day full of love with the people who matter most to you." },
+  { id: 'indep', icon: '🇬🇭', name: 'Independence Day', on: y => `${y}-03-06`, body: 'Happy Independence Day {name}! {studio} wishes you and your family a joyful 6th March. God bless our homeland Ghana.' },
+  { id: 'fitr', icon: '🌙', name: 'Eid al-Fitr', moon: true, on: y => EID.fitr[y] || '', body: 'Eid Mubarak {name}! {studio} wishes you and your family a blessed Eid al-Fitr filled with peace, joy and togetherness.' },
+  { id: 'easter', icon: '✝️', name: 'Easter', on: easter, body: 'Happy Easter {name}! {studio} wishes you and your family peace, hope and joy this season.' },
+  { id: 'workers', icon: '🛠️', name: "Workers' Day", on: y => `${y}-05-01`, body: "Happy Workers' Day {name}! {studio} salutes your hard work. Enjoy a well-deserved rest today." },
+  { id: 'mum', icon: '💐', name: "Mother's Day", on: y => nthDow(y, 5, 0, 2), body: "Happy Mother's Day from {studio}! Dear {name}, today we celebrate every mother and mother figure in your life. God bless them." },
+  { id: 'adha', icon: '🕌', name: 'Eid al-Adha', moon: true, on: y => EID.adha[y] || '', body: 'Eid Mubarak {name}! {studio} wishes you and your family a blessed Eid al-Adha. May your prayers and sacrifices be accepted.' },
+  { id: 'dad', icon: '👔', name: "Father's Day", on: y => nthDow(y, 6, 0, 3), body: "Happy Father's Day from {studio}! Dear {name}, today we celebrate every father and father figure in your life. God bless them." },
+  { id: 'farmers', icon: '🌾', name: "Farmers' Day", on: y => nthDow(y, 12, 5, 1), body: "Happy Farmers' Day {name}! {studio} thanks every farmer and fisher who feeds our nation." },
+];
+/** The next date of each special day, soonest first (today counts). */
+export const nextWishes = today => WISHES.map(w => { const y = +String(today).slice(0, 4); return { ...w, date: [y, y + 1].map(w.on).find(d => d && d >= today) || '' }; }).filter(w => w.date).sort((a, b) => a.date.localeCompare(b.date));
+/** How many SMS a text costs: letters outside the basic SMS alphabet (emoji, ₵) make each SMS much shorter. */
+export function smsParts(t) {
+  const s = String(t || ''), plain = /^[\n\r A-Za-z0-9@£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ!"#¤%&'()*+,\-./:;<=>?¡ÄÖÑÜ§¿äöñüà^{}\\[\]~|€]*$/.test(s);
+  return !s ? 0 : plain ? (s.length <= 160 ? 1 : Math.ceil(s.length / 153)) : (s.length <= 70 ? 1 : Math.ceil(s.length / 67));
+}
+/** WhatsApp Broadcast lists hold 256 people each: the clients in groups, one per number. */
+export function broadcastLists(people = [], size = 256) {
+  const seen = new Set(), l = [];
+  for (const p of people) { const n = waNumOf(p.wa || p.phone || ''); if (n && !seen.has(n)) { seen.add(n); l.push({ name: String(p.name || p.nick || n), num: n }); } }
+  return Array.from({ length: Math.ceil(l.length / size) }, (_, i) => l.slice(i * size, i * size + size));
+}
+/** A contacts file the phone can open. The tag at the front keeps the group together in WhatsApp's list. */
+export function contactCards(list = [], tag = 'jOsei') {
+  const e = t => String(t).replace(/[\r\n]+/g, ' ').replace(/([\\,;])/g, '\\$1');
+  return list.map(p => `BEGIN:VCARD\r\nVERSION:3.0\r\nN:;${e(tag + ' ' + p.name)};;;\r\nFN:${e(tag + ' ' + p.name)}\r\nTEL;TYPE=CELL:+${p.num}\r\nEND:VCARD\r\n`).join('');
+}

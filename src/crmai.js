@@ -98,3 +98,34 @@ export function checkRead(read = {}, text = '', known = new Set()) {
 
 /** A message from the assistant, made ready to send: no signature it was told not to add, no stray quotes or markdown. */
 export const cleanMessage = t => String(t || '').trim().replace(/^["“]|["”]$/g, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+
+/* ---------- the assistant that answers clients on WhatsApp by itself ---------- */
+const AMOUNT = /(?:gh\s?[₵¢]|₵|ghs|ghc|cedis?)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d[\d,]*(?:\.\d+)?))?|(\d[\d,]*(?:\.\d+)?)(\s*k\b)?\s*(?:gh\s?[₵¢]|₵|ghs|ghc|(?:ghana\s+)?cedis?)/gi;
+/** Every amount of money written in a text, as numbers ("GH₵1,500", "1500 cedis", "GHS 500 - 700"). */
+export function amountsIn(text) {
+  const out = [], add = v => { const n = +String(v || '').replace(/,/g, ''); if (n) out.push(n); };
+  for (const m of String(text || '').matchAll(AMOUNT)) { add(m[1]); if (m[2] && +m[2].replace(/,/g, '') > +m[1].replace(/,/g, '')) add(m[2]); if (m[3]) add(m[4] ? +m[3].replace(/,/g, '') * 1000 : m[3]); }
+  return out;
+}
+/**
+ * Checks an answer before it goes to a client. '' = it may go; otherwise the reason a person must look at it first.
+ * allowed: the saved price list and the studio's own notes: an amount or a percentage must be written there.
+ */
+export function replyProblem(reply, allowed = '') {
+  const t = String(reply || '').trim();
+  if (!t) return 'The assistant had no answer';
+  const ok = new Set(amountsIn(allowed));
+  const bad = amountsIn(t).filter(n => !ok.has(n));
+  if (bad.length) return `It mentioned GH₵${bad[0].toLocaleString('en-GB')}, which is not in your price list`;
+  const pcts = s => [...String(s).matchAll(/(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/gi)].map(m => +m[1]), okP = new Set(pcts(allowed));
+  if (pcts(t).some(n => !okP.has(n))) return 'It mentioned a percentage that is not in your notes';
+  if (/\b(?:your|the) (?:date|booking|slot|session|appointment)[^.!?\n]{0,30}\b(?:is|has been|are)(?: now)? (?:confirmed|booked|reserved|secured|free|available|open)\b/i.test(t)
+    || /\b(?:we are|we're|we’re|i am|i'm|i’m) (?:free|available) (?:on|that|then|for)\b/i.test(t)
+    || /\b(?:i|we)(?:'ve|’ve| have)? (?:confirmed|booked|reserved|secured) (?:you|your|the|it|that)\b/i.test(t)) return 'It sounded like it was confirming a date or a booking';
+  return '';
+}
+/** What a client gets when a person must answer. */
+export const holdReply = name => `Thank you${name ? ' ' + name : ''}. Let me pass this to the team, and someone will reply to you here as soon as possible.`;
+/** The chat as the assistant reads it: oldest first, phone numbers and e-mails taken out. msgs: [{ at, dir: 'in'|'out', body, type }] */
+export const replyChat = (msgs = [], max = 30) => msgs.filter(m => m && (String(m.body || '').trim() || m.type)).slice(-max)
+  .map(m => `[${String(m.at || '').slice(0, 16).replace('T', ' ')}] ${m.dir === 'out' ? 'Studio' : 'Client'}: ${scrub(cut(String(m.body || '').trim() || `(sent a ${m.type})`, 600))}`).join('\n');

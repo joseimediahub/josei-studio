@@ -1,0 +1,9 @@
+{
+  "name": "josei-whatsapp-link",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Runs on the studio PC: links WhatsApp by QR code (Linked devices) and passes messages to and from the jOsei Studio app.",
+  "scripts": { "start": "node index.js" },
+  "dependencies": { "baileys": "7.2.4", "qrcode-terminal": "0.12.0" }
+}

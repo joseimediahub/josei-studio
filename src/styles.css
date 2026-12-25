@@ -2195,3 +2195,6 @@ body.gvx-on{overflow:hidden}
 .sqtxt{white-space:pre-wrap;background:var(--bg2,#f7f5fb);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}
 .aibox{border:1px solid var(--line,#e6e1ef);border-radius:12px;padding:10px 12px;margin:8px 0}.aibox.sug{background:var(--amberL,#fff8e6);border-color:transparent}.aibox .aih{display:block;margin-bottom:6px}
 .fugreet ul{margin:6px 0 10px}
+.waneed{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 10px 8px;padding:8px 12px;border-radius:12px;background:#fff4dc;color:#5c3d00;font-size:14px}.waneed.dr{background:#e9f7ef;color:#0b4a2b}.waneed span{white-space:pre-wrap;overflow-wrap:anywhere}
+.watry{min-height:120px;max-height:300px;overflow:auto;border-radius:12px}.wish{align-items:flex-start}.wish .m{min-width:0}@media (max-width:600px){.wish{flex-wrap:wrap}.wish .m{flex:1 1 70%}.wish>[data-wo]{margin-left:auto}}
+.waseg{flex-wrap:wrap}.waseg button{flex:1 0 auto;white-space:nowrap}.wado textarea,.wado select{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:9px 11px;font:inherit;font-size:15px;max-width:100%}.wado .m small span{font-weight:700} .waneed .btn{white-space:nowrap;flex:none} .wado .m small{white-space:normal;overflow:visible}

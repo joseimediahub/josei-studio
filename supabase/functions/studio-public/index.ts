@@ -6,7 +6,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, campMessage, campCheck, offerDates, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, campMessage, campCheck, offerDates, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams, WAAI_DEF, waAiSkip } from './logic.js';
+import { replyChat, holdReply } from './crmai.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -224,6 +225,17 @@ async function cronOk(secret: unknown) {
 const WA_TOKEN = Deno.env.get('WA_TOKEN') || '', WA_PHONE_ID = Deno.env.get('WA_PHONE_ID') || '', WA_WABA_ID = Deno.env.get('WA_WABA_ID') || '', WA_APP_SECRET = Deno.env.get('WA_APP_SECRET') || '';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const waOn = () => !!(WA_TOKEN && WA_PHONE_ID);
+/* The other way to connect: the studio number linked by QR code, like WhatsApp Web, through a small program on the studio PC (linker/).
+   studio_private 'walink' = the PC's code (only its hash); 'walinks' = what the PC last said (state, QR, number). Messages to send wait
+   in studio_wa_msgs as 'queued' until the PC takes them. The official connection wins when both exist. */
+const LINK_GAP = 45_000, LINK_DAY = 80; // campaign messages through the link: one at a time, and this many a day at most
+async function linkState() {
+  if (waOn()) return null;
+  const [k, l] = await Promise.all([priv('walink'), priv('walinks')]);
+  if (!k?.hash) return null;
+  const online = !!l?.seen && Date.now() - Date.parse(l.seen) < 90_000;
+  return { online, state: online ? String(l!.state || '') : 'offline', qr: online && l!.state === 'qr' ? String(l!.qr || '') : '', number: String(l?.number || ''), open: online && ['open', 'reconnecting'].includes(l!.state) };
+}
 async function graph(path: string, init: RequestInit = {}) {
   const r = await fetch(GRAPH + path, { ...init, headers: { Authorization: 'Bearer ' + WA_TOKEN, ...(init.body && typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}), ...(init.headers || {}) } });
   const j = await r.json().catch(() => ({}));
@@ -260,6 +272,17 @@ async function waSend(num: string, msg: Record<string, any>, by: string, ref = '
   const conv = await waConv(num);
   const c = conv.c || {};
   if (c.optout && !force) throw new Error('This client replied STOP to WhatsApp messages. They will get messages again only if they write START.');
+  if (!waOn()) {
+    const l = await linkState();
+    if (!l) throw new Error('WhatsApp is not connected yet.');
+    if (!l.open) throw new Error('The WhatsApp link on the studio PC is not running. Start it, then try again.');
+    if (msg.tpl || msg.media) throw new Error('With the QR link only text can be sent from here. Send files from your phone.');
+    const t = String(msg.text || '').slice(0, 4096), at = new Date().toISOString(); if (!t.trim()) throw new Error('Type a message first.');
+    const { error } = await db.from('studio_wa_msgs').insert({ conv: conv.id, dir: 'out', type: 'text', body: t, status: 'queued', by, ref: (msg.bulk ? 'bulk:' : '') + clean(ref, 75) || null, at });
+    if (error) throw new Error(error.message);
+    await waSave(conv.id, { lastAt: at, last: t.slice(0, 120), lastDir: 'out', lastOut: at });
+    return null;
+  }
   let body: Record<string, unknown>, type = 'text', text = '';
   if (msg.tpl) {
     type = 'template'; text = `[${msg.tpl.name}] ` + (msg.tpl.params || []).join(' · ');
@@ -295,13 +318,20 @@ async function campRun(now: Date, dry = false) {
   const offers = (offerDates as any)({ campaigns: cR.map(r => ({ ...r.data, id: r.id })), fuq: queue }), ago = new Date(now.getTime() - 30 * 864e5).toISOString();
   for (const x of due) {
     let made = 0; const skip: Record<string, number> = {};
-    for (const id of (Array.isArray(x.ids) ? x.ids : [])) {
+    const sms = x.chan === 'sms';
+    if ((sms || x.direct) && !dry) { // these go out without another look, so only George may have set them up
+      const { data: own } = await db.from('studio_rows').select('updated_by').eq('id', x.id).maybeSingle();
+      if (!(await staffAll()).some(p => p.access === 'admin' && p.user_id === own?.updated_by)) { const { id: _i, ...b0 } = x; await db.from('studio_rows').update({ data: { ...b0, status: 'Draft', note: 'Only an administrator can schedule this' } }).eq('id', x.id); out.push(`campaign ${clean(x.name, 40)}: not by an administrator`); continue; }
+    }
+    // special wishes are planned months ahead: whoever has agreed to messages by that day gets them
+    const ids: string[] = x.everyone ? clR.filter(r => r.data.updates === 'Yes').map(r => r.id) : Array.isArray(x.ids) ? x.ids : [];
+    for (const id of ids) {
       const c = cl.get(id); if (!c) { skip['Deleted'] = (skip['Deleted'] || 0) + 1; continue; }
       const madeHere = queue.filter(q => q.client === id && q.promo && String(q.made || '') >= ago).length;
-      const why = (campCheck as any)(c, { conv: convOf(c), offers30: Math.max(madeHere, ((offers.get(id) || []) as string[]).filter(a => a >= ago).length), max: S.maxPromo30, chan: 'wa' });
+      const why = (campCheck as any)(c, { conv: convOf(c), offers30: Math.max(madeHere, ((offers.get(id) || []) as string[]).filter(a => a >= ago).length), max: S.maxPromo30, chan: sms ? 'sms' : 'wa' });
       if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
       const qid = ('cq-' + x.id + '-' + id).replace(/[^\w:.-]/g, '_').slice(0, 180);
-      const data = { client: id, seq: 'K', step: 0, key: 'K:' + x.id, label: 'Campaign: ' + clean(x.name || 'Campaign', 80), why: 'Scheduled campaign', text: (campMessage as any)(x, c, biz), promo: true, state: S.mode === 'auto' ? 'approved' : 'pending', made: iso, mode: S.mode, camp: x.id };
+      const data = { client: id, seq: 'K', step: 0, key: 'K:' + x.id, label: 'Campaign: ' + clean(x.name || 'Campaign', 80), why: 'Scheduled campaign', text: (campMessage as any)(x, c, biz), promo: true, state: S.mode === 'auto' || sms || x.direct ? 'approved' : 'pending', made: iso, mode: S.mode, camp: x.id, ...(sms ? { chan: 'sms' } : x.direct ? { direct: true } : {}) };
       if (dry) { made++; continue; }
       const { error } = await db.from('studio_rows').insert({ id: qid, kind: 'fuq', data, deleted: false });
       if (!error) { made++; queue.push({ ...data, id: qid }); }
@@ -354,8 +384,19 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
     }
   }
   // send what was approved (or queued in automatic mode), inside the sending hours
-  if (send && S.mode !== 'manual') for (const q of queue.filter(q => q.state === 'approved')) {
+  // (an SMS campaign was confirmed by George when it was scheduled, so it goes in every mode; at most 80 SMS a round)
+  let smsLeft = 80;
+  const link = !!(await linkState())?.open;
+  // through the QR link everyone gets their own message, one by one: hand over a few a round and keep the rest here, so nobody is lost to the daily limit
+  let linkLeft = 0;
+  if (link) {
+    const [l, { data: wq }] = await Promise.all([priv('walinkb'), db.from('studio_wa_msgs').select('id').eq('status', 'queued').like('ref', 'bulk:%').limit(200)]);
+    const waiting = (wq || []).length;
+    linkLeft = Math.max(0, Math.min(15 - waiting, LINK_DAY - (l.d === today() ? +l.n || 0 : 0) - waiting));
+  }
+  if (send) for (const q of queue.filter(q => q.state === 'approved' && (q.chan === 'sms' || q.direct || S.mode !== 'manual'))) {
     if (!inHours(!!q.promo)) continue;
+    if (q.chan === 'sms' && smsLeft-- <= 0) continue;
     const c = ((cR.find(r => r.id === q.client) || {}) as Row).data || {} as Record<string, any>, to = intl(c.wa || c.phone || '');
     const conv = convOf.get(q.client) || (to ? convOf.get('p' + key9(to)) : null);
     const stop = !to ? 'No phone number' : c.dnc === 'Yes' || c.updates === 'No' || conv?.optout ? 'Opted out' : q.promo && c.updates !== 'Yes' ? 'No consent for offers'
@@ -363,11 +404,29 @@ async function seqRun(now: Date, { dry = false, send = true, report = false } = 
     const { id: _id, ...base } = q;
     const upd = async (patch: Record<string, unknown>) => { out.push(`${q.key}: ${patch.state || ''} ${patch.note || ''}`); if (!dry) await db.from('studio_rows').update({ data: { ...base, ...patch } }).eq('id', q.id); };
     if (stop) { await upd({ state: 'skipped', note: stop, at: now.toISOString() }); continue; }
+    if (q.chan === 'sms' || q.direct) {
+      if (dry) { out.push(`${q.key}: ${q.chan === 'sms' ? 'SMS' : 'WhatsApp'}`); continue; }
+      const tplD = ((sys.wa || {}).auto || {}).seq || {}, free = waOn() ? !!(conv && waWindow(conv)) : link;
+      if (q.chan !== 'sms' && !free && !(waOn() && tplD.tpl)) { if (q.note !== 'Waiting for WhatsApp') await upd({ note: 'Waiting for WhatsApp' }); continue; }
+      if (q.chan !== 'sms' && !waOn() && linkLeft-- <= 0) continue;
+      // claimed first, so two rounds at the same moment can never text someone twice
+      const { data: mine } = await db.from('studio_rows').update({ data: { ...base, state: 'sending', at: now.toISOString() } }).eq('id', q.id).eq('data->>state', 'approved').select('id');
+      if (!mine?.length) continue;
+      try {
+        if (q.chan === 'sms') await sendSMS(to, q.text);
+        else await waSend(to, free ? { text: q.text, bulk: true } : { tpl: { name: tplD.tpl, lang: tplD.lang || 'en', params: waParams(tplD.params || [], q.text, (s.business || {}).name || '') } }, 'Campaign', q.camp || '');
+        await upd({ state: 'sent', via: q.chan === 'sms' ? 'SMS' : 'WhatsApp', note: '', at: now.toISOString() });
+      }
+      catch (e) { await upd({ state: 'failed', note: clean((e as Error).message, 200), at: now.toISOString() }); }
+      continue;
+    }
     if (S.test) { await upd({ state: 'test', note: 'Test mode: not sent', at: now.toISOString() }); continue; }
     const wcfg = ((sys.wa || {}).auto || {}).seq || {};
     try {
       if (waOn() && conv && waWindow(conv)) { await waSend(to, { text: q.text }, 'Follow-up sequence', q.client); await upd({ state: 'sent', via: 'WhatsApp', at: now.toISOString() }); continue; }
       if (waOn() && wcfg.tpl) { await waSend(to, { tpl: { name: wcfg.tpl, lang: wcfg.lang || 'en', params: waParams(wcfg.params || [], q.text, (s.business || {}).name || '') } }, 'Follow-up sequence', q.client); await upd({ state: 'sent', via: 'WhatsApp template', at: now.toISOString() }); continue; }
+      if (link && linkLeft-- <= 0) continue;
+      if (link) { await waSend(to, { text: q.text, bulk: true }, 'Follow-up sequence', q.client); await upd({ state: 'sent', via: 'WhatsApp', at: now.toISOString() }); continue; }
       if (S.sms) { await sendSMS(to, q.text); await upd({ state: 'sent', via: 'SMS', at: now.toISOString() }); continue; }
       if (q.note !== 'Waiting for WhatsApp') await upd({ note: 'Waiting for WhatsApp' });
     } catch (e) { await upd({ state: 'failed', note: clean((e as Error).message, 200), at: now.toISOString() }); }
@@ -594,18 +653,101 @@ async function recordPay(tx: any) {
   return { ok: true, amount };
 }
 
+/* ---------- the assistant answers clients (Settings on the WhatsApp page; off until George switches it on) ---------- */
+/** A chat needs a person: mark it, keep the assistant quiet for a while, and tell the office (or whoever has the chat). */
+async function waNeeds(id: string, c: Record<string, any>, why: string, draft = '', hours = 12) {
+  const at = new Date();
+  await waSave(id, { needs: clean(why, 200), needsAt: at.toISOString(), draft: keepLines(draft, 3000), aiUntil: new Date(at.getTime() + hours * 36e5).toISOString() });
+  const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => x.name);
+  for (const n of who) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `${c.name || c.phone || 'A client'} needs you on WhatsApp`, body: clean(why, 200), ref: id, type: 'wa', prio: 'high', at: at.toISOString(), by: 'jOsei Studio', read: '', arch: '' } });
+}
+/** A person answered: the chat no longer waits, and the assistant stays quiet for the hours set. */
+async function waPersonOn() {
+  const S = { ...WAAI_DEF, ...(((await settings()).system || {}).waai || {}) } as Record<string, any>;
+  return { needs: '', draft: '', aiUntil: new Date(Date.now() + Math.max(1, +S.pauseH || 12) * 36e5).toISOString() };
+}
+async function waAnswer(id: string, num: string, msg: { waid: string; type: string; body: string; at: string }) {
+  const S = { ...WAAI_DEF, ...(((await settings()).system || {}).waai || {}) } as Record<string, any>;
+  if (S.mode !== 'draft' && S.mode !== 'auto') return;
+  await new Promise(r => setTimeout(r, 7000)); // people often send two or three short messages: answer them together
+  const load = async () => (await db.from('studio_rows').select('data').eq('id', id).maybeSingle()).data?.data as Record<string, any> | undefined;
+  const newest = async () => (await db.from('studio_wa_msgs').select('waid').eq('conv', id).order('at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()).data?.waid;
+  if (await newest() !== msg.waid) return; // something newer came in, or a person already answered
+  const c = await load(); if (!c) return;
+  const auto = S.mode === 'auto', first = clean(String(c.name || '').split(' ')[0], 40), pause = Math.max(1, +S.pauseH || 12);
+  const hold = async (why: string, draft = '') => {
+    if (auto) await waSend(num, { text: holdReply(first) }, 'AI assistant').catch(() => {});
+    await waNeeds(id, c, why, draft, pause);
+  };
+  if (S.who === 'known') { // only people already saved as clients (not someone who became a lead by writing just now)
+    const { data: cr } = c.client ? await db.from('studio_rows').select('data').eq('id', c.client).maybeSingle() : { data: null };
+    if (!cr?.data || (cr.data.leadSrc === 'WhatsApp' && cr.data.stage === 'New Lead')) return;
+  }
+  const skip = (waAiSkip as any)(c, S, msg);
+  if (skip === 'person') return hold(msg.body && ['text', 'button', 'interactive'].includes(msg.type) ? 'The assistant has answered them many times today' : `They sent a ${msg.type === 'audio' ? 'voice note' : msg.type}`);
+  if (skip) return;
+  if (!await allow('waai', Math.max(1, +S.maxDay || 150), 86400_000)) return hold('The assistant reached its daily limit');
+  let r: any;
+  try {
+    const { data: ms } = await db.from('studio_wa_msgs').select('at,dir,body,type').eq('conv', id).order('at', { ascending: false }).limit(30);
+    const res = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/studio-ai', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), apikey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')! },
+      body: JSON.stringify({ action: 'reply', chat: (replyChat as any)((ms || []).reverse()), first, know: S.know, bot: S.name }), signal: AbortSignal.timeout(100_000) });
+    r = await res.json(); if (!res.ok) throw new Error(r.error || 'no answer');
+  } catch (e) { console.error('wa ai', (e as Error).message); return hold('The assistant could not answer: ' + (e as Error).message); }
+  // while it was thinking: did the client write again, a person answer, or someone pause it?
+  const c2 = await load();
+  if (!c2 || await newest() !== msg.waid || (waAiSkip as any)(c2, S, { ...msg, at: '' })) return;
+  if (!auto) { await waSave(id, { draft: keepLines(r.draft || r.reply, 3000), ...(r.handover ? { needs: clean(r.why, 200), needsAt: new Date().toISOString() } : {}) }); return; }
+  try { await waSend(num, { text: r.reply }, 'AI assistant'); } catch (e) { return waNeeds(id, c, 'The answer could not be sent: ' + (e as Error).message, r.reply, pause); }
+  const d = today();
+  await waSave(id, { aiDay: { d, n: (c2.aiDay?.d === d ? +c2.aiDay.n || 0 : 0) + 1 } });
+  if (r.handover) await waNeeds(id, c, r.why, r.draft, pause);
+}
+
+const privChat = async (num: string) => !!(await db.from('studio_rows').select('data').eq('id', 'wc-' + num).maybeSingle()).data?.data?.priv;
+/** What the PC may take now: ordinary answers at once, campaign messages one by one. Taken messages are claimed, so none goes twice. */
+async function linkOutbox() {
+  const { data: q } = await db.from('studio_wa_msgs').select('id,conv,body,ref,at').eq('dir', 'out').eq('status', 'queued').order('at').limit(300);
+  if (!q?.length) return [];
+  const old = new Date(Date.now() - 12 * 36e5).toISOString(), out: { row: number; num: string; text: string }[] = [];
+  const isBulk = (m: any) => String(m.ref || '').startsWith('bulk:');
+  const pick = q.filter(m => !isBulk(m)).slice(0, 5), b = q.find(isBulk);
+  if (b) {
+    const l = await priv('walinkb') || {}, d = today(), n = l.d === d ? +l.n || 0 : 0;
+    if (n < LINK_DAY && Date.now() - (+l.last || 0) >= LINK_GAP) { pick.push(b); await db.from('studio_private').upsert({ key: 'walinkb', value: { d, n: n + 1, last: Date.now() } }); }
+  }
+  for (const m of q.filter(m => String(m.at) < old)) await db.from('studio_wa_msgs').update({ status: 'failed', err: 'Not sent within 12 hours' }).eq('id', m.id).eq('status', 'queued');
+  for (const m of pick) {
+    if (String(m.at) < old) continue;
+    const { data: c } = await db.from('studio_rows').select('data').eq('id', m.conv).maybeSingle();
+    if (isBulk(m) && c?.data?.optout) { await db.from('studio_wa_msgs').update({ status: 'failed', err: 'They wrote STOP' }).eq('id', m.id); continue; }
+    const { data: got } = await db.from('studio_wa_msgs').update({ status: 'sending' }).eq('id', m.id).eq('status', 'queued').select('id');
+    if (got?.length) out.push({ row: m.id, num: String(m.conv).slice(3), text: m.body || '' });
+  }
+  return out;
+}
+
 async function waHook(ev: any) {
   for (const en of ev?.entry || []) for (const ch of en?.changes || []) {
     const v = ch?.value || {};
     for (const st of v.statuses || []) {
       const err = (st.errors || [])[0];
-      const RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
+      const RANK: Record<string, number> = { sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
       const { data: m } = await db.from('studio_wa_msgs').select('id,status').eq('waid', clean(st.id, 200)).maybeSingle();
       if (m && (RANK[st.status] || 0) > (RANK[m.status] || 0)) await db.from('studio_wa_msgs').update({ status: clean(st.status, 20), err: err ? clean(err.error_data?.details || err.title || err.message, 300) : null }).eq('id', m.id);
     }
     const names = new Map((v.contacts || []).map((c: any) => [String(c.wa_id), String(c.profile?.name || '')]));
+    // messages the team sends from the WhatsApp Business app on the phone (when the number is on both): keep them, and the assistant stays quiet
+    for (const m of v.message_echoes || []) {
+      const num = waNumOf(m.to); if (!num || !m.id || ['revoke', 'edit'].includes(m.type) || await privChat(num)) continue;
+      const md = m[m.type] || {}, text = clean(m.type === 'text' ? md.body : md.caption || '', 4096), at = new Date((+m.timestamp || Date.now() / 1000) * 1000).toISOString();
+      const { error: dup } = await db.from('studio_wa_msgs').insert({ conv: 'wc-' + num, dir: 'out', waid: clean(m.id, 200), type: clean(m.type, 20) || 'text', body: text, media: md.id ? { id: clean(md.id, 100), mime: clean(md.mime_type, 80), name: clean(md.filename, 120) } : null, status: 'sent', by: 'Phone', at });
+      if (dup) continue;
+      const conv = await waConv(num);
+      await waSave(conv.id, { lastAt: at, last: (text || m.type).slice(0, 120), lastDir: 'out', lastOut: at, ...await waPersonOn() });
+    }
     for (const m of v.messages || []) {
-      const num = waNumOf(m.from); if (!num) continue;
+      const num = waNumOf(m.from); if (!num || await privChat(num)) continue;
       const name = clean(names.get(String(m.from)) || '', 80);
       const t = m.type, md = m[t] || {};
       const text = clean(t === 'text' ? md.body : t === 'button' ? md.text : t === 'interactive' ? (md.button_reply?.title || md.list_reply?.title) : t === 'location' ? `📍 ${md.name || ''} https://maps.google.com/?q=${md.latitude},${md.longitude}` : t === 'reaction' ? `Reacted ${md.emoji || ''}` : md.caption || '', 4096);
@@ -627,6 +769,10 @@ async function waHook(ev: any) {
       if (!(+c.unread)) {
         const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => ['admin', 'secretary'].includes(x.access)).map(x => x.name);
         for (const n of who) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `WhatsApp from ${c.name || name || '+' + num}`, body: (text || t).slice(0, 200), ref: conv.id, type: 'wa', at, by: c.name || name || '+' + num, read: '', arch: '' } });
+      }
+      if (patch.optout === undefined) {
+        const go = waAnswer(conv.id, num, { waid: clean(m.id, 200), type: t, body: text, at: new Date((+m.timestamp || Date.now() / 1000) * 1000).toISOString() }).catch(e => console.error('wa ai', (e as Error).message));
+        const rt = (globalThis as any).EdgeRuntime; if (rt?.waitUntil) rt.waitUntil(go); // Meta gets its answer at once; the assistant works on
       }
     }
   }
@@ -2343,6 +2489,29 @@ Deno.serve(async req => {
       const r = await seqRun(new Date(), { dry: !!b.dry });
       return reply(200, { ok: true, made: r.made, waiting: r.waiting, lines: r.out.slice(0, 200) });
     }
+    /* ----- the program on the studio PC that keeps WhatsApp linked by QR code ----- */
+    if (b.a === 'lkpc') {
+      const k = await priv('walink');
+      if (!k?.hash || await sha(clean(b.tok, 100)) !== k.hash) return reply(403, { error: 'This PC is not linked to the studio.' });
+      const state = ['starting', 'qr', 'open', 'reconnecting', 'closed'].includes(b.state) ? b.state : 'starting';
+      const beat = async () => { const l = await priv('walinks') || {}; await db.from('studio_private').upsert({ key: 'walinks', value: { state, qr: b.wait ? '' : clean(b.qr, 600), number: waNumOf(clean(b.number, 20)) || (state === 'open' ? l.number || '' : ''), seen: new Date().toISOString() } }); };
+      await beat();
+      if (b.wait) { // hold the line for 20 seconds, so an answer goes out within two
+        for (let i = 0; i < 10; i++) { const send = await linkOutbox(); if (send.length) return reply(200, { send }); await new Promise(r => setTimeout(r, 2000)); }
+        return reply(200, { send: [] });
+      }
+      for (const x of (Array.isArray(b.sent) ? b.sent : []).slice(0, 50)) await db.from('studio_wa_msgs').update(x.err ? { status: 'failed', err: clean(x.err, 300) } : { status: 'sent', waid: clean(x.id, 200) }).eq('id', +x.row || 0).eq('status', 'sending');
+      const inn = (Array.isArray(b.in) ? b.in : []).slice(0, 20).filter((m: any) => waNumOf(m?.num) && m.id && /^[a-z]{1,20}$/.test(m.type || ''));
+      const one = (m: any) => ({ id: clean(m.id, 200), timestamp: String(+m.ts || Math.floor(Date.now() / 1000)), type: m.type, [m.type]: { body: String(m.body || '').slice(0, 4096), caption: String(m.body || '').slice(0, 4096) } });
+      const value = {
+        messages: inn.filter((m: any) => !m.me).map((m: any) => m.type === 'location' ? { ...one({ ...m, type: 'text' }), from: m.num } : { ...one(m), from: m.num }),
+        message_echoes: inn.filter((m: any) => m.me).map((m: any) => ({ ...one(m), to: m.num })),
+        contacts: inn.filter((m: any) => !m.me).map((m: any) => ({ wa_id: String(m.num), profile: { name: clean(m.name, 80) } })),
+        statuses: (Array.isArray(b.ticks) ? b.ticks : []).slice(0, 100).map((t: any) => ({ id: t.id, status: t.status === 'read' ? 'read' : 'delivered' })),
+      };
+      await waHook({ entry: [{ changes: [{ value }] }] });
+      return reply(200, { ok: true });
+    }
     /* ----- WhatsApp Business, for the team: status, send, files, templates, read receipts ----- */
     if (typeof b.a === 'string' && b.a.startsWith('wa') && b.a !== 'wact') {
       const { data: u } = await db.auth.getUser(clean(b.tok, 4000));
@@ -2350,13 +2519,33 @@ Deno.serve(async req => {
       const me = (await staffAll()).find(x => x.user_id === uid); if (!me) return reply(403, { error: 'Not on the team.' });
       const perm = me.access === 'admin' ? 'edit' : String((me.perms || {}).clients || (me.access ? 'edit' : 'none'));
       if (b.a === 'wacfg') {
-        const base = { on: waOn(), hook: !!WA_APP_SECRET, waba: !!WA_WABA_ID };
+        const lk = await linkState(), base = { on: waOn() || !!lk?.open, link: !waOn() && !!lk, linkState: lk?.state || '', hook: !!WA_APP_SECRET, waba: !!WA_WABA_ID };
         if (me.access !== 'admin') return reply(200, base);
         let number = '';
         if (waOn()) try { const j = await graph(`/${WA_PHONE_ID}?fields=display_phone_number,verified_name,quality_rating`); number = `${j.display_phone_number || ''}${j.verified_name ? ' (' + j.verified_name + ')' : ''}`; } catch (e) { number = 'Could not reach WhatsApp: ' + (e as Error).message; }
         return reply(200, { ...base, number, url: Deno.env.get('SUPABASE_URL') + '/functions/v1/studio-public', verify: await waVerify() });
       }
-      if (!waOn()) return reply(400, { error: 'WhatsApp Business is not connected yet (Settings → Integrations).' });
+      if (b.a === 'walink') { // the QR link: a code for the PC, its state (with the QR to scan), and unlinking
+        if (me.access !== 'admin') return reply(403, { error: 'Only George can link WhatsApp.' });
+        if (b.do === 'code') {
+          const code = 'pc-' + [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, '0')).join('');
+          await db.from('studio_private').upsert({ key: 'walink', value: { hash: await sha(code), at: new Date().toISOString(), by: me.name } });
+          await db.from('studio_private').delete().eq('key', 'walinks');
+          return reply(200, { code });
+        }
+        if (b.do === 'off') { await db.from('studio_private').delete().in('key', ['walink', 'walinks']); await db.from('studio_wa_msgs').update({ status: 'failed', err: 'WhatsApp was unlinked' }).eq('status', 'queued'); return reply(200, { ok: true }); }
+        const l = await linkState();
+        return reply(200, { official: waOn(), paired: !!l, ...(l || {}) });
+      }
+      if (b.a === 'wapriv') { // family and friends: forget the chat and never store or answer it again
+        if (!['admin', 'secretary'].includes(me.access)) return reply(403, { error: 'Only the office can do this.' });
+        const id = clean(b.conv, 40); if (!/^wc-\d{8,15}$/.test(id)) return reply(400, { error: 'Unknown chat' });
+        const { data: r } = await db.from('studio_rows').select('data').eq('id', id).maybeSingle(); if (!r) return reply(404, { error: 'Unknown chat' });
+        await db.from('studio_wa_msgs').delete().eq('conv', id);
+        await db.from('studio_rows').update({ data: { phone: r.data.phone, name: 'Private chat', priv: true, at: r.data.at } }).eq('id', id);
+        return reply(200, { ok: true });
+      }
+      if (!waOn() && !['wasend', 'waread'].includes(b.a)) return reply(400, { error: 'WhatsApp Business is not connected yet (Settings → Integrations).' });
       if (perm === 'none') return reply(403, { error: 'Your role does not include client messages.' });
       if (b.a === 'watpl') {
         if (!WA_WABA_ID) return reply(200, { list: [], note: 'Set WA_WABA_ID to see your templates.' });
@@ -2387,13 +2576,13 @@ Deno.serve(async req => {
           const cl = cid ? (await db.from('studio_rows').select('data').eq('id', cid).maybeSingle()).data?.data : null;
           if (cl && !['Yes'].includes(String(cl.updates || ''))) return reply(400, { error: 'This client has not said yes to offers and promotions.' });
         }
-        try { const waid = await waSend(num, b.tpl ? { tpl: b.tpl } : b.media ? { media: b.media } : { text: b.text }, me.name, clean(b.ref, 80)); return reply(200, { ok: true, waid }); }
+        try { const waid = await waSend(num, b.tpl ? { tpl: b.tpl } : b.media ? { media: b.media } : { text: b.text }, me.name, clean(b.ref, 80)); await waSave('wc-' + num, await waPersonOn()); return reply(200, { ok: true, waid }); }
         catch (e) { return reply((e as any).needTpl ? 409 : 400, { error: (e as Error).message, needTpl: !!(e as any).needTpl }); }
       }
       if (b.a === 'waread') {
         const id = clean(b.conv, 40);
         const { data: last } = await db.from('studio_wa_msgs').select('waid').eq('conv', id).eq('dir', 'in').order('at', { ascending: false }).limit(1).maybeSingle();
-        if (last?.waid) await graph(`/${WA_PHONE_ID}/messages`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: last.waid }) }).catch(() => {});
+        if (last?.waid && waOn()) await graph(`/${WA_PHONE_ID}/messages`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: last.waid }) }).catch(() => {});
         await waSave(id, { unread: 0 });
         return reply(200, { ok: true });
       }
