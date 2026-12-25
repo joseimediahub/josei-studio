@@ -6,7 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { CAT26, liveCat, SLOT_START } from './catalog.js';
-import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, campMessage, campCheck, offerDates, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams, WAAI_DEF, waAiSkip } from './logic.js';
+import { SHIRT_DEFAULTS, acctPick, siteTab, loyalty, albumPrice, shirtPrice, bookingMoney, bookPrice, cleanRects, couponCheck, findCoupon, framePrice, parseLocs, PB_FX, PB_GAPS, PB_LAYOUTS, pbSpace, readyWindow, scheduleState, galAct, galAlertNow, galActLabel, selRevision, selBrief, LEAD_OPEN, chatSignals, crmOf, clientStats, seqDue, SEQ_DEF, fuToday, fuStats, morningReport, campMessage, campCheck, offerDates, LEAD_FU, leadFuDue, notifCat, notifWants, inQuiet, workFor, waWindow, waNumOf, WA_STOP, WA_START, waAutoOf, waParams, WAAI_DEF, waAiSkip, isWish, wishOnly, greetName } from './logic.js';
 import { replyChat, holdReply } from './crmai.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -819,6 +819,23 @@ async function checkNext(k: any) {
   }
   return [];
 }
+/** Someone who has not been wished yet sends a Christmas or New Year wish: thank them once, with George's flyer. True when it did. */
+async function wishBack(conv: { id: string }, num: string, m: { type: string; body: string; ts: number }) {
+  if (!['text', 'image', 'video'].includes(m.type) || !wishOnly(m.body) || Date.now() - m.ts > 12 * 36e5) return false;
+  const { data: on } = await db.from('studio_rows').select('id,data').eq('kind', 'campaign').eq('deleted', false).eq('data->>status', 'On').eq('data->>onWish', 'true').limit(1);
+  const x = on?.[0]?.data; if (!x || String(x.until || '') < new Date().toISOString()) return false;
+  // wished already (from the app, a campaign or the phone itself), or about to be: nothing
+  const [{ data: said }, { data: soon }] = await Promise.all([
+    db.from('studio_wa_msgs').select('body').eq('conv', conv.id).eq('dir', 'out').gte('at', new Date(Date.now() - 14 * 864e5).toISOString()).order('at', { ascending: false }).limit(300),
+    db.from('studio_rows').select('id,data').eq('kind', 'fuq').eq('data->>conv', conv.id).in('data->>state', ['approved', 'sending', 'sent']).limit(20)]);
+  if ((said || []).some(s => isWish(s.body)) || (soon || []).some(s => isWish(s.data?.text) && String(s.data?.made || '') > new Date(Date.now() - 14 * 864e5).toISOString())) return false;
+  const key = 'xw:' + on![0].id + ':' + conv.id, { error } = await db.from('studio_rows').insert({ id: key, kind: 'nlog', data: { at: new Date().toISOString() }, deleted: false });
+  if (error) return false; // once per person, also when two wishes come together
+  const nm = greetName((await phoneBook()).get(num.slice(-9))?.name || '');
+  try { await waSend(num, { media: { ...x.pic, caption: (campMessage as any)({ body: x.body, stop: false }, nm ? { nick: nm } : { anon: true }, '') } }, 'Campaign', on![0].id); }
+  catch (e) { await db.from('studio_rows').delete().eq('id', key); throw e; }
+  return true;
+}
 async function waHook(ev: any) {
   for (const en of ev?.entry || []) for (const ch of en?.changes || []) {
     const v = ch?.value || {};
@@ -862,7 +879,8 @@ async function waHook(ev: any) {
         const who = c.assigned ? [c.assigned] : (await staffAll()).filter(x => (c.own ? ['admin'] : ['admin', 'secretary']).includes(x.access)).map(x => x.name);
         for (const n of who) await db.from('studio_rows').insert({ id: crypto.randomUUID(), kind: 'notif', deleted: false, data: { to: n, title: `WhatsApp from ${c.name || name || '+' + num}`, body: (text || t).slice(0, 200), ref: conv.id, type: 'wa', at, by: c.name || name || '+' + num, read: '', arch: '' } });
       }
-      if (patch.optout === undefined) {
+      const wished = patch.optout === undefined && !c.optout && await wishBack(conv, num, { type: t, body: text, ts: (+m.timestamp || Date.now() / 1000) * 1000 }).catch(e => { console.error('wish', (e as Error).message); return false; });
+      if (patch.optout === undefined && !wished) {
         const go = waAnswer(conv.id, num, { waid: clean(m.id, 200), type: t, body: text, at: new Date((+m.timestamp || Date.now() / 1000) * 1000).toISOString() }).catch(e => console.error('wa ai', (e as Error).message));
         const rt = (globalThis as any).EdgeRuntime; if (rt?.waitUntil) rt.waitUntil(go); // Meta gets its answer at once; the assistant works on
       }

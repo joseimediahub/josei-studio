@@ -3079,7 +3079,7 @@ async function waDoOne(q) {
 function waManyCard() {
   if (A() !== 'admin') return '';
   const q = M.L('fuq').filter(x => x.conv);
-  return M.L('campaign').filter(x => x.chats && ['Scheduled', 'Queued'].includes(x.status)).map(x => {
+  return M.L('campaign').filter(x => x.onWish && x.status === 'On' && x.until > new Date().toISOString()).map(x => `<div class="note mb"><b>🎁 Thank-you for new Christmas wishes is on</b><br>Someone you have not wished yet who sends you a wish gets your thank-you and flyer, once. It ends on ${esc(dayLabel(x.until.slice(0, 10)))}. <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`).join('') + M.L('campaign').filter(x => x.chats && ['Scheduled', 'Queued'].includes(x.status)).map(x => {
     const l = q.filter(y => y.camp === x.id), left = l.filter(y => ['approved', 'sending'].includes(y.state)).length, sent = l.filter(y => y.state === 'sent').length, bad = l.filter(y => ['failed', 'skipped'].includes(y.state)).length;
     if (x.status === 'Queued' && !left) return '';
     return `<div class="note mb"><b>💌 ${esc(x.name || 'Message to your chats')}</b><br>${x.status === 'Scheduled' ? `Waiting to start, for ${x.chats.length} people.` : `${sent} of ${l.length} handed to WhatsApp${bad ? `, ${bad} not sent` : ''}. ${left} to go.`} <button class="btn sm" data-wastop="${x.id}">Stop</button></div>`; }).join('');

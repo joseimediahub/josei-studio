@@ -1236,6 +1236,10 @@ export function greetName(name) {
   const l = t.test(w[0] || '') ? w.slice(0, 2) : w.slice(0, 1);
   return l.length && l.every(x => /^[\p{L}][\p{L}\p{M}'’.-]*$/u.test(x)) && l.join('').length > 1 && !(l.length === 1 && t.test(l[0])) ? l.join(' ') : '';
 }
+/** Is this a Christmas or New Year wish? */
+export const isWish = t => /(m[ae]rry|happy|blessed|joyous|joyful|enjoy)\W+(\w+\W+){0,3}?(christ?mas|x-?mas|new\W+year|holidays?|festive)|(christ?mas|x-?mas|new year)\W+(\w+\W+){0,2}?(wish|greeting|blessing)|season'?s? greetings|compliments of the season|afehyia\W+pa|bronya/i.test(String(t || ''));
+/** A wish and nothing else: with a question, money, work, sad news or a complaint in it, a person has to answer. */
+export const wishOnly = t => isWish(t) && !/\?|\b(price|cost|how much|momo|pay(ment|ing)?|money|debt|owe|owing|balance|invoice|refund|book(ing)?|available|design|flyer|edit|print|frames?|album|pictures?|photos?|videos?|help me|call me|urgent|died|death|dead|passed away|funeral|burial|hospital|sick|condolences?|stop|unsubscribe|remove me|who is this|who are you|wrong number|scam|spam)\b/i.test(String(t || ''));
 /** Take {name} out of a message so it still reads well: "Hello {name}, …" → "Hello, …"; "{name}, merry…" → "Merry…". */
 export const noName = t => String(t || '').replace(/^\s*\{name\}[\s,!:.-]*(\p{L})/u, (_, c) => c.toUpperCase()).replace(/,?[ \t]*\{name\}/g, '');
 const callNameOf = p => String(p.nick || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'there';
