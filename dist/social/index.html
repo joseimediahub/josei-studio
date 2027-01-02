@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JOsei Media · Social Command Center</title>
+<link rel="icon" href="../logo-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800&family=Poppins:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><img class="logo" src="../logo-192.png" alt="JOsei Media logo"><div><div class="brand-name" id="brandName">JOsei Media Hub</div><div class="brand-sub">Your Precious Memories: Our Priority</div></div></div>
+  <button class="client-switch" id="clientSwitch" title="Switch between your own pages and the clients you manage"><span class="cdot" id="clientDot"></span><span class="grow"><span class="small" style="opacity:.6;display:block">Working on</span><b id="clientName">…</b></span><span>▾</span></button>
+  <nav id="nav">
+    <div class="nav-label">Analytics</div>
+    <a data-page="overview" class="active">Overview</a>
+    <a data-page="platforms">Platforms</a>
+    <a data-page="reports">Reports</a>
+    <div class="nav-label">Content</div>
+    <a data-page="compose">Create post</a>
+    <a data-page="campaigns">Campaigns</a>
+    <a data-page="calendar">Calendar &amp; queue <span class="badge" id="bQueue"></span></a>
+    <a data-page="ideas">Ideas &amp; trends</a>
+    <div class="nav-label">Community</div>
+    <a data-page="inbox">Inbox <span class="badge" id="bInbox"></span></a>
+    <a data-page="competitors">Competitors</a>
+    <a data-page="gbp">Google Business <span class="badge" id="bGbp"></span></a>
+    <div class="nav-label">System</div>
+    <a data-page="automations">Automations</a>
+    <a data-page="settings">Settings &amp; accounts</a>
+  </nav>
+  <div class="side-foot" id="modeNote"></div>
+</aside>
+<main>
+  <header class="topbar">
+    <div class="search"><input id="globalSearch" placeholder="Search posts, comments, ideas…"></div>
+    <div class="top-actions">
+      <button class="btn ghost" id="syncBtn" title="Pull the latest numbers from every connected platform">↻ Sync now</button>
+      <button class="btn primary" data-goto="compose">+ New post</button>
+    </div>
+  </header>
+  <div id="page"></div>
+</main>
+<div id="toast"></div>
+<div id="modal" class="modal hidden"><div class="modal-box"><button class="modal-x" onclick="closeModal()">×</button><div id="modalBody"></div></div></div>
+<script src="app.js"></script>
+<script src="campaigns.js"></script>
+<script src="clients.js"></script>
+</body>
+</html>
